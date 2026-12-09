@@ -1,2 +1,2 @@
-export * from "./specs";
 export { allCodingTools, getCodingToolsForMode } from "./registry";
+export * from "./specs";

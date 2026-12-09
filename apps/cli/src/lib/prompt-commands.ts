@@ -3,9 +3,9 @@ type PromptCommandDefinition = {
   description: string;
 };
 
-function definePromptCommands<const Commands extends readonly PromptCommandDefinition[]>(
-  commands: Commands,
-) {
+function definePromptCommands<
+  const Commands extends readonly PromptCommandDefinition[],
+>(commands: Commands) {
   return commands;
 }
 
@@ -72,7 +72,9 @@ export type PromptCommandInvocation = {
   input: string;
 };
 
-export function parsePromptCommand(input: string): PromptCommandInvocation | null {
+export function parsePromptCommand(
+  input: string,
+): PromptCommandInvocation | null {
   const [name, ...args] = input.trim().split(/\s+/);
   const command = promptCommands.find((command) => command.name === name);
 

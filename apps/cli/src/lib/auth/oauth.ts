@@ -29,11 +29,14 @@ export async function loginWithBrowser(): Promise<LoginResult> {
     const callbackServer = startCallbackServer(env.CLERK_OAUTH_REDIRECT_URI);
 
     try {
-      const authorizationServer = buildAuthorizationServer(env.CLERK_FRONTEND_API);
+      const authorizationServer = buildAuthorizationServer(
+        env.CLERK_FRONTEND_API,
+      );
       const client: oauth.Client = { client_id: env.CLERK_OAUTH_CLIENT_ID };
 
       const codeVerifier = oauth.generateRandomCodeVerifier();
-      const codeChallenge = await oauth.calculatePKCECodeChallenge(codeVerifier);
+      const codeChallenge =
+        await oauth.calculatePKCECodeChallenge(codeVerifier);
       const state = oauth.generateRandomState();
       const nonce = oauth.generateRandomNonce();
 
@@ -61,7 +64,9 @@ export async function loginWithBrowser(): Promise<LoginResult> {
 
         return {
           status: "error",
-          error: new Error(callback.data.errorDescription ?? callback.data.error),
+          error: new Error(
+            callback.data.errorDescription ?? callback.data.error,
+          ),
           authorizeUrl,
         };
       }
@@ -73,7 +78,10 @@ export async function loginWithBrowser(): Promise<LoginResult> {
       const callbackParameters = oauth.validateAuthResponse(
         authorizationServer,
         client,
-        new URLSearchParams({ code: callback.data.code, state: callback.data.state ?? "" }),
+        new URLSearchParams({
+          code: callback.data.code,
+          state: callback.data.state ?? "",
+        }),
         state,
       );
 
@@ -135,7 +143,9 @@ export async function getValidAuthSession(
   }
 }
 
-export async function refreshAuthSession(session: AuthSession): Promise<AuthSession> {
+export async function refreshAuthSession(
+  session: AuthSession,
+): Promise<AuthSession> {
   if (!session.refreshToken) {
     throw new Error("No refresh token is available");
   }
@@ -169,14 +179,18 @@ export async function refreshAuthSession(session: AuthSession): Promise<AuthSess
   return toAuthSession(tokens, userInfo, session);
 }
 
-export async function logoutAuthSession(session: AuthSession | null): Promise<LogoutResult> {
+export async function logoutAuthSession(
+  session: AuthSession | null,
+): Promise<LogoutResult> {
   if (!session?.refreshToken) {
     return { status: "success" };
   }
 
   try {
     const env = getAuthEnv();
-    const authorizationServer = buildAuthorizationServer(env.CLERK_FRONTEND_API);
+    const authorizationServer = buildAuthorizationServer(
+      env.CLERK_FRONTEND_API,
+    );
     const client: oauth.Client = { client_id: env.CLERK_OAUTH_CLIENT_ID };
     const response = await oauth.revocationRequest(
       authorizationServer,

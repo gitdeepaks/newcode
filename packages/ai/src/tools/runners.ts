@@ -1,11 +1,11 @@
 import {
+  readFile as fsReadFile,
+  writeFile as fsWriteFile,
   lstat,
   mkdir,
-  readFile as fsReadFile,
   readdir,
   stat,
   unlink,
-  writeFile as fsWriteFile,
 } from "node:fs/promises";
 import path from "node:path";
 import { resolveWithinWorkspace } from "../workspace";
@@ -85,7 +85,9 @@ export async function deleteFile(
   const target = await lstat(abs);
 
   if (target.isDirectory()) {
-    throw new Error(`delete_file only removes files; ${input.path} is a directory`);
+    throw new Error(
+      `delete_file only removes files; ${input.path} is a directory`,
+    );
   }
 
   await unlink(abs);
@@ -293,7 +295,10 @@ function isExecutableNotFoundError(err: unknown): boolean {
   return code === "ENOENT" || err.message.includes("Executable not found");
 }
 
-function toWorkspaceRelativePath(workspaceRoot: string, fullPath: string): string {
+function toWorkspaceRelativePath(
+  workspaceRoot: string,
+  fullPath: string,
+): string {
   const relative = path.relative(workspaceRoot, fullPath);
   return relative || ".";
 }
@@ -371,9 +376,14 @@ export async function gitStatus(
   workspaceRoot: string,
   _input: GitStatusInput,
 ): Promise<GitStatusOutput> {
-  const status = await runGit(workspaceRoot, ["status", "--porcelain=v1", "-b"]);
+  const status = await runGit(workspaceRoot, [
+    "status",
+    "--porcelain=v1",
+    "-b",
+  ]);
   const lines = status.stdout.split("\n").filter(Boolean);
-  const branch = parseGitStatusBranch(lines[0]) || await getGitBranch(workspaceRoot);
+  const branch =
+    parseGitStatusBranch(lines[0]) || (await getGitBranch(workspaceRoot));
   const staged = new Set<string>();
   const unstaged = new Set<string>();
   const untracked = new Set<string>();

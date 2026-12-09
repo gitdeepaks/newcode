@@ -5,11 +5,7 @@ export function RootLayout() {
   const theme = useTheme();
 
   return (
-    <box
-      flexDirection="column"
-      flexGrow={1}
-      backgroundColor={theme.bg}
-    >
+    <box flexDirection="column" flexGrow={1} backgroundColor={theme.bg}>
       <Outlet />
     </box>
   );

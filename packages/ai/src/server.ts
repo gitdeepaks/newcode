@@ -1,20 +1,20 @@
 import { anthropic } from "@ai-sdk/anthropic";
 import { openai } from "@ai-sdk/openai";
 import {
-  ToolLoopAgent,
   generateText,
-  stepCountIs,
   type InferUITools,
   type LanguageModel,
   type ModelMessage,
+  stepCountIs,
+  ToolLoopAgent,
   type UIMessage,
 } from "ai";
 import { getSystemInstructions } from "./instructions";
 import {
-  DEFAULT_CODING_MODEL_ID,
-  getCodingModel,
   type CodingModelConfig,
   type CodingModelId,
+  DEFAULT_CODING_MODEL_ID,
+  getCodingModel,
 } from "./models";
 import { DEFAULT_MODE, type Mode } from "./modes";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";

@@ -29,10 +29,19 @@ type ToastInput = ReactNode;
 
 type ToastApi = {
   (message: ToastInput, options?: ToastOptions): string;
-  message: (message: ToastInput, options?: Omit<ToastOptions, "type">) => string;
-  success: (message: ToastInput, options?: Omit<ToastOptions, "type">) => string;
+  message: (
+    message: ToastInput,
+    options?: Omit<ToastOptions, "type">,
+  ) => string;
+  success: (
+    message: ToastInput,
+    options?: Omit<ToastOptions, "type">,
+  ) => string;
   info: (message: ToastInput, options?: Omit<ToastOptions, "type">) => string;
-  warning: (message: ToastInput, options?: Omit<ToastOptions, "type">) => string;
+  warning: (
+    message: ToastInput,
+    options?: Omit<ToastOptions, "type">,
+  ) => string;
   error: (message: ToastInput, options?: Omit<ToastOptions, "type">) => string;
   dismiss: (id?: string) => void;
 };
@@ -178,10 +187,7 @@ export function ToastProvider({ children }: ToastProviderProps) {
     };
   }, [dismissToast]);
 
-  const value = useMemo<ToastContextValue>(
-    () => ({ toasts, toast }),
-    [toasts],
-  );
+  const value = useMemo<ToastContextValue>(() => ({ toasts, toast }), [toasts]);
 
   return (
     <ToastContext.Provider value={value}>

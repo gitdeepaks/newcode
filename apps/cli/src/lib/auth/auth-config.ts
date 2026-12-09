@@ -52,7 +52,9 @@ function readAuthSession(): AuthSession | null {
   }
 
   try {
-    return authSessionSchema.parse(JSON.parse(readFileSync(authConfigPath, "utf8")));
+    return authSessionSchema.parse(
+      JSON.parse(readFileSync(authConfigPath, "utf8")),
+    );
   } catch {
     return null;
   }

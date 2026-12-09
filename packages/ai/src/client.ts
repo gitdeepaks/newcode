@@ -5,14 +5,25 @@ import type {
   UIMessage,
 } from "ai";
 import { validateUIMessages } from "ai";
-import type { CodingAgentUIMessage } from "./server";
 import type { Mode } from "./modes";
+import type { CodingAgentUIMessage } from "./server";
 import type { ToolOutput } from "./tools/definition";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
-import { isToolName, type toolSpecs, type ToolName } from "./tools/specs";
+import { isToolName, type ToolName, type toolSpecs } from "./tools/specs";
 
+export {
+  bash,
+  deleteFile,
+  editFile,
+  gitDiff,
+  gitStatus,
+  glob,
+  grep,
+  listDirectory,
+  readFile,
+  writeFile,
+} from "./tools/runners";
 export { resolveWithinWorkspace } from "./workspace";
-export { bash, deleteFile, editFile, gitDiff, gitStatus, glob, grep, listDirectory, readFile, writeFile } from "./tools/runners";
 
 export type RunTool = {
   <T extends ToolName>(
@@ -67,7 +78,10 @@ export async function validateCodingAgentMessages(
     return [];
   }
 
-  return validateUIMessages<CodingAgentUIMessage>({ messages, tools: allCodingTools });
+  return validateUIMessages<CodingAgentUIMessage>({
+    messages,
+    tools: allCodingTools,
+  });
 }
 
 // Factory for `useChat`'s `onToolCall`. `addToolOutput` only exists *after*

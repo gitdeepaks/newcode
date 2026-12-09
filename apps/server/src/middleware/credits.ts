@@ -1,4 +1,7 @@
-import { InsufficientCreditsError, type CreditBalance } from "@newcode/payments";
+import {
+  type CreditBalance,
+  InsufficientCreditsError,
+} from "@newcode/payments";
 import { createMiddleware } from "hono/factory";
 import { getPaymentsService } from "../lib/payments";
 import type { AuthVariables } from "./auth";

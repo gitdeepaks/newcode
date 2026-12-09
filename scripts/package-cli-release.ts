@@ -1,13 +1,15 @@
-import { $ } from "bun";
 import { cp, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { $ } from "bun";
 
 const serverUrl = process.env.SERVER_URL;
 const clerkFrontendApi = process.env.CLERK_FRONTEND_API;
 const clerkOAuthClientId = process.env.CLERK_OAUTH_CLIENT_ID;
 
 if (!serverUrl) {
-  console.error("SERVER_URL is required, e.g. SERVER_URL=https://www.newcodetui.in bun run package:cli-release");
+  console.error(
+    "SERVER_URL is required, e.g. SERVER_URL=https://www.newcodetui.in bun run package:cli-release",
+  );
   process.exit(1);
 }
 

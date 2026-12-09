@@ -1,10 +1,7 @@
 import { tool } from "ai";
 import type { z } from "zod";
 
-export type ToolSpec<
-  TInput = unknown,
-  TOutput = unknown,
-> = {
+export type ToolSpec<TInput = unknown, TOutput = unknown> = {
   description: string;
   inputSchema: z.ZodType<TInput>;
   outputSchema: z.ZodType<TOutput>;
@@ -13,18 +10,10 @@ export type ToolSpec<
 
 export type ToolSpecMap = Record<string, ToolSpec>;
 
-export type ToolInput<TSpec extends ToolSpec> = TSpec extends ToolSpec<
-  infer TInput,
-  unknown
->
-  ? TInput
-  : never;
-export type ToolOutput<TSpec extends ToolSpec> = TSpec extends ToolSpec<
-  unknown,
-  infer TOutput
->
-  ? TOutput
-  : never;
+export type ToolInput<TSpec extends ToolSpec> =
+  TSpec extends ToolSpec<infer TInput, unknown> ? TInput : never;
+export type ToolOutput<TSpec extends ToolSpec> =
+  TSpec extends ToolSpec<unknown, infer TOutput> ? TOutput : never;
 
 export type AiToolMap<TSpecs extends ToolSpecMap> = {
   [K in keyof TSpecs]: unknown;

@@ -166,8 +166,7 @@ export const availableCodingModels = [
   },
 ] as const satisfies readonly CodingModelConfig[];
 
-export const DEFAULT_CODING_MODEL_ID =
-  "gpt-5.5" satisfies CodingModelId;
+export const DEFAULT_CODING_MODEL_ID = "gpt-5.5" satisfies CodingModelId;
 
 export function getCodingModel(modelId: CodingModelId): CodingModelConfig {
   const model = availableCodingModels.find(

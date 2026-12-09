@@ -87,7 +87,7 @@ export function SessionDialog({ onSessionSelect }: SessionDialogProps) {
       footer={
         <text>
           <strong>delete</strong>
-          <span fg="#6E7681"> ctrl+d   </span>
+          <span fg="#6E7681"> ctrl+d </span>
           <strong>rename</strong>
           <span fg="#6E7681"> ctrl+r</span>
         </text>

@@ -1,7 +1,18 @@
-import type { AiToolMap, ToolHandlerMap } from "./definition";
 import { getModeConfig, type Mode } from "../modes";
+import type { AiToolMap, ToolHandlerMap } from "./definition";
 import { defineAiTool, defineToolHandler } from "./definition";
-import { bash, deleteFile, editFile, gitDiff, gitStatus, glob, grep, listDirectory, readFile, writeFile } from "./runners";
+import {
+  bash,
+  deleteFile,
+  editFile,
+  gitDiff,
+  gitStatus,
+  glob,
+  grep,
+  listDirectory,
+  readFile,
+  writeFile,
+} from "./runners";
 import { toolSpecs } from "./specs";
 
 export const allCodingTools = {
@@ -48,5 +59,8 @@ export function getCodingToolsForMode(mode: Mode) {
 }
 
 export function getCodingToolHandlersForMode(mode: Mode) {
-  return pickToolEntries(allCodingToolHandlers, getModeConfig(mode).allowedTools);
+  return pickToolEntries(
+    allCodingToolHandlers,
+    getModeConfig(mode).allowedTools,
+  );
 }

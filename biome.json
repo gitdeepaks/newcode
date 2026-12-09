@@ -12,7 +12,8 @@
       "!**/dist",
       "!**/release",
       "!.claude/skills",
-      "!skills-lock.json"
+      "!skills-lock.json",
+      "!**/*.md"
     ]
   },
   "formatter": {
@@ -45,9 +46,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "apps/cli/**"
-      ],
+      "includes": ["apps/cli/**"],
       "linter": {
         "rules": {
           "a11y": "off"

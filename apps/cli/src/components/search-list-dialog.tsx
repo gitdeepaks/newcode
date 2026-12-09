@@ -7,8 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { useTheme } from "../lib/theme";
+import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog, getDialogColors } from "./dialog";
 
 export type SearchListDialogOption<TId extends string = string> = {
@@ -55,7 +55,8 @@ export function SearchListDialog<TId extends string = string>({
   const scrollboxRef = useRef<ScrollBoxRenderable>(null);
   const queryRef = useRef("");
   const optionsRef = useRef(options);
-  const visibleOptionsRef = useRef<readonly SearchListDialogOption<TId>[]>(options);
+  const visibleOptionsRef =
+    useRef<readonly SearchListDialogOption<TId>[]>(options);
   const [, rerender] = useState(0);
   const [activeIndex, setActiveIndex] = useState(initialActiveIndex);
 
@@ -169,12 +170,15 @@ export function SearchListDialog<TId extends string = string>({
             visibleOptions.map((option, index) => {
               const active = index === activeOptionIndex;
               const selected = option.id === activeOptionId;
-              const textColor = active ? dialogColors.activeOptionText : theme.text;
+              const textColor = active
+                ? dialogColors.activeOptionText
+                : theme.text;
               const descriptionColor = active
                 ? dialogColors.activeOptionText
                 : theme.textMuted;
               const previousOption = visibleOptions[index - 1];
-              const showGroup = option.group && option.group !== previousOption?.group;
+              const showGroup =
+                option.group && option.group !== previousOption?.group;
 
               return (
                 <Fragment key={option.id}>
@@ -182,7 +186,9 @@ export function SearchListDialog<TId extends string = string>({
                     <box paddingX={1} paddingTop={index === 0 ? 0 : 1}>
                       <text>
                         <strong>
-                          <span fg={groupColor ?? theme.accent}>{option.group}</span>
+                          <span fg={groupColor ?? theme.accent}>
+                            {option.group}
+                          </span>
                         </strong>
                       </text>
                     </box>
@@ -191,7 +197,9 @@ export function SearchListDialog<TId extends string = string>({
                     id={getOptionRowId(option.id)}
                     flexDirection="row"
                     backgroundColor={
-                      active ? dialogColors.activeOptionBackground : dialogColors.background
+                      active
+                        ? dialogColors.activeOptionBackground
+                        : dialogColors.background
                     }
                     paddingX={1}
                     onMouseMove={() => {
@@ -205,13 +213,19 @@ export function SearchListDialog<TId extends string = string>({
                       <>
                         <box flexGrow={1}>
                           <text>
-                            <span fg={textColor}>{selected ? `• ${option.label}` : `  ${option.label}`}</span>
+                            <span fg={textColor}>
+                              {selected
+                                ? `• ${option.label}`
+                                : `  ${option.label}`}
+                            </span>
                           </text>
                         </box>
                         <box width={12} justifyContent="flex-end">
                           <text>
                             {option.metadata ? (
-                              <span fg={descriptionColor}>{option.metadata}</span>
+                              <span fg={descriptionColor}>
+                                {option.metadata}
+                              </span>
                             ) : null}
                           </text>
                         </box>
@@ -220,13 +234,19 @@ export function SearchListDialog<TId extends string = string>({
                       <>
                         <box width={16}>
                           <text>
-                            <span fg={textColor}>{selected ? `• ${option.label}` : `  ${option.label}`}</span>
+                            <span fg={textColor}>
+                              {selected
+                                ? `• ${option.label}`
+                                : `  ${option.label}`}
+                            </span>
                           </text>
                         </box>
                         <box width={24}>
                           <text>
                             {option.description ? (
-                              <span fg={descriptionColor}>{option.description}</span>
+                              <span fg={descriptionColor}>
+                                {option.description}
+                              </span>
                             ) : null}
                           </text>
                         </box>

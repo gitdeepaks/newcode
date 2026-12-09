@@ -9,7 +9,7 @@ import {
 import { configService } from "./config";
 import type { ThemeName } from "./theme-names";
 
-export { themeNames, type ThemeName } from "./theme-names";
+export { type ThemeName, themeNames } from "./theme-names";
 
 type ThemeBase = {
   bg: string;
@@ -603,11 +603,7 @@ export function ThemeProvider({ children, themeName }: ThemeProviderProps) {
     [currentThemeName],
   );
 
-  return createElement(
-    ThemeContext.Provider,
-    { value },
-    children,
-  );
+  return createElement(ThemeContext.Provider, { value }, children);
 }
 
 export function useTheme() {

@@ -139,7 +139,9 @@ export const globInput = z.object({
   pattern: z
     .string()
     .min(1)
-    .describe('Glob pattern to match file paths, e.g. "**/*.tsx", "apps/server/**/*.ts", or "package.json".'),
+    .describe(
+      'Glob pattern to match file paths, e.g. "**/*.tsx", "apps/server/**/*.ts", or "package.json".',
+    ),
   path: z
     .string()
     .optional()
@@ -211,21 +213,23 @@ export type GitStatusOutput = z.infer<typeof gitStatusOutput>;
 
 // git_diff -------------------------------------------------------------------
 
-export const gitDiffInput = z.object({
-  path: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "Optional file or directory path to scope the diff. Relative to workspace root or absolute. Must resolve inside the workspace.",
-    ),
-  staged: z
-    .boolean()
-    .optional()
-    .describe(
-      "If true, inspect staged changes. Defaults to false for unstaged/working tree changes.",
-    ),
-}).default({});
+export const gitDiffInput = z
+  .object({
+    path: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Optional file or directory path to scope the diff. Relative to workspace root or absolute. Must resolve inside the workspace.",
+      ),
+    staged: z
+      .boolean()
+      .optional()
+      .describe(
+        "If true, inspect staged changes. Defaults to false for unstaged/working tree changes.",
+      ),
+  })
+  .default({});
 
 export const gitDiffOutput = z.object({
   diff: z.string(),

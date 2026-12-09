@@ -19,7 +19,9 @@ let workspace: string;
 let outside: string;
 
 beforeEach(async () => {
-  const sandbox = await realpath(await mkdtemp(path.join(tmpdir(), "newcode-")));
+  const sandbox = await realpath(
+    await mkdtemp(path.join(tmpdir(), "newcode-")),
+  );
   workspace = path.join(sandbox, "repo");
   outside = path.join(sandbox, "outside.txt");
   await mkdir(workspace);
@@ -48,7 +50,11 @@ describe("read_file", () => {
 
     const output = await buildMode()("read_file", { path: "notes.txt" });
 
-    expect(output).toEqual({ content: "a\nb\nc", totalLines: 3, truncated: false });
+    expect(output).toEqual({
+      content: "a\nb\nc",
+      totalLines: 3,
+      truncated: false,
+    });
   });
 
   test("returns the requested offset/limit window and marks it truncated", async () => {
@@ -64,7 +70,11 @@ describe("read_file", () => {
   });
 
   test("caps returned content at 6 KB", async () => {
-    await writeFile(path.join(workspace, "big.txt"), "x".repeat(10_000), "utf8");
+    await writeFile(
+      path.join(workspace, "big.txt"),
+      "x".repeat(10_000),
+      "utf8",
+    );
 
     const output = await buildMode()("read_file", { path: "big.txt" });
 
@@ -87,7 +97,11 @@ describe("write_file", () => {
 
 describe("edit_file", () => {
   test("replaces a unique match", async () => {
-    await writeFile(path.join(workspace, "a.ts"), "const x = 1;\nconst y = 2;\n", "utf8");
+    await writeFile(
+      path.join(workspace, "a.ts"),
+      "const x = 1;\nconst y = 2;\n",
+      "utf8",
+    );
 
     const output = await buildMode()("edit_file", {
       path: "a.ts",
@@ -96,7 +110,9 @@ describe("edit_file", () => {
     });
 
     expect(output).toEqual({ replacements: 1 });
-    expect(await readWorkspaceFile("a.ts")).toBe("const x = 1;\nconst y = 3;\n");
+    expect(await readWorkspaceFile("a.ts")).toBe(
+      "const x = 1;\nconst y = 3;\n",
+    );
   });
 
   test("refuses an ambiguous match and leaves the file untouched", async () => {
@@ -116,7 +132,11 @@ describe("edit_file", () => {
   });
 
   test("replaces every match when replaceAll is set", async () => {
-    await writeFile(path.join(workspace, "a.ts"), "foo();\nfoo();\nfoo();\n", "utf8");
+    await writeFile(
+      path.join(workspace, "a.ts"),
+      "foo();\nfoo();\nfoo();\n",
+      "utf8",
+    );
 
     const output = await buildMode()("edit_file", {
       path: "a.ts",
@@ -181,11 +201,16 @@ describe("workspace sandbox", () => {
   test("rejects a relative path that escapes the workspace", async () => {
     const attempt = buildMode()("read_file", { path: "../outside.txt" });
 
-    await expect(attempt).rejects.toThrow("Path escapes workspace: ../outside.txt");
+    await expect(attempt).rejects.toThrow(
+      "Path escapes workspace: ../outside.txt",
+    );
   });
 
   test("rejects an absolute path outside the workspace", async () => {
-    const attempt = buildMode()("write_file", { path: outside, content: "pwned" });
+    const attempt = buildMode()("write_file", {
+      path: outside,
+      content: "pwned",
+    });
 
     await expect(attempt).rejects.toThrow("Path escapes workspace");
     expect(await readFile(outside, "utf8")).toBe("top secret");
@@ -196,14 +221,18 @@ describe("modes", () => {
   test("plan mode refuses write_file and creates nothing", async () => {
     const attempt = planMode()("write_file", { path: "new.txt", content: "x" });
 
-    await expect(attempt).rejects.toThrow("Tool write_file is not available in plan mode");
+    await expect(attempt).rejects.toThrow(
+      "Tool write_file is not available in plan mode",
+    );
     await expect(readWorkspaceFile("new.txt")).rejects.toThrow();
   });
 
   test("plan mode refuses bash", async () => {
     const attempt = planMode()("bash", { command: "touch created.txt" });
 
-    await expect(attempt).rejects.toThrow("Tool bash is not available in plan mode");
+    await expect(attempt).rejects.toThrow(
+      "Tool bash is not available in plan mode",
+    );
     await expect(readWorkspaceFile("created.txt")).rejects.toThrow();
   });
 

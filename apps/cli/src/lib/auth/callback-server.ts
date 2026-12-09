@@ -15,15 +15,23 @@ export type CallbackServer = {
   stop: () => void;
 };
 
-export function startCallbackServer(redirectUri: string, timeoutMs = 300_000): CallbackServer {
+export function startCallbackServer(
+  redirectUri: string,
+  timeoutMs = 300_000,
+): CallbackServer {
   const callbackUrl = new URL(redirectUri);
   const port = Number(callbackUrl.port);
 
   if (callbackUrl.protocol !== "http:" || !port) {
-    throw new Error("CLERK_OAUTH_REDIRECT_URI must be an http localhost URL with an explicit port");
+    throw new Error(
+      "CLERK_OAUTH_REDIRECT_URI must be an http localhost URL with an explicit port",
+    );
   }
 
-  if (callbackUrl.hostname !== "localhost" && callbackUrl.hostname !== "127.0.0.1") {
+  if (
+    callbackUrl.hostname !== "localhost" &&
+    callbackUrl.hostname !== "127.0.0.1"
+  ) {
     throw new Error("CLERK_OAUTH_REDIRECT_URI must use localhost or 127.0.0.1");
   }
 
@@ -60,7 +68,11 @@ export function startCallbackServer(redirectUri: string, timeoutMs = 300_000): C
       }
 
       if (data.error) {
-        return htmlResponse("Sign-in failed", "You can return to Newcode.", 400);
+        return htmlResponse(
+          "Sign-in failed",
+          "You can return to Newcode.",
+          400,
+        );
       }
 
       return htmlResponse("Signed in", "You can return to Newcode.");
@@ -71,7 +83,10 @@ export function startCallbackServer(redirectUri: string, timeoutMs = 300_000): C
     settle({ status: "timeout" });
   }, timeoutMs);
 
-  function settle(result: CallbackServerResult, options?: { stopDelayMs?: number }) {
+  function settle(
+    result: CallbackServerResult,
+    options?: { stopDelayMs?: number },
+  ) {
     if (settled) {
       return;
     }
@@ -121,12 +136,15 @@ function htmlResponse(title: string, message: string, status = 200) {
   return new Response(
     `<!doctype html><html><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></body></html>`,
     {
-    status,
-    headers: { "content-type": "text/html; charset=utf-8" },
+      status,
+      headers: { "content-type": "text/html; charset=utf-8" },
     },
   );
 }
 
 function escapeHtml(value: string) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }

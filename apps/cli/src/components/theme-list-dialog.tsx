@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
+  type ThemeName,
   themeDetails,
   themeNames,
-  type ThemeName,
   useThemeService,
 } from "../lib/theme";
 import {
@@ -17,7 +17,11 @@ type ThemeListDialogProps = {
 type ThemeListDialogOption = SearchListDialogOption<ThemeName>;
 
 export function ThemeListDialog({ onThemeSelect }: ThemeListDialogProps) {
-  const { name: activeThemeName, saveThemeName, setThemeName } = useThemeService();
+  const {
+    name: activeThemeName,
+    saveThemeName,
+    setThemeName,
+  } = useThemeService();
   const initialThemeNameRef = useRef(activeThemeName);
   const selectedThemeNameRef = useRef<ThemeName | null>(null);
   const options = useMemo<ThemeListDialogOption[]>(

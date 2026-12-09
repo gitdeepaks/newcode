@@ -32,9 +32,7 @@ export function useFileMentionMenu() {
     }
 
     if (key.name === "up") {
-      setActiveIndex((index) =>
-        index === 0 ? options.length - 1 : index - 1,
-      );
+      setActiveIndex((index) => (index === 0 ? options.length - 1 : index - 1));
       return true;
     }
 
@@ -132,10 +130,7 @@ function collectWorkspaceFileOptions(
   }
 }
 
-function filterOptions(
-  options: readonly FileMentionOption[],
-  query: string,
-) {
+function filterOptions(options: readonly FileMentionOption[], query: string) {
   const normalizedQuery = query.toLowerCase();
 
   if (!normalizedQuery) {

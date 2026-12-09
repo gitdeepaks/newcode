@@ -1,8 +1,8 @@
 import {
-  DEFAULT_CODING_MODEL_ID,
-  getCodingModel,
   type CodingModelConfig,
   type CodingModelId,
+  DEFAULT_CODING_MODEL_ID,
+  getCodingModel,
 } from "newcode-ai";
 import {
   createContext,
@@ -24,9 +24,13 @@ type ModelSelectionProviderProps = {
   children: ReactNode;
 };
 
-const ModelSelectionContext = createContext<ModelSelectionContextValue | null>(null);
+const ModelSelectionContext = createContext<ModelSelectionContextValue | null>(
+  null,
+);
 
-export function ModelSelectionProvider({ children }: ModelSelectionProviderProps) {
+export function ModelSelectionProvider({
+  children,
+}: ModelSelectionProviderProps) {
   const [modelId, setModelIdState] = useState<CodingModelId>(
     () => configService.getModelId() ?? DEFAULT_CODING_MODEL_ID,
   );
@@ -52,7 +56,9 @@ export function useModelSelection() {
   const context = useContext(ModelSelectionContext);
 
   if (!context) {
-    throw new Error("useModelSelection must be used within ModelSelectionProvider");
+    throw new Error(
+      "useModelSelection must be used within ModelSelectionProvider",
+    );
   }
 
   return context;

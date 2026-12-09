@@ -157,9 +157,7 @@ export function Dialog({ title, maxWidth = 96, children }: DialogProps) {
         </text>
       </box>
 
-      <box flexDirection="column">
-        {dialogBody}
-      </box>
+      <box flexDirection="column">{dialogBody}</box>
     </box>
   );
 }

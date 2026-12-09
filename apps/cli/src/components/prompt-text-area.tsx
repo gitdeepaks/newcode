@@ -1,8 +1,8 @@
 import type { TextareaRenderable } from "@opentui/core";
 import {
   availableCodingModels,
-  getModeConfig,
   type CodingModelId,
+  getModeConfig,
   type Mode,
 } from "newcode-ai";
 import { useCallback, useRef } from "react";
@@ -148,7 +148,10 @@ export function PromptTextArea({
     const result = fileMentionMenu.insertOptionAtIndex(index);
 
     if (result !== undefined) {
-      const cursorPosition = getCursorPosition(result.prompt, result.cursorOffset);
+      const cursorPosition = getCursorPosition(
+        result.prompt,
+        result.cursorOffset,
+      );
 
       replacePrompt(result.prompt, cursorPosition);
     }
@@ -255,10 +258,17 @@ export function PromptTextArea({
           <box paddingX={1} flexDirection="row" gap={1}>
             <text>
               {modeLabel ? <span fg={modeColor}>{modeLabel}</span> : null}
-              {modeLabel && modelConfig ? <span fg={theme.textMuted}> · </span> : null}
-              {modelConfig ? <span fg={theme.text}>{modelConfig.label}</span> : null}
+              {modeLabel && modelConfig ? (
+                <span fg={theme.textMuted}> · </span>
+              ) : null}
               {modelConfig ? (
-                <span fg={theme.textMuted}> {formatProvider(modelConfig.provider)}</span>
+                <span fg={theme.text}>{modelConfig.label}</span>
+              ) : null}
+              {modelConfig ? (
+                <span fg={theme.textMuted}>
+                  {" "}
+                  {formatProvider(modelConfig.provider)}
+                </span>
               ) : null}
             </text>
           </box>

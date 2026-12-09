@@ -1,15 +1,15 @@
 import { useChat } from "@ai-sdk/react";
 import { useTerminalDimensions } from "@opentui/react";
 import {
+  type ChatAddToolOutputFunction,
   DefaultChatTransport,
   lastAssistantMessageIsCompleteWithToolCalls,
-  type ChatAddToolOutputFunction,
 } from "ai";
 import {
+  type CodingModelId,
   codingModelIdSchema,
   DEFAULT_MODE,
   getNextMode,
-  type CodingModelId,
   type Mode,
 } from "newcode-ai";
 import {
@@ -125,62 +125,76 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     [mode],
   );
 
-  const loadRecommendedNextPrompt = useCallback(async (finishedMessages?: CodingAgentUIMessage[]) => {
-    const requestId = placeholderRequestIdRef.current + 1;
-    placeholderRequestIdRef.current = requestId;
+  const loadRecommendedNextPrompt = useCallback(
+    async (finishedMessages?: CodingAgentUIMessage[]) => {
+      const requestId = placeholderRequestIdRef.current + 1;
+      placeholderRequestIdRef.current = requestId;
 
-    try {
-      const res = await client.chat[":sessionId"].placeholder.$post({
-        param: { sessionId },
-        json: {
-          messages: finishedMessages ?? messagesRef.current,
-          mode: modeRef.current,
-          modelId: modelIdRef.current,
-        },
-      });
+      try {
+        const res = await client.chat[":sessionId"].placeholder.$post({
+          param: { sessionId },
+          json: {
+            messages: finishedMessages ?? messagesRef.current,
+            mode: modeRef.current,
+            modelId: modelIdRef.current,
+          },
+        });
 
-      if (!res.ok || placeholderRequestIdRef.current !== requestId) {
-        return;
+        if (!res.ok || placeholderRequestIdRef.current !== requestId) {
+          return;
+        }
+
+        const data = await res.json();
+        const placeholder = data.placeholder.trim();
+        if (!placeholder) {
+          return;
+        }
+
+        if (currentPromptRef.current.trim().length > 0) {
+          return;
+        }
+
+        setRecommendedPrompt(placeholder);
+      } catch {
+        // Suggestions are optional UX; chat completion should remain quiet.
       }
+    },
+    [sessionId],
+  );
 
-      const data = await res.json();
-      const placeholder = data.placeholder.trim();
-      if (!placeholder) {
-        return;
-      }
-
-      if (currentPromptRef.current.trim().length > 0) {
-        return;
-      }
-
-      setRecommendedPrompt(placeholder);
-    } catch {
-      // Suggestions are optional UX; chat completion should remain quiet.
-    }
-  }, [sessionId]);
-
-  const { messages, sendMessage, setMessages, status, error, addToolOutput, stop } =
-    useChat<CodingAgentUIMessage>({
-      id: sessionId,
-      transport,
-      sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
-      onToolCall,
-    });
+  const {
+    messages,
+    sendMessage,
+    setMessages,
+    status,
+    error,
+    addToolOutput,
+    stop,
+  } = useChat<CodingAgentUIMessage>({
+    id: sessionId,
+    transport,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    onToolCall,
+  });
 
   addToolOutputRef.current = addToolOutput;
   messagesRef.current = messages;
 
-  const submitPrompt = useCallback((text: string) => {
-    placeholderRequestIdRef.current += 1;
-    setRecommendedPrompt("");
-    currentPromptRef.current = "";
-    awaitingRecommendedPromptRef.current = true;
-    suggestionBaselineMessageIdRef.current = messagesRef.current.at(-1)?.id ?? null;
-    pendingMessageModeRef.current = modeRef.current;
-    pendingMessageModelRef.current = modelIdRef.current;
-    pendingMessageStartedAtRef.current = Date.now();
-    void sendMessage({ text });
-  }, [sendMessage]);
+  const submitPrompt = useCallback(
+    (text: string) => {
+      placeholderRequestIdRef.current += 1;
+      setRecommendedPrompt("");
+      currentPromptRef.current = "";
+      awaitingRecommendedPromptRef.current = true;
+      suggestionBaselineMessageIdRef.current =
+        messagesRef.current.at(-1)?.id ?? null;
+      pendingMessageModeRef.current = modeRef.current;
+      pendingMessageModelRef.current = modelIdRef.current;
+      pendingMessageStartedAtRef.current = Date.now();
+      void sendMessage({ text });
+    },
+    [sendMessage],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is a deliberate trigger; switching sessions clears suggestion state.
   useEffect(() => {
@@ -240,7 +254,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       );
       setMessageDurations(getResponseDurations(data.messages, messages));
       lastSuggestedAssistantMessageIdRef.current =
-        messages.findLast((message) => message.role === "assistant")?.id ?? null;
+        messages.findLast((message) => message.role === "assistant")?.id ??
+        null;
       setHydrated(true);
     }
 
@@ -367,7 +382,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     lastToastedErrorRef.current = error;
     if (isInsufficientCreditsError(error)) {
       toast.error("Insufficient credits", {
-        description: "Run /upgrade to buy credits or /usage to view your balance.",
+        description:
+          "Run /upgrade to buy credits or /usage to view your balance.",
         duration: 9000,
       });
       return;
@@ -444,8 +460,18 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   );
 
   return (
-    <box flexDirection="column" width={width} height={height} backgroundColor={theme.bg}>
-      <box width={width} height={chatViewportHeight} overflow="hidden" flexShrink={0}>
+    <box
+      flexDirection="column"
+      width={width}
+      height={height}
+      backgroundColor={theme.bg}
+    >
+      <box
+        width={width}
+        height={chatViewportHeight}
+        overflow="hidden"
+        flexShrink={0}
+      >
         <scrollbox
           width={width}
           height={chatViewportHeight}
@@ -483,7 +509,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         </scrollbox>
       </box>
 
-      <box height={CHAT_COMPOSER_GAP} flexShrink={0} backgroundColor={theme.bg} />
+      <box
+        height={CHAT_COMPOSER_GAP}
+        flexShrink={0}
+        backgroundColor={theme.bg}
+      />
 
       <box
         width={width}

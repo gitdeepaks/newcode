@@ -22,7 +22,11 @@ const modelOptions = availableCodingModels.map((model) => ({
   group: formatProvider(model.provider),
 })) satisfies SearchListDialogOption<CodingModelId>[];
 
-export function ModelDialog({ activeModelId, onSelect, onClose }: ModelDialogProps) {
+export function ModelDialog({
+  activeModelId,
+  onSelect,
+  onClose,
+}: ModelDialogProps) {
   const initialActiveIndex = Math.max(
     0,
     modelOptions.findIndex((option) => option.id === activeModelId),
@@ -42,7 +46,7 @@ export function ModelDialog({ activeModelId, onSelect, onClose }: ModelDialogPro
       footer={
         <text>
           <strong>Connect provider</strong>
-          <span fg="gray"> ctrl+a  </span>
+          <span fg="gray"> ctrl+a </span>
           <strong>Favorite</strong>
           <span fg="gray"> ctrl+f</span>
         </text>
