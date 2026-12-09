@@ -1,6 +1,7 @@
 import { anthropic } from "@ai-sdk/anthropic";
 import { openai } from "@ai-sdk/openai";
 import {
+  type FinishReason,
   generateText,
   type InferUITools,
   type LanguageModel,
@@ -108,19 +109,34 @@ export async function generateRecommendedNextPrompt({
   messages: ModelMessage[];
   abortSignal: AbortSignal;
 }) {
-  const modelConfig = getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID);
   const result = await generateText({
-    model: createCodingLanguageModel(modelConfig.id),
+    model: createCodingLanguageModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
     system: RECOMMENDED_NEXT_PROMPT_SYSTEM,
     messages,
-    // GPT-5 Nano can spend a small hidden reasoning budget before emitting text.
     maxOutputTokens: 600,
     maxRetries: 0,
     abortSignal,
-    providerOptions: getCodingProviderOptions(modelConfig),
+    // GPT-5 Nano reasons before it answers. At its default effort that hidden
+    // reasoning used 384-576 of the 600 output tokens, so suggestions came
+    // back truncated or empty. A one-line suggestion needs minimal reasoning.
+    providerOptions: { openai: { reasoningEffort: "minimal" } },
   });
 
-  return result.text.trim();
+  return toRecommendedNextPrompt(result);
+}
+
+/**
+ * The placeholder text to show for a generated suggestion. A suggestion cut
+ * off by the token limit is half a sentence, so it is dropped rather than shown.
+ */
+export function toRecommendedNextPrompt({
+  text,
+  finishReason,
+}: {
+  text: string;
+  finishReason: FinishReason;
+}) {
+  return finishReason === "stop" ? text.trim() : "";
 }
 
 // Message history spans modes, so the UI message type needs the full coding
