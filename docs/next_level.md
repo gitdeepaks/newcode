@@ -11,10 +11,10 @@ newcode has a good skeleton: typed Hono RPC, OpenTUI/React, AI SDK v7, a clean t
 
 The 15 days run in three weeks:
 
-| Week | Theme | What it buys us |
-| --- | --- | --- |
-| 1 (D1–D5) | **Brain**: quality gates, a correct agent loop, context, compaction, honest billing | An agent that actually finishes real tasks |
-| 2 (D6–D10) | **Trust**: permissions, checkpoints/undo, a robust edit engine and diffs, diagnostics, tasks | An agent people let touch their repo |
+| Week        | Theme                                                                                             | What it buys us                              |
+| ----------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 1 (D1–D5)   | **Brain**: quality gates, a correct agent loop, context, compaction, honest billing               | An agent that actually finishes real tasks   |
+| 2 (D6–D10)  | **Trust**: permissions, checkpoints/undo, a robust edit engine and diffs, diagnostics, tasks      | An agent people let touch their repo         |
 | 3 (D11–D15) | **Reach**: subagents, custom agents and workflows, MCP, local/BYOK mode, headless and evals, ship | Feature parity plus clear wins over opencode |
 
 ---
@@ -46,18 +46,18 @@ The 15 days run in three weeks:
 
 ### 1.2 Inventory
 
-| Area | State |
-| --- | --- |
-| Size | About 7.7k LOC of TS/TSX; both typechecks are clean (`check:server`, `check:cli`) |
-| Models | 8 ids, Anthropic and OpenAI only. `gpt-5.5`, `gpt-5.5-pro`, `gpt-5.4` and `gpt-5.4-pro` are **silently routed to `gpt-5.1`** (`packages/ai/src/server.ts:39`) |
-| Modes | `build` (all 10 tools) and `plan` (read-only), toggled with Tab |
-| Tools | read_file, write_file, delete_file, edit_file (exact string replace), list_directory, glob (rg or Bun.Glob), grep (rg), git_status, git_diff, bash (60 s default timeout) |
-| TUI | Home, chat, sessions dialog, model dialog, theme dialog, usage dialog, toasts, slash commands, `@file` mention popover, recommended-next-prompt placeholder, Markdown rendering, tool summaries |
-| Persistence | Postgres via Prisma; messages stored as UIMessage JSON; `SessionEvent` audit rows |
-| Auth / billing | Clerk OAuth (PKCE) and Polar credits ($20 for 1,000 credits) |
-| Distribution | GitHub release workflow (darwin-arm64, darwin-x64, linux-x64); `install.sh` **requires Bun to be installed already** |
-| Quality infra | **No tests, no lint or format, no PR CI**, release workflow only |
-| Docs | 15 plan docs in `docs/` (many already done or stale). `AGENTS.md` (which `CLAUDE.md` symlinks to) was corrected on 2026-12-08 |
+| Area           | State                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Size           | About 7.7k LOC of TS/TSX; both typechecks are clean (`check:server`, `check:cli`)                                                                                                               |
+| Models         | 8 ids, Anthropic and OpenAI only. `gpt-5.5`, `gpt-5.5-pro`, `gpt-5.4` and `gpt-5.4-pro` are **silently routed to `gpt-5.1`** (`packages/ai/src/server.ts:39`)                                   |
+| Modes          | `build` (all 10 tools) and `plan` (read-only), toggled with Tab                                                                                                                                 |
+| Tools          | read_file, write_file, delete_file, edit_file (exact string replace), list_directory, glob (rg or Bun.Glob), grep (rg), git_status, git_diff, bash (60 s default timeout)                       |
+| TUI            | Home, chat, sessions dialog, model dialog, theme dialog, usage dialog, toasts, slash commands, `@file` mention popover, recommended-next-prompt placeholder, Markdown rendering, tool summaries |
+| Persistence    | Postgres via Prisma; messages stored as UIMessage JSON; `SessionEvent` audit rows                                                                                                               |
+| Auth / billing | Clerk OAuth (PKCE) and Polar credits ($20 for 1,000 credits)                                                                                                                                    |
+| Distribution   | GitHub release workflow (darwin-arm64, darwin-x64, linux-x64); `install.sh` **requires Bun to be installed already**                                                                            |
+| Quality infra  | **No tests, no lint or format, no PR CI**, release workflow only                                                                                                                                |
+| Docs           | 15 plan docs in `docs/` (many already done or stale). `AGENTS.md` (which `CLAUDE.md` symlinks to) was corrected on 2026-12-08                                                                   |
 
 ### 1.3 Strengths to keep
 
@@ -68,20 +68,20 @@ The 15 days run in three weeks:
 
 ### 1.4 Critical defects found (fix first)
 
-| # | Defect | Where | Impact |
-| --- | --- | --- | --- |
-| C1 | Context is cut to the **last 12 model messages** | `apps/server/src/routes/chat.ts:45` | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop |
-| C2 | `maxOutputTokens: 1024` for every model | `packages/ai/src/server.ts:91` | The agent can't write a real file or a long plan, so outputs get truncated mid-edit |
-| C3 | `maxRetries: 0` | `server.ts:95,117` | Any transient 429 or 5xx kills the turn |
-| C4 | Silent model aliasing (5.5/5.4 → 5.1) | `server.ts:39` | Users pay for, and see, a model they aren't getting. A trust and legal risk |
-| C5 | Flat `requireCredits(1)` and `credits: 1` **per HTTP round-trip** | `chat.ts:50,184` | A 10-tool turn costs 10 credits on Nano and 10 on Pro. `minimumCredits` metadata is unused, so margins are random |
-| C6 | Placeholder suggestions call `gpt-5-nano` with no credit check | `chat.ts:258` | Unmetered cost after every turn |
-| C7 | `bash`, `write_file` and `delete_file` run **with no approval** | `packages/ai/src/client.ts` → `runners.ts:510` | One bad step can `rm -rf` or push. No undo exists |
-| C8 | `bash` inherits the CLI's full env. In dev the CLI loads the root `.env` (DB URL, provider keys, Clerk/Polar secrets) | `apps/cli/package.json` `dev` script, `runners.ts:510` | The agent can `env` and stream secrets to the model |
-| C9 | Sonnet runs with `thinking: disabled`; no reasoning-effort control | `server.ts:65` | Lower-quality coding on the flagship model |
-| C10 | No AGENTS.md/CLAUDE.md loading and no environment block (OS, date, branch) in the system prompt | `packages/ai/src/instructions.ts` | The agent ignores project conventions |
-| C11 | Debug commands `/info /success /warning /error` ship to users | `apps/cli/src/lib/prompt-commands.ts:50-62` | Unprofessional |
-| C12 | `chat-screen.tsx` is 583 lines and holds 15 refs plus 4 parallel Maps per message | `apps/cli/src/screens/chat-screen.tsx` | Hard to extend; a shallow module. Message metadata belongs in UIMessage `metadata` |
+| #   | Defect                                                                                                                | Where                                                  | Impact                                                                                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| C1  | Context is cut to the **last 12 model messages**                                                                      | `apps/server/src/routes/chat.ts:45`                    | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop              |
+| C2  | `maxOutputTokens: 1024` for every model                                                                               | `packages/ai/src/server.ts:91`                         | The agent can't write a real file or a long plan, so outputs get truncated mid-edit                               |
+| C3  | `maxRetries: 0`                                                                                                       | `server.ts:95,117`                                     | Any transient 429 or 5xx kills the turn                                                                           |
+| C4  | Silent model aliasing (5.5/5.4 → 5.1)                                                                                 | `server.ts:39`                                         | Users pay for, and see, a model they aren't getting. A trust and legal risk                                       |
+| C5  | Flat `requireCredits(1)` and `credits: 1` **per HTTP round-trip**                                                     | `chat.ts:50,184`                                       | A 10-tool turn costs 10 credits on Nano and 10 on Pro. `minimumCredits` metadata is unused, so margins are random |
+| C6  | Placeholder suggestions call `gpt-5-nano` with no credit check                                                        | `chat.ts:258`                                          | Unmetered cost after every turn                                                                                   |
+| C7  | `bash`, `write_file` and `delete_file` run **with no approval**                                                       | `packages/ai/src/client.ts` → `runners.ts:510`         | One bad step can `rm -rf` or push. No undo exists                                                                 |
+| C8  | `bash` inherits the CLI's full env. In dev the CLI loads the root `.env` (DB URL, provider keys, Clerk/Polar secrets) | `apps/cli/package.json` `dev` script, `runners.ts:510` | The agent can `env` and stream secrets to the model                                                               |
+| C9  | Sonnet runs with `thinking: disabled`; no reasoning-effort control                                                    | `server.ts:65`                                         | Lower-quality coding on the flagship model                                                                        |
+| C10 | No AGENTS.md/CLAUDE.md loading and no environment block (OS, date, branch) in the system prompt                       | `packages/ai/src/instructions.ts`                      | The agent ignores project conventions                                                                             |
+| C11 | Debug commands `/info /success /warning /error` ship to users                                                         | `apps/cli/src/lib/prompt-commands.ts:50-62`            | Unprofessional                                                                                                    |
+| C12 | `chat-screen.tsx` is 583 lines and holds 15 refs plus 4 parallel Maps per message                                     | `apps/cli/src/screens/chat-screen.tsx`                 | Hard to extend; a shallow module. Message metadata belongs in UIMessage `metadata`                                |
 
 ---
 
@@ -93,39 +93,39 @@ Source: a read of `anomalyco/opencode` `dev` @ `dc1a644` (v2.4.6, 2026-12-08). A
 
 ### 2.1 Feature matrix
 
-| Capability | opencode V2 | newcode today | Closed on |
-| --- | --- | --- | --- |
-| Agent loop | One persisted step per LLM call; crash-recovery claims; durable prompt inbox (steer/queue) | Client-driven round-trips; 12-message window (C1) | D2 (inbox: backlog) |
-| Retries | 4 retries, jittered backoff, retry-after, resumes incomplete streams | `maxRetries: 0` | D2 |
-| Compaction | Structured rolling summary, background pre-compaction, tool-output head/tail spooling | None | D4 |
-| Token/cost visibility | Sidebar context usage, `/usage`, `/stats` | Duration only | D4 |
-| Billing | Zen/Go subscription gateway | Flat 1 credit per round-trip (C5) | D5 |
-| Permissions | allow/ask/deny wildcard rules, last match wins, once/always/reject-with-feedback, MDM/enterprise policy | **None** (C7) | D6 |
-| Snapshots / undo | Shadow git (**git projects only**), `/undo /redo /timeline`, revert staging | None | D7 (works in non-git dirs too) |
-| Edit tool | Exact match plus quote/whitespace fallbacks; Codex `*** Begin Patch` | Exact match only | D8 |
-| Diff viewer | Split/unified, file tree, hunk nav | None | D7/D8 |
-| Shell | Background jobs, output spooled to file, persistent PTY pane | Blocking, 60 s timeout, no streaming | D9 |
-| **LSP diagnostics** | **None in V2** (TODO in `edit.ts:274`; V1 had it, so it is a regression) | None | **D9 (a wedge)** |
-| Todo / question tools | Yes | No | D10 |
-| Sessions | Fork, rename, export/import, full-text `/find`, move across worktrees | List and resume only | D10 (search: backlog) |
-| Subagents | Background jobs, follow-ups by sessionID, depth limit | No | D11 |
-| Custom agents / commands | Markdown in `.opencode/` **and `.claude/`, `.agents/`**; skills; goals; automations | 2 hard-coded modes | D12 |
-| System prompts | Per model family (anthropic, gpt…) | One generic prompt | D3 |
-| AGENTS.md | Walks up; falls back to CLAUDE.md and `~/.claude/CLAUDE.md` | None (C10) | D3 |
-| MCP | stdio plus HTTP/SSE, OAuth (DPoP), statuses, server instructions | None | D13 |
-| webfetch / websearch | Yes (Exa/Firecrawl/Parallel) | No | D13 |
-| Providers | 20+ plus OpenAI-compatible, models.dev, Copilot/ChatGPT OAuth | Anthropic and OpenAI on our keys only | D14 |
-| Local / offline | Local-first, BYOK | Requires our server, Postgres and Clerk | D14 |
-| Headless | `opencode run` (rich flags), `serve`, in-process SDK, ACP | None | D15 (`serve`/SDK/ACP: backlog) |
-| Install | Native binaries, `upgrade`, brew | Requires Bun preinstalled | D15 |
-| Evals | Simulation and http-recorder infra; no public scoreboard | None | D15 |
-| **Session sharing** | **Retired in V2** ("V2 has no sharing", #55716) | Sessions already server-side | **Backlog #1 (a wedge, cheap for us)** |
-| **GitHub agent** | **Not ported to V2** | None | **Backlog #2 (a wedge)** |
-| Images/PDF in prompt | Yes (clipboard paste) | No | Backlog |
-| Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds | Hard-coded keys | Backlog |
-| Plugins / hooks | Full plugin API (transform plus runtime hooks), npm/git install | None | Backlog |
-| Desktop / web / mobile pairing | Yes | No | Backlog (not a priority) |
-| Tests | About 1,400 test files, oxlint, ast-grep rules | **0** | D1 onward |
+| Capability                            | opencode V2                                                                                             | newcode today                                     | Closed on                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
+| Agent loop                            | One persisted step per LLM call; crash-recovery claims; durable prompt inbox (steer/queue)              | Client-driven round-trips; 12-message window (C1) | D2 (inbox: backlog)                    |
+| Retries                               | 4 retries, jittered backoff, retry-after, resumes incomplete streams                                    | `maxRetries: 0`                                   | D2                                     |
+| Compaction                            | Structured rolling summary, background pre-compaction, tool-output head/tail spooling                   | None                                              | D4                                     |
+| Token/cost visibility                 | Sidebar context usage, `/usage`, `/stats`                                                               | Duration only                                     | D4                                     |
+| Billing                               | Zen/Go subscription gateway                                                                             | Flat 1 credit per round-trip (C5)                 | D5                                     |
+| Permissions                           | allow/ask/deny wildcard rules, last match wins, once/always/reject-with-feedback, MDM/enterprise policy | **None** (C7)                                     | D6                                     |
+| Snapshots / undo                      | Shadow git (**git projects only**), `/undo /redo /timeline`, revert staging                             | None                                              | D7 (works in non-git dirs too)         |
+| Edit tool                             | Exact match plus quote/whitespace fallbacks; Codex `*** Begin Patch`                                    | Exact match only                                  | D8                                     |
+| Diff viewer                           | Split/unified, file tree, hunk nav                                                                      | None                                              | D7/D8                                  |
+| Shell                                 | Background jobs, output spooled to file, persistent PTY pane                                            | Blocking, 60 s timeout, no streaming              | D9                                     |
+| **LSP diagnostics**                   | **None in V2** (TODO in `edit.ts:274`; V1 had it, so it is a regression)                                | None                                              | **D9 (a wedge)**                       |
+| Todo / question tools                 | Yes                                                                                                     | No                                                | D10                                    |
+| Sessions                              | Fork, rename, export/import, full-text `/find`, move across worktrees                                   | List and resume only                              | D10 (search: backlog)                  |
+| Subagents                             | Background jobs, follow-ups by sessionID, depth limit                                                   | No                                                | D11                                    |
+| Custom agents / commands              | Markdown in `.opencode/` **and `.claude/`, `.agents/`**; skills; goals; automations                     | 2 hard-coded modes                                | D12                                    |
+| System prompts                        | Per model family (anthropic, gpt…)                                                                      | One generic prompt                                | D3                                     |
+| AGENTS.md                             | Walks up; falls back to CLAUDE.md and `~/.claude/CLAUDE.md`                                             | None (C10)                                        | D3                                     |
+| MCP                                   | stdio plus HTTP/SSE, OAuth (DPoP), statuses, server instructions                                        | None                                              | D13                                    |
+| webfetch / websearch                  | Yes (Exa/Firecrawl/Parallel)                                                                            | No                                                | D13                                    |
+| Providers                             | 20+ plus OpenAI-compatible, models.dev, Copilot/ChatGPT OAuth                                           | Anthropic and OpenAI on our keys only             | D14                                    |
+| Local / offline                       | Local-first, BYOK                                                                                       | Requires our server, Postgres and Clerk           | D14                                    |
+| Headless                              | `opencode run` (rich flags), `serve`, in-process SDK, ACP                                               | None                                              | D15 (`serve`/SDK/ACP: backlog)         |
+| Install                               | Native binaries, `upgrade`, brew                                                                        | Requires Bun preinstalled                         | D15                                    |
+| Evals                                 | Simulation and http-recorder infra; no public scoreboard                                                | None                                              | D15                                    |
+| **Session sharing**                   | **Retired in V2** ("V2 has no sharing", #55716)                                                         | Sessions already server-side                      | **Backlog #1 (a wedge, cheap for us)** |
+| **GitHub agent**                      | **Not ported to V2**                                                                                    | None                                              | **Backlog #2 (a wedge)**               |
+| Images/PDF in prompt                  | Yes (clipboard paste)                                                                                   | No                                                | Backlog                                |
+| Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | Hard-coded keys                                   | Backlog                                |
+| Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | None                                              | Backlog                                |
+| Desktop / web / mobile pairing        | Yes                                                                                                     | No                                                | Backlog (not a priority)               |
+| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **0**                                             | D1 onward                              |
 
 ### 2.2 opencode's weak spots (from source and the issue tracker)
 
@@ -157,7 +157,7 @@ Matching opencode feature-for-feature only makes us "opencode, but later". We wi
 2. **Time travel by default.** Every mutating tool call gets a checkpoint (shadow git). `/undo`, `/redo` and "revert to this message" work even in a non-git folder or a dirty tree. (D7)
 3. **Cost you can see and cap.** Live tokens, context % and $/credits per turn and per session; per-session budgets; honest per-token billing; no silent model swaps. (D4, D5)
 4. **Workflows, not just chat.** First-class agents for the Matt Pocock flow: `grill` → `spec` → `tickets` → `tdd` → `review`, as built-in modes and slash commands. opencode ships build and plan; we ship an engineering process. (D12)
-5. **Cloud sessions, local hands, *or* fully local.** Sessions follow you across machines and can be shared with your team (hosted). Or run 100% local with your own keys (BYOK) and SQLite, same TUI, one flag. (D14)
+5. **Cloud sessions, local hands, _or_ fully local.** Sessions follow you across machines and can be shared with your team (hosted). Or run 100% local with your own keys (BYOK) and SQLite, same TUI, one flag. (D14)
 
 Plus the table stakes we must hit: subagents, MCP, custom commands, headless `run`, a single-binary install.
 
@@ -174,14 +174,14 @@ And four places where opencode V2 is weak or has stepped back, which we target o
 
 These are installed skills (`~/.claude/skills`). Use them every day, in this order:
 
-| Step | Skill | Output |
-| --- | --- | --- |
-| 1. Sharpen | `/grill-with-docs` (only on days marked 🔥) | Updated `GLOSSARY.md` glossary and an ADR in `docs/adr/` |
-| 2. Spec | `/to-spec` | Day spec, published as an issue |
-| 3. Slice | `/to-tickets` | 2–4 tracer-bullet tickets with blocking edges |
-| 4. Build | `/implement` → `/tdd` | Red → green per seam. **Seams are listed in each day below and agreed before any test is written** |
-| 5. Review | `/code-review` (Standards + Spec axes) | Fix findings, then `/simplify` |
-| 6. Debug | `/diagnosing-bugs` | Use when something breaks; don't guess-and-patch |
+| Step       | Skill                                       | Output                                                                                             |
+| ---------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1. Sharpen | `/grill-with-docs` (only on days marked 🔥) | Updated `GLOSSARY.md` glossary and an ADR in `docs/adr/`                                           |
+| 2. Spec    | `/to-spec`                                  | Day spec, published as an issue                                                                    |
+| 3. Slice   | `/to-tickets`                               | 2–4 tracer-bullet tickets with blocking edges                                                      |
+| 4. Build   | `/implement` → `/tdd`                       | Red → green per seam. **Seams are listed in each day below and agreed before any test is written** |
+| 5. Review  | `/code-review` (Standards + Spec axes)      | Fix findings, then `/simplify`                                                                     |
+| 6. Debug   | `/diagnosing-bugs`                          | Use when something breaks; don't guess-and-patch                                                   |
 
 **Non-negotiable code rules** (on top of `CLAUDE.md`):
 
@@ -219,35 +219,35 @@ Skills come from [skills.sh](https://www.skills.sh/). Install them with the `ski
 
 #### B. Missing dependencies (✅ installed; the existing skills were partly broken without them)
 
-| Skill | Why it is required |
-| --- | --- |
-| `grilling` | `grill-with-docs` calls the Skill tool for "grilling"; without it every 🔥 day would silently skip the interview |
-| `domain-modeling` | `grill-with-docs` also calls "domain-modeling"; this is what writes `GLOSSARY.md` and the ADRs |
-| `codebase-design` | `tdd` defers to it for module, interface, depth and seam vocabulary |
+| Skill                      | Why it is required                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `grilling`                 | `grill-with-docs` calls the Skill tool for "grilling"; without it every 🔥 day would silently skip the interview                                                        |
+| `domain-modeling`          | `grill-with-docs` also calls "domain-modeling"; this is what writes `GLOSSARY.md` and the ADRs                                                                          |
+| `codebase-design`          | `tdd` defers to it for module, interface, depth and seam vocabulary                                                                                                     |
 | `setup-matt-pocock-skills` | `to-spec` and `to-tickets` say "if no issue tracker is configured, run `/setup-matt-pocock-skills`". Point it at GitHub Issues so specs and tickets land in the tracker |
 
 **Version skew to fix on D1.** The global `tdd` and `diagnosing-bugs` in `~/.claude/skills` are an older release that reads `CONTEXT.md`. The current upstream (`domain-modeling`) writes **`GLOSSARY.md`**. This plan uses `GLOSSARY.md`. On D1, either reinstall the core Pocock skills at project scope from the same commit:
 `npx skills add mattpocock/skills --skill tdd --skill diagnosing-bugs --skill code-review --skill implement --skill to-spec --skill to-tickets --skill grill-with-docs --agent claude-code -y`
 or add a one-line `CONTEXT.md` that says "See GLOSSARY.md".
 
-#### C. Recommended additions (✅ installed, except the rows marked *not installed*)
+#### C. Recommended additions (✅ installed, except the rows marked _not installed_)
 
 Descriptions were checked against each installed `SKILL.md`.
 
-| Skill (owner/repo) | Use it on | Purpose |
-| --- | --- | --- |
-| `writing-for-agents` (mattpocock/skills) | D3, D4, D11, D12 | We are *writing an agent*: system prompts, tool descriptions, compaction prompt, workflow agents |
-| `handoff` (mattpocock/skills) | End of every day | `/handoff "Day NN+1: <theme>"` writes a dated handoff with suggested skills. It saves to `$TMPDIR`, so **move it to `docs/handoffs/day-NN.md`** and commit it. This is the main "stay on track" mechanism |
-| `retro` (mattpocock/skills) | End of D5, D10, D15 | Session retrospective (user-invoked); feeds the backlog and changes to this plan |
-| `triage` (mattpocock/skills) | Daily, 10 min | Moves issues through triage roles and writes agent-ready briefs; protects scope. Needs `/setup-matt-pocock-skills` first |
-| `git-guardrails-claude-code` (mattpocock/skills) | D1 | Installs a PreToolUse hook (`scripts/block-dangerous-git.sh`, needs `jq`) that blocks `git push`, `reset --hard`, `clean -f`, `branch -D`, `checkout .` and `restore .` for agents. Pushing becomes a human-only step |
-| `setup-pre-commit` (mattpocock/skills) | D1 | Husky plus lint-staged plus typecheck plus tests. **Adapt it:** tell it to use Biome instead of Prettier and `bunx`/`bun run` instead of `npx`. This changes the "no hooks" note in AGENTS.md |
-| `setup-ts-deep-modules` (mattpocock/skills), *not installed* | D1 (optional) | Wires dependency-cruiser so each package is a deep module reachable only through its entry points. That enforces the `newcode-ai` / `newcode-ai/server` / `newcode-ai/client` boundaries |
-| `pr` (mattpocock/skills), *not installed* | As needed | Merge hygiene and PR descriptions |
-| `vercel-composition-patterns` (vercel-labs/agent-skills) | D10 | Component composition for the `chat-screen.tsx` breakup |
-| `vercel-react-best-practices` (vercel-labs/agent-skills), *not installed* | D6–D12 TUI work | React patterns; ignore the web/Next-specific parts in OpenTUI |
-| `prisma-client-api` (prisma/skills); `prisma-cli` *not installed* | D4, D5, D10, D11 | Migrations for usage, budgets, `parentId` and session fields |
-| `verification-before-completion` (obra/superpowers), *not installed* | Optional | Only if `implement` and our DoD prove insufficient; it overlaps with our verify gate |
+| Skill (owner/repo)                                                        | Use it on           | Purpose                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writing-for-agents` (mattpocock/skills)                                  | D3, D4, D11, D12    | We are _writing an agent_: system prompts, tool descriptions, compaction prompt, workflow agents                                                                                                                      |
+| `handoff` (mattpocock/skills)                                             | End of every day    | `/handoff "Day NN+1: <theme>"` writes a dated handoff with suggested skills. It saves to `$TMPDIR`, so **move it to `docs/handoffs/day-NN.md`** and commit it. This is the main "stay on track" mechanism             |
+| `retro` (mattpocock/skills)                                               | End of D5, D10, D15 | Session retrospective (user-invoked); feeds the backlog and changes to this plan                                                                                                                                      |
+| `triage` (mattpocock/skills)                                              | Daily, 10 min       | Moves issues through triage roles and writes agent-ready briefs; protects scope. Needs `/setup-matt-pocock-skills` first                                                                                              |
+| `git-guardrails-claude-code` (mattpocock/skills)                          | D1                  | Installs a PreToolUse hook (`scripts/block-dangerous-git.sh`, needs `jq`) that blocks `git push`, `reset --hard`, `clean -f`, `branch -D`, `checkout .` and `restore .` for agents. Pushing becomes a human-only step |
+| `setup-pre-commit` (mattpocock/skills)                                    | D1                  | Husky plus lint-staged plus typecheck plus tests. **Adapt it:** tell it to use Biome instead of Prettier and `bunx`/`bun run` instead of `npx`. This changes the "no hooks" note in AGENTS.md                         |
+| `setup-ts-deep-modules` (mattpocock/skills), _not installed_              | D1 (optional)       | Wires dependency-cruiser so each package is a deep module reachable only through its entry points. That enforces the `newcode-ai` / `newcode-ai/server` / `newcode-ai/client` boundaries                              |
+| `pr` (mattpocock/skills), _not installed_                                 | As needed           | Merge hygiene and PR descriptions                                                                                                                                                                                     |
+| `vercel-composition-patterns` (vercel-labs/agent-skills)                  | D10                 | Component composition for the `chat-screen.tsx` breakup                                                                                                                                                               |
+| `vercel-react-best-practices` (vercel-labs/agent-skills), _not installed_ | D6–D12 TUI work     | React patterns; ignore the web/Next-specific parts in OpenTUI                                                                                                                                                         |
+| `prisma-client-api` (prisma/skills); `prisma-cli` _not installed_         | D4, D5, D10, D11    | Migrations for usage, budgets, `parentId` and session fields                                                                                                                                                          |
+| `verification-before-completion` (obra/superpowers), _not installed_      | Optional            | Only if `implement` and our DoD prove insufficient; it overlaps with our verify gate                                                                                                                                  |
 
 Keep them current with `npx skills update -p` (review the diff of `.claude/skills/` before committing).
 
@@ -255,15 +255,15 @@ Not found on skills.sh for our stack: MCP client building, CLI release, evals. F
 
 #### D. Daily ritual (non-negotiable)
 
-| When | Do |
-| --- | --- |
-| Start (5 min) | Read today's section of this file plus yesterday's `docs/handoffs/day-NN.md`, then check that the handoff's claims are still true. On 🔥 days run `/grill-with-docs` (which runs `grilling` and `domain-modeling`) |
-| Plan (15 min) | `/to-spec` → `/to-tickets` (GitHub Issues, labelled `sprint-1`, `day-NN`) |
-| Build | `/implement` → `/tdd` at the seams listed for the day; use the stack skill for the area (`hono`, `opentui`, `ai-sdk`, `bun`, `prisma-*`); use `writing-for-agents` whenever editing prompts or tool descriptions |
-| Stuck | `/diagnosing-bugs`; never guess-and-patch |
-| Finish | DoD commands → `/code-review` → `/simplify` → commit → `/handoff` → move it to `docs/handoffs/` |
-| Weekly | `/retro` (D5, D10, D15) and update this plan |
-| Security days (D6, D13, D15) | `/security-review` on the day's diff |
+| When                         | Do                                                                                                                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Start (5 min)                | Read today's section of this file plus yesterday's `docs/handoffs/day-NN.md`, then check that the handoff's claims are still true. On 🔥 days run `/grill-with-docs` (which runs `grilling` and `domain-modeling`) |
+| Plan (15 min)                | `/to-spec` → `/to-tickets` (GitHub Issues, labelled `sprint-1`, `day-NN`)                                                                                                                                          |
+| Build                        | `/implement` → `/tdd` at the seams listed for the day; use the stack skill for the area (`hono`, `opentui`, `ai-sdk`, `bun`, `prisma-*`); use `writing-for-agents` whenever editing prompts or tool descriptions   |
+| Stuck                        | `/diagnosing-bugs`; never guess-and-patch                                                                                                                                                                          |
+| Finish                       | DoD commands → `/code-review` → `/simplify` → commit → `/handoff` → move it to `docs/handoffs/`                                                                                                                    |
+| Weekly                       | `/retro` (D5, D10, D15) and update this plan                                                                                                                                                                       |
+| Security days (D6, D13, D15) | `/security-review` on the day's diff                                                                                                                                                                               |
 
 #### E. Skills newcode should own (write with `skill-creator`, commit to `.claude/skills/`)
 
@@ -277,45 +277,45 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 ## 5. Sprint calendar
 
-| Day | Theme | Headline deliverable | Fixes |
-| --- | --- | --- | --- |
-| D1 🔥 | Foundation | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001 | Stale docs |
-| D2 | Agent loop | `buildModelContext()`, per-model limits, retries, honest routing | C1 C2 C3 C4 C9 |
-| D3 | Project context | AGENTS.md discovery and environment block | C10 |
-| D4 🔥 | Context economy | Token usage persisted, context meter, auto-compaction, prompt caching | — |
-| D5 | Honest billing | Per-token credits, one charge per turn, budgets | C5 C6 |
-| D6 🔥 | Permissions | allow/ask/deny policy and approval dialog; env scrubbing | C7 C8 |
-| D7 🔥 | Checkpoints | Shadow-git snapshots, `/undo` `/redo`, revert to message | C7 |
-| D8 | Edit engine | Fuzzy-tolerant edits, `multi_edit`, diff view | — |
-| D9 | Feedback loops | Streaming bash output, LSP diagnostics after edits | — |
-| D10 | Tasks and sessions | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor | C11 C12 |
-| D11 🔥 | Subagents | `task` tool with child sessions; parallel `explore` | — |
-| D12 | Agents and workflows | Markdown custom agents and commands; built-in grill/spec/tickets/tdd/review; verify gate | — |
-| D13 🔥 | MCP and web | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry | — |
-| D14 🔥 | Local mode | BYOK plus `DirectChatTransport` plus SQLite `SessionStore` | — |
-| D15 | Ship | `newcode run` headless, compiled single binary, eval harness v0, launch | — |
+| Day    | Theme                | Headline deliverable                                                                     | Fixes          |
+| ------ | -------------------- | ---------------------------------------------------------------------------------------- | -------------- |
+| D1 🔥  | Foundation           | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001                               | Stale docs     |
+| D2     | Agent loop           | `buildModelContext()`, per-model limits, retries, honest routing                         | C1 C2 C3 C4 C9 |
+| D3     | Project context      | AGENTS.md discovery and environment block                                                | C10            |
+| D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction, prompt caching                    | —              |
+| D5     | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
+| D6 🔥  | Permissions          | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
+| D7 🔥  | Checkpoints          | Shadow-git snapshots, `/undo` `/redo`, revert to message                                 | C7             |
+| D8     | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
+| D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
+| D10    | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
+| D11 🔥 | Subagents            | `task` tool with child sessions; parallel `explore`                                      | —              |
+| D12    | Agents and workflows | Markdown custom agents and commands; built-in grill/spec/tickets/tdd/review; verify gate | —              |
+| D13 🔥 | MCP and web          | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry                           | —              |
+| D14 🔥 | Local mode           | BYOK plus `DirectChatTransport` plus SQLite `SessionStore`                               | —              |
+| D15    | Ship                 | `newcode run` headless, compiled single binary, eval harness v0, launch                  | —              |
 
 🔥 = start the day with `/grill-with-docs` because it involves an architecture decision.
 
 **Skill map by day** (on top of the daily ritual in §4.1 D)
 
-| Day | Stack and extra skills |
-| --- | --- |
-| D1 | `bun`, `codebase-design`, `setup-pre-commit`, `git-guardrails-claude-code`, `domain-modeling` |
-| D2 | `ai-sdk`, `hono`, `codebase-design` |
-| D3 | `writing-for-agents`, `ai-sdk` |
-| D4 | `ai-sdk`, `prisma-client-api`, `writing-for-agents` (compaction prompt), `opentui` (meter) |
-| D5 | `hono`, `prisma-client-api`, `skill-creator` → `newcode-route`, `retro` |
-| D6 | `opentui`, `codebase-design`, `security-review` |
-| D7 | `bun`, `opentui` (`DiffRenderable`) |
-| D8 | `ai-sdk`, `opentui`, `skill-creator` → `newcode-tool` |
-| D9 | `bun`, `opentui`, `diagnosing-bugs` (LSP is fiddly) |
-| D10 | `vercel-composition-patterns`, `useeffect-audit`, `opentui`, `prisma-client-api`, `retro` |
-| D11 | `ai-sdk`, `writing-for-agents`, `prisma-client-api` |
-| D12 | `writing-for-agents`, `ai-sdk` (`prepareStep`, stop conditions) |
-| D13 | `ai-sdk` (`@ai-sdk/mcp`, `dynamicTool`), `hono`, `security-review` |
-| D14 | `ai-sdk` (`DirectChatTransport`), `bun` (`bun:sqlite`), `codebase-design` (contract tests) |
-| D15 | `bun` (`--compile`), `skill-creator` → `newcode-eval`, `security-review`, `retro` |
+| Day | Stack and extra skills                                                                        |
+| --- | --------------------------------------------------------------------------------------------- |
+| D1  | `bun`, `codebase-design`, `setup-pre-commit`, `git-guardrails-claude-code`, `domain-modeling` |
+| D2  | `ai-sdk`, `hono`, `codebase-design`                                                           |
+| D3  | `writing-for-agents`, `ai-sdk`                                                                |
+| D4  | `ai-sdk`, `prisma-client-api`, `writing-for-agents` (compaction prompt), `opentui` (meter)    |
+| D5  | `hono`, `prisma-client-api`, `skill-creator` → `newcode-route`, `retro`                       |
+| D6  | `opentui`, `codebase-design`, `security-review`                                               |
+| D7  | `bun`, `opentui` (`DiffRenderable`)                                                           |
+| D8  | `ai-sdk`, `opentui`, `skill-creator` → `newcode-tool`                                         |
+| D9  | `bun`, `opentui`, `diagnosing-bugs` (LSP is fiddly)                                           |
+| D10 | `vercel-composition-patterns`, `useeffect-audit`, `opentui`, `prisma-client-api`, `retro`     |
+| D11 | `ai-sdk`, `writing-for-agents`, `prisma-client-api`                                           |
+| D12 | `writing-for-agents`, `ai-sdk` (`prepareStep`, stop conditions)                               |
+| D13 | `ai-sdk` (`@ai-sdk/mcp`, `dynamicTool`), `hono`, `security-review`                            |
+| D14 | `ai-sdk` (`DirectChatTransport`), `bun` (`bun:sqlite`), `codebase-design` (contract tests)    |
+| D15 | `bun` (`--compile`), `skill-creator` → `newcode-eval`, `security-review`, `retro`             |
 
 ---
 
@@ -328,6 +328,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 **Goal:** make quality cheap to keep before adding features.
 
 **Must ship**
+
 1. Add `bun test` at the root (`"test": "bun test"`); co-locate tests as `*.test.ts` next to the module.
 2. Biome for lint and format (`biome.json`, `bun run lint`, `bun run format`). Run the formatter once in a single `style(root)` commit.
 3. `tsconfig.base.json`: turn on `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and `noImplicitOverride`, and fix the fallout properly (narrow, don't cast).
@@ -339,6 +340,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 **Not today:** any behaviour change.
 
 **Seams and tests**
+
 - `createRunTool({ workspaceRoot, mode })(name, input)`: edit unique, edit ambiguous, replaceAll, path escape rejected, plan mode rejects `write_file`, read offset and limit truncation. Run against a temp dir.
 - `resolveWithinWorkspace`: `..` escape and sibling-prefix escape (`/repo-evil` vs `/repo`).
 
@@ -353,6 +355,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 **Goal:** the agent remembers the task and can produce real output.
 
 **Must ship**
+
 1. Extend the model registry (`packages/ai/src/models.ts`) with `limits: { contextTokens, maxOutputTokens }`, `capabilities: { reasoning, vision, promptCache }`, `defaultReasoningEffort`, and an `apiModelId` that is the **real** provider id. Drop or rename any model we can't serve honestly (C4).
 2. A new deep module, `packages/ai/src/context/build-model-context.ts`: `buildModelContext({ messages, model }) → ModelMessage[]`. It keeps the **first user message and the full current turn**, prunes old tool outputs by token budget (not message count), and never drops the system prompt. Replaces the `slice(-12)` (C1).
 3. `maxOutputTokens` from the registry (C2). Reasoning enabled per model through `providerOptions` (Anthropic `thinking` budget, OpenAI `reasoningEffort`) (C9).
@@ -373,6 +376,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 **Goal:** the agent follows each repo's conventions, as opencode and Claude Code do.
 
 **Must ship**
+
 1. CLI-side `discoverProjectContext(workspaceRoot)` that collects `AGENTS.md` (falling back to `CLAUDE.md` in the same directory) and `.newcode/instructions.md` from the workspace root up to the git root, plus `~/.config/newcode/AGENTS.md` (falling back to `~/.claude/CLAUDE.md`, which gives Claude Code users a zero-config migration); and an environment block (cwd, OS, shell, date, git branch, dirty count, top-level tree at depth 2, about 2 KB max).
 2. Send it in the chat body as `projectContext` (Zod schema in `packages/ai`, shared by server and CLI), so the type chain stays intact.
 3. Server: `getSystemInstructions({ mode, model, projectContext })` with **per-provider prompt variants** (Anthropic vs OpenAI phrasing) and an explicit tool-use policy (read before edit, parallel reads, verify after edit).
@@ -391,6 +395,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 **Goal:** sessions never die from context overflow, and users can see the budget.
 
 **Must ship**
+
 1. Prisma migration: `Message.usage Json?` (input, output, cachedInput, reasoning, costUsd) and `Session.totalCostUsd`. Fill it from `onFinish` `totalUsage`.
 2. Send usage to the client via UIMessage `metadata` (typed `messageMetadataSchema`). Status bar shows `ctx 42% · 18.2k tok · $0.07`.
 3. Auto-compaction: when the estimated context passes 80% of `contextTokens`, the server summarizes older history with a cheap model into a structured `compaction` summary (Objective / Requirements / Decisions / Work State / Next Move / Relevant Files, plus a bounded recent tail kept verbatim) stored as a system-role Message. `buildModelContext` then starts from the latest compaction. Add a manual `/compact` command.
@@ -409,6 +414,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 **Goal:** charge for what we use, once per user turn, and let users cap spend.
 
 **Must ship**
+
 1. A pure function `creditsForUsage(model, usage) → number` (ceil; cached input discounted; floored at `minimumCredits`) in `packages/ai` (or in `packages/payments` if that keeps dependencies acyclic).
 2. Charge **per user turn**: tag every request with a `turnId` (the client sends it; the server stores it), accumulate usage across tool round-trips, and ingest once when the turn ends (the final step has no pending tool calls) or is aborted (partial usage still charged).
 3. Pre-flight: `requireCredits(model.minimumCredits)` instead of 1.
@@ -416,7 +422,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 5. Per-session budget: `/budget 50` → the server rejects new turns past the cap with a typed `budget_exceeded` error; the CLI shows a confirm-to-raise dialog.
 6. Usage dialog: cost by model and by session for the last 7 days.
 
-**Seams and tests:** `creditsForUsage` with **hand-computed** worked examples from the pricing table in `docs/ProductVenture.md` (not recomputed in the test); a turn-accumulator test proving a 5-round-trip turn ingests once.
+**Seams and tests:** `creditsForUsage` with **hand-computed** worked examples from the pricing table in `docs/archive/ProductVenture.md` (not recomputed in the test); a turn-accumulator test proving a 5-round-trip turn ingests once.
 
 **Acceptance:** Polar shows one event per turn with model, tokens and credits metadata.
 
@@ -429,6 +435,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 **Goal:** nothing destructive happens without the user's say-so.
 
 **Must ship**
+
 1. `packages/ai/src/permissions`: `evaluatePermission(policy, toolCall) → { kind: "allow" } | { kind: "ask", reason } | { kind: "deny", reason }`. Defaults: reads allow; edit/write ask; delete ask; bash ask, except an allow-list (`git status`, `ls`, `bun test`, `rg`…) and a hard-deny list (`rm -rf /`, `git push --force`, `curl … | sh`, `sudo`). Glob and prefix matching on bash commands, parsed per sub-command (`&&`, `;`, `|`).
 2. Policy sources merged in order: built-in defaults → `~/.config/newcode/config.json` → `<repo>/newcode.json` (Zod-validated) → session grants.
 3. A TUI approval dialog inside `onToolCall`, before `runTool`: **Allow once / Always this session / Always for this project (writes to newcode.json) / Deny with feedback**. A denial becomes a tool error with the user's feedback text, so the model adapts.
@@ -450,6 +457,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** any agent change can be reverted in one keystroke, git repo or not.
 
 **Must ship**
+
 1. `CheckpointStore` (CLI side): a shadow git repo at `~/.local/share/newcode/checkpoints/<hash(workspaceRoot)>` using `--git-dir`/`--work-tree` against the user's tree, honouring `.gitignore`. It never touches the user's own `.git`.
 2. Snapshot **before the first mutating tool of each step** and after the turn; record `checkpointId` in tool-call metadata.
 3. `/undo` (restore the previous checkpoint and mark the turn's messages reverted), `/redo`, and "revert to here" from a message context action. Show the files changed.
@@ -468,6 +476,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** fewer failed edits than opencode, and every change visible.
 
 **Must ship**
+
 1. `EditEngine.apply(content, edits) → Result<{ content, diff }, EditError>` with cascading matchers: exact → line-trimmed → whitespace-normalized → indentation-flexible → anchor (first and last line) block match. Ambiguity returns candidates with line numbers so the model can retry precisely.
 2. A `multi_edit` tool (several edits to one file, applied atomically). For OpenAI models, also expose `apply_patch` in the Codex `*** Begin Patch` format they are trained on, chosen per model family in the registry. The edit/write output that includes a unified diff and the new line count.
 3. Refuse `edit_file` on files not read this session, or changed on disk since the read (mtime check) → "re-read first". This prevents clobbering user edits.
@@ -486,6 +495,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** the agent and the user see results as they happen, and the agent sees errors without being asked.
 
 **Must ship**
+
 1. Streaming bash: the runner yields chunks; the CLI shows a live tail (last 15 lines) in the tool card; Esc cancels the process (SIGTERM, then SIGKILL) and returns partial output. Optional background mode (`run_in_background`) with a `bash_output` tool to poll.
 2. `DiagnosticsProvider` interface with a TypeScript LSP adapter (spawn `typescript-language-server --stdio`, JSON-RPC via `vscode-jsonrpc`), started lazily per language.
 3. After `edit_file`, `multi_edit` or `write_file`, wait up to 1.5 s for diagnostics on the touched file and append errors (max 20) to the tool output.
@@ -504,6 +514,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** a visible plan for multi-step work, and session management on par with opencode.
 
 **Must ship**
+
 1. A `todo_write` tool (full-list replace, statuses `pending | in_progress | done`) with a live todo panel above the composer.
 2. A `question` tool: the agent asks a multiple-choice question and the TUI renders the options (for ambiguous requests, instead of guessing).
 3. Sessions: auto-title after the first turn (cheap model, metered), `/rename`, `/fork` (copy history up to a message into a new session; `Session.parentId`), `/export` (Markdown or JSON to a file), delete from the dialog.
@@ -522,6 +533,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** parallel, context-isolated work for big codebases.
 
 **Must ship**
+
 1. ADR-0002: subagents are **child sessions** (`Session.parentId`, `Session.agent`). They run through the same `/chat` route, so permissions, billing and persistence are reused with no special path.
 2. A `task` tool (`{ agent, description, prompt }`). The CLI starts a child `Chat` with its own transport, runs its tool loop locally, and returns only the final summary to the parent as the tool result.
 3. A built-in `explore` subagent (read-only tools, cheap fast model, "return file paths plus findings"), plus `general`.
@@ -540,6 +552,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** users extend newcode in Markdown; we ship an engineering process, not just chat.
 
 **Must ship**
+
 1. Generalize `modeRegistry` into an **agent registry**: built-ins plus `.newcode/agents/*.md` and `~/.config/newcode/agents/*.md` (frontmatter: `description, model?, tools[], permission?, mode: primary|subagent`; body = prompt). Zod-validated, with errors shown in the TUI (not swallowed). Tab cycles through primary agents.
 2. Custom slash commands from `.newcode/commands/*.md` with `$ARGUMENTS`, `@file` and `!`bash`` interpolation (bash interpolation goes through the permission engine).
 3. Built-in workflow agents: `grill` (interviews you, updates GLOSSARY.md), `spec`, `tickets`, `tdd` (red → green loop, refuses to write implementation before a failing test), `review` (two-axis review of `git diff`).
@@ -558,6 +571,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** plug into the ecosystem.
 
 **Must ship**
+
 1. ADR-0003, dynamic tools across the wire: the CLI owns MCP connections (`@ai-sdk/mcp` `createMCPClient`, stdio and Streamable HTTP, OAuth for remote). It sends the **JSON schemas of the active dynamic tools** in the chat body (Zod-validated, size-capped). The server registers them with `dynamicTool()` without `execute`, and the CLI executes them. Static tools keep full type inference; dynamic ones are `unknown` and narrowed by Zod.
 2. `mcp` section in `newcode.json`; `/mcp` dialog showing status, tools, and enable/disable; tool names namespaced `server__tool`; MCP calls go through the permission engine (default ask).
 3. A `webfetch` tool (URL → Markdown, size-capped, ask permission per domain) and an optional `websearch` (provider-pluggable).
@@ -575,6 +589,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** free to try, works offline from our cloud, any provider. This removes opencode's biggest advantage over us.
 
 **Must ship**
+
 1. ADR-0004: a `SessionStore` interface (`create | list | get | appendMessage | fork | usage`) with two adapters, `RemoteSessionStore` (the existing Hono RPC) and `LocalSessionStore` (`bun:sqlite` at `~/.local/share/newcode/sessions.db`).
 2. Local transport: AI SDK `DirectChatTransport` wrapping the same `createCodingAgent()` in-process. Because the agent lives in `newcode-ai/server`, nothing is forked or duplicated.
 3. Provider registry v2: an `openai-compatible` provider (Ollama, LM Studio, OpenRouter, Groq…), Google and xAI via AI SDK providers; keys in `~/.config/newcode/auth.json` (0600) or env; a `/connect` dialog. Model metadata optionally from `models.dev`.
@@ -593,6 +608,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 **Goal:** scriptable, installable in one line, and measurably good.
 
 **Must ship**
+
 1. `newcode run "<prompt>" [--agent] [--model] [--json] [--permission=deny|allow-edits|yolo] [--continue|--session <id>]`. It uses the same core with no renderer, streams Markdown or JSON events to stdout, and returns exit codes `0` ok / `1` agent failed / `2` permission blocked / `3` budget. Pipe-friendly (`cat log | newcode run "explain"`).
 2. A single binary via `bun build --compile` per target (darwin-arm64/x64, linux-x64/arm64, windows-x64); `install.sh` no longer needs Bun; `newcode upgrade` self-update; Homebrew tap formula.
 3. Eval harness v0 (`evals/`): 10 fixture repos and tasks (fix a failing test, rename across files, add an endpoint plus test…) run through `newcode run --json` in temp dirs, scored by each task's own test command. It reports pass rate, tokens, cost and wall time per model. Run it nightly in CI (manual trigger at first).
@@ -613,29 +629,30 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 3. **Durable prompt inbox**: type while the agent works, with **steer** (inject at the next step boundary) or **queue** (after the turn). Includes crash-safe resume of interrupted turns.
 4. **Session full-text search** (`/find`) across titles, messages and compaction summaries.
 5. **Team workspaces**: Clerk orgs, shared budgets, audit log from `SessionEvent`, org-wide `newcode.json` policy.
-4. **ACP / IDE**: Agent Client Protocol server so Zed, Neovim and VS Code can drive newcode; an `newcode serve` headless HTTP server and a typed SDK (export `AppType` plus an `hc` wrapper as `@newcode/sdk`).
-5. **Images**: paste screenshots into the composer (vision models).
-6. **Plugins and hooks**: `pre_tool` / `post_tool` / `session_end` hooks (shell or TS) on the same permission path.
-7. **Keybind config, leader key, command palette** (Ctrl+P), vim mode in the composer.
-8. **More LSPs** (Python/pyright, Go/gopls, Rust/rust-analyzer) and formatter-on-write.
-9. **Repo map / semantic index** for large repos (tree-sitter symbols plus ripgrep) offered to the agent as a tool.
-10. **Desktop/web client** reusing the same server and RPC.
+6. **ACP / IDE**: Agent Client Protocol server so Zed, Neovim and VS Code can drive newcode; an `newcode serve` headless HTTP server and a typed SDK (export `AppType` plus an `hc` wrapper as `@newcode/sdk`).
+7. **Images**: paste screenshots into the composer (vision models).
+8. **Plugins and hooks**: `pre_tool` / `post_tool` / `session_end` hooks (shell or TS) on the same permission path.
+9. **Keybind config, leader key, command palette** (Ctrl+P), vim mode in the composer.
+10. **More LSPs** (Python/pyright, Go/gopls, Rust/rust-analyzer) and formatter-on-write.
+11. **Repo map / semantic index** for large repos (tree-sitter symbols plus ripgrep) offered to the agent as a tool.
+12. **Desktop/web client** reusing the same server and RPC.
 
 ---
 
 ## 8. Decisions to make (become ADRs)
 
-| ADR | Question | Recommendation |
-| --- | --- | --- |
-| 0001 | Keep cloud brain / local hands? | **Yes**, and add local mode (D14) rather than abandon it |
-| 0002 | How are subagents modelled? | Child sessions through the same `/chat` route |
+| ADR  | Question                         | Recommendation                                                                 |
+| ---- | -------------------------------- | ------------------------------------------------------------------------------ |
+| 0001 | Keep cloud brain / local hands?  | **Yes**, and add local mode (D14) rather than abandon it                       |
+| 0002 | How are subagents modelled?      | Child sessions through the same `/chat` route                                  |
 | 0003 | How do MCP tools cross the wire? | The CLI sends JSON schemas; the server registers `dynamicTool` without execute |
-| 0004 | Local persistence | `bun:sqlite` behind a `SessionStore` contract |
-| 0005 | Billing unit | Per-token credits, ingested once per turn, floored at `minimumCredits` |
-| 0006 | Lint/format tool | Biome (fast, one tool, Bun-friendly) |
+| 0004 | Local persistence                | `bun:sqlite` behind a `SessionStore` contract                                  |
+| 0005 | Billing unit                     | Per-token credits, ingested once per turn, floored at `minimumCredits`         |
+| 0006 | Lint/format tool                 | Biome (fast, one tool, Bun-friendly)                                           |
 
 Open product questions for you:
-- Pricing: launch Sonnet at the encoded 25-credit minimum or at the margin-safe 75? (`docs/ProductVenture.md`)
+
+- Pricing: launch Sonnet at the encoded 25-credit minimum or at the margin-safe 75? (`docs/archive/ProductVenture.md`)
 - Is local/BYOK mode free forever (the growth wedge) or limited (the conversion lever)?
 - Is a Windows binary in scope for D15, or the backlog?
 
@@ -643,12 +660,12 @@ Open product questions for you:
 
 ## 9. Scorecard (measure at the end of D15)
 
-| Metric | Today (est.) | Target |
-| --- | --- | --- |
-| Tests | 0 | ≥ 150, CI-enforced |
-| Eval pass rate (10 tasks, Sonnet) | not measured, likely < 30% (C1/C2) | ≥ 70% |
-| Edit failure rate | unknown | < 5% of edit calls |
-| Destructive actions without consent | possible | 0 (default policy) |
-| Billing accuracy (credits vs provider cost) | random | within 5% of target margin |
-| Time to first prompt on a clean machine | needs Bun, Postgres, Clerk | < 60 s (binary plus BYOK) |
-| `chat-screen.tsx` LOC | 583 | < 250 |
+| Metric                                      | Today (est.)                       | Target                     |
+| ------------------------------------------- | ---------------------------------- | -------------------------- |
+| Tests                                       | 0                                  | ≥ 150, CI-enforced         |
+| Eval pass rate (10 tasks, Sonnet)           | not measured, likely < 30% (C1/C2) | ≥ 70%                      |
+| Edit failure rate                           | unknown                            | < 5% of edit calls         |
+| Destructive actions without consent         | possible                           | 0 (default policy)         |
+| Billing accuracy (credits vs provider cost) | random                             | within 5% of target margin |
+| Time to first prompt on a clean machine     | needs Bun, Postgres, Clerk         | < 60 s (binary plus BYOK)  |
+| `chat-screen.tsx` LOC                       | 583                                | < 250                      |

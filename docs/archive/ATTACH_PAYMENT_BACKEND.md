@@ -25,11 +25,11 @@ Wire `@newcode/payments` into `@newcode/server` so the server can create checkou
 `packages/payments` already provides the core service API:
 
 ```ts
-createPaymentsService().createCreditCheckout(input)
-createPaymentsService().getCreditBalance(input)
-createPaymentsService().assertHasCredits(input)
-createPaymentsService().canStartGeneration(input)
-createPaymentsService().ingestUsage(input)
+createPaymentsService().createCreditCheckout(input);
+createPaymentsService().getCreditBalance(input);
+createPaymentsService().assertHasCredits(input);
+createPaymentsService().canStartGeneration(input);
+createPaymentsService().ingestUsage(input);
 ```
 
 Relevant behavior:
@@ -42,7 +42,7 @@ Relevant behavior:
 `apps/server` currently authenticates every route with Clerk in `authMiddleware` and stores:
 
 ```ts
-c.set("userId", auth.userId)
+c.set("userId", auth.userId);
 ```
 
 That value should be the only source for `externalCustomerId`; the CLI should never send a user ID for payment actions.

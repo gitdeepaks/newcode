@@ -99,7 +99,7 @@ Add `src/config.ts`.
 Expose a small config loader:
 
 ```ts
-export function loadPaymentsConfig(env?: NodeJS.ProcessEnv): PaymentsConfig
+export function loadPaymentsConfig(env?: NodeJS.ProcessEnv): PaymentsConfig;
 ```
 
 Config shape:
@@ -130,7 +130,7 @@ Add `src/client.ts`.
 Expose:
 
 ```ts
-export function createPolarClient(config: PaymentsConfig): Polar
+export function createPolarClient(config: PaymentsConfig): Polar;
 ```
 
 Responsibilities:
@@ -149,7 +149,9 @@ Add `src/checkout.ts`.
 Expose:
 
 ```ts
-export async function createCreditCheckout(input: CreateCreditCheckoutInput): Promise<CreateCreditCheckoutResult>
+export async function createCreditCheckout(
+  input: CreateCreditCheckoutInput,
+): Promise<CreateCreditCheckoutResult>;
 ```
 
 Suggested input:
@@ -195,7 +197,9 @@ Add `src/usage.ts`.
 Expose:
 
 ```ts
-export async function ingestUsage(input: IngestUsageInput): Promise<IngestUsageResult>
+export async function ingestUsage(
+  input: IngestUsageInput,
+): Promise<IngestUsageResult>;
 ```
 
 Suggested input:
@@ -242,8 +246,12 @@ Add balance helpers in `src/usage.ts`.
 Expose:
 
 ```ts
-export async function getCreditBalance(input: GetCreditBalanceInput): Promise<CreditBalance>
-export async function assertHasCredits(input: AssertHasCreditsInput): Promise<CreditBalance>
+export async function getCreditBalance(
+  input: GetCreditBalanceInput,
+): Promise<CreditBalance>;
+export async function assertHasCredits(
+  input: AssertHasCreditsInput,
+): Promise<CreditBalance>;
 ```
 
 Suggested input:
@@ -288,13 +296,15 @@ Open implementation detail:
 The package should provide a tiny helper for future LLM usage gating:
 
 ```ts
-export async function canStartGeneration(input: CanStartGenerationInput): Promise<CreditBalance>
+export async function canStartGeneration(
+  input: CanStartGenerationInput,
+): Promise<CreditBalance>;
 ```
 
 Suggested behavior:
 
 ```ts
-await payments.canStartGeneration({ externalCustomerId: clerkUserId })
+await payments.canStartGeneration({ externalCustomerId: clerkUserId });
 ```
 
 Rules:
@@ -320,14 +330,16 @@ Add `src/index.ts`.
 Expose a simple factory:
 
 ```ts
-export function createPaymentsService(config?: PaymentsConfig): PaymentsService
+export function createPaymentsService(config?: PaymentsConfig): PaymentsService;
 ```
 
 Suggested service shape:
 
 ```ts
 type PaymentsService = {
-  createCreditCheckout(input: CreateCreditCheckoutInput): Promise<CreateCreditCheckoutResult>;
+  createCreditCheckout(
+    input: CreateCreditCheckoutInput,
+  ): Promise<CreateCreditCheckoutResult>;
   getCreditBalance(input: GetCreditBalanceInput): Promise<CreditBalance>;
   assertHasCredits(input: AssertHasCreditsInput): Promise<CreditBalance>;
   canStartGeneration(input: CanStartGenerationInput): Promise<CreditBalance>;
@@ -363,7 +375,7 @@ Do not add these unless we decide the package should include route primitives no
 If needed later, add `src/routes.ts` that exports:
 
 ```ts
-export function createPaymentsRoutes(payments: PaymentsService): Hono
+export function createPaymentsRoutes(payments: PaymentsService): Hono;
 ```
 
 Possible routes:

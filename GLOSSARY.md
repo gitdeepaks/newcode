@@ -1,0 +1,53 @@
+# newcode
+
+newcode is a terminal coding agent: the agent's reasoning runs on the newcode server, while its tools act on the user's machine. This glossary fixes the words we use for that.
+
+## Conversation
+
+**Session**:
+A persisted conversation between one user and the agent, made of ordered **Messages**. A Session belongs to exactly one user.
+_Avoid_: chat, thread, conversation
+
+**Message**:
+One user or assistant entry in a **Session**, made of ordered **Parts**.
+_Avoid_: chat message, entry
+
+**Part**:
+A typed piece of a **Message**: text, reasoning, or a **Tool Call** with its result.
+_Avoid_: chunk, block
+
+**Turn**:
+Everything from one user **Message** until the agent stops and waits for the user again. A Turn spans one or more **Steps**.
+_Avoid_: request, generation, completion
+
+**Step**:
+One model call within a **Turn**, ending either with text or with **Tool Calls** for the CLI to run.
+_Avoid_: iteration, round, round-trip
+
+## Execution
+
+**Workspace**:
+The directory tree the agent may read and change: the CLI's working directory. Every **Tool** path must resolve inside it.
+_Avoid_: project root, repo, cwd
+
+**Tool**:
+A named, schema-validated capability the agent can invoke, such as reading a file or running a shell command. Tools run in the CLI against the **Workspace**, never on the server.
+_Avoid_: function, command, action
+
+**Tool Call**:
+One invocation of a **Tool** by the model with concrete input. It ends in an output or an error, recorded as a **Part**.
+_Avoid_: function call, tool use
+
+**Mode**:
+A named configuration of the agent that selects its instructions and its allowed **Tools**, such as build (may change the **Workspace**) or plan (read-only).
+_Avoid_: persona, profile
+
+**Checkpoint**:
+A snapshot of the **Workspace** taken before the agent changes it, so the change can be undone. (Planned for sprint Day 7.)
+_Avoid_: backup, save point
+
+## Billing
+
+**Credit**:
+The unit users buy and spend on **Turns**; 1,000 Credits cost $20.
+_Avoid_: token (tokens are the model provider's unit), point
