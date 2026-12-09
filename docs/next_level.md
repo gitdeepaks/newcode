@@ -1,7 +1,7 @@
-# newcode → Next Level: 15-Day Sprint Plan
+# newcode → Next Level: 16-Day Sprint Plan
 
 > Goal: turn newcode from a working demo into a coding agent people pick over opencode.
-> Written 2026-12-08 from a full read of this repo (`master` @ `00ade5c`) and of `anomalyco/opencode`.
+> Written 2026-12-08 from a full read of this repo (`master` @ `00ade5c`) and of `anomalyco/opencode`. Day 16 (system design case study) added 2026-12-09.
 
 ---
 
@@ -9,13 +9,14 @@
 
 newcode has a good skeleton: typed Hono RPC, OpenTUI/React, AI SDK v7, a clean tool-spec registry, and a **cloud brain with local hands** (the agent runs on the server, tools run on the user's machine). opencode doesn't have that split. But the agent itself is badly held back today. It **forgets the task after about 6 tool calls**, **can't write more than about 1,000 tokens per step**, **runs `bash` and file writes with no approval**, and **bills 1 credit per HTTP round-trip, whatever the model**.
 
-The 15 days run in three weeks:
+The first 15 days run in three weeks, and Day 16 is a capstone:
 
-| Week        | Theme                                                                                             | What it buys us                              |
-| ----------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| 1 (D1–D5)   | **Brain**: quality gates, a correct agent loop, context, compaction, honest billing               | An agent that actually finishes real tasks   |
-| 2 (D6–D10)  | **Trust**: permissions, checkpoints/undo, a robust edit engine and diffs, diagnostics, tasks      | An agent people let touch their repo         |
-| 3 (D11–D15) | **Reach**: subagents, custom agents and workflows, MCP, local/BYOK mode, headless and evals, ship | Feature parity plus clear wins over opencode |
+| Week           | Theme                                                                                             | What it buys us                                               |
+| -------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 1 (D1–D5)      | **Brain**: quality gates, a correct agent loop, context, compaction, honest billing               | An agent that actually finishes real tasks                    |
+| 2 (D6–D10)     | **Trust**: permissions, checkpoints/undo, a robust edit engine and diffs, diagnostics, tasks      | An agent people let touch their repo                          |
+| 3 (D11–D15)    | **Reach**: subagents, custom agents and workflows, MCP, local/BYOK mode, headless and evals, ship | Feature parity plus clear wins over opencode                  |
+| Capstone (D16) | **Knowledge**: a system design case study with diagrams and every architectural decision          | Anyone, human or agent, can learn how and why newcode works   |
 
 ---
 
@@ -294,6 +295,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D13 🔥 | MCP and web          | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry                           | —              |
 | D14 🔥 | Local mode           | BYOK plus `DirectChatTransport` plus SQLite `SessionStore`                               | —              |
 | D15    | Ship                 | `newcode run` headless, compiled single binary, eval harness v0, launch                  | —              |
+| D16 🔥 | System design        | `docs/system-design.md` case study, architecture diagrams, ADRs 0007–0012 backfilled     | Undocumented decisions |
 
 🔥 = start the day with `/grill-with-docs` because it involves an architecture decision.
 
@@ -316,6 +318,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D13 | `ai-sdk` (`@ai-sdk/mcp`, `dynamicTool`), `hono`, `security-review`                            |
 | D14 | `ai-sdk` (`DirectChatTransport`), `bun` (`bun:sqlite`), `codebase-design` (contract tests)    |
 | D15 | `bun` (`--compile`), `skill-creator` → `newcode-eval`, `security-review`, `retro`             |
+| D16 | `domain-modeling` (ADRs), `codebase-design`, `writing-for-agents`, `code-review` (Spec axis against the code) |
 
 ---
 
@@ -622,6 +625,69 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
+### Day 16: System design case study 🔥
+
+**Goal:** one document that teaches a new engineer, or a new agent session, how newcode works, why it is built this way, and what each decision costs, without reading the code first.
+
+It comes after the launch on purpose: it describes the system that shipped, not the plan. Every claim is checked against the code at a pinned commit, which is named at the top of the document.
+
+**Must ship**
+
+1. `docs/system-design.md`, written as a case study with the outline below. Each section cites the files it describes (`path:line` at the pinned commit) and links to `GLOSSARY.md` terms and ADRs rather than repeating them.
+2. Architecture diagrams as code in Mermaid, so they render on GitHub and change in reviewable diffs. The inventory below is the minimum. Each diagram has a caption saying what it shows, what it leaves out, and which files it was drawn from.
+3. ADRs for decisions that were made but never recorded (0007–0012 in §8), in the same format as ADR-0001: context, options considered, decision, consequences, and what would make us revisit it. The case study summarizes each one and links to it.
+4. A check that keeps the document honest: a `bun test` that fails when a repo path cited in `docs/system-design.md` no longer exists, when an ADR in `docs/adr/` is not linked from it, or when it uses a capitalized domain term missing from `GLOSSARY.md`. A CI step renders every Mermaid block with `bunx @mermaid-js/mermaid-cli`, so a broken diagram fails the PR.
+5. Link it from `README.md` and `AGENTS.md`, with this rule in AGENTS.md: "Read `docs/system-design.md` before changing architecture, and update it in the same PR."
+
+**Outline of `docs/system-design.md`**
+
+| §   | Section                       | It must answer                                                                                                                                                                                                                                                  |
+| --- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Problem and context           | What newcode is, who uses it, and the constraints that shaped it: latency, trust in an agent that edits files, cost, and working offline                                                                                                                        |
+| 2   | Requirements                  | Functional requirements, and non-functional ones with numbers (startup under 300 ms, credits within 5% of target margin, zero destructive actions without consent), each traced to the day that delivered it                                                   |
+| 3   | Architecture at a glance      | C4 context and container views; hosted mode next to local mode                                                                                                                                                                                                  |
+| 4   | The life of a turn            | From keypress to persisted message: the SSE stream, a tool call ending the stream, the CLI running the tool locally after approval and a checkpoint, the next round-trip, compaction when needed, and the single charge at the end of the turn                   |
+| 5   | Subsystem deep dives          | For each subsystem: responsibility, public interface, internals, failure modes and how it is tested. Covers the agent loop and `buildModelContext`, compaction, the tool runtime and workspace sandbox, permissions, checkpoints, the edit engine, diagnostics, subagents, the agent registry and workflows, MCP dynamic tools, billing, auth, persistence and `SessionStore`, and headless `run` |
+| 6   | Data model                    | ER diagram of the Prisma schema and the local SQLite store; the UIMessage and part shape; what is stored where, and why                                                                                                                                       |
+| 7   | Architectural decisions       | One entry per ADR (0001–0012): the problem, the options considered, why this one won, what it costs us, and what would make us revisit it. Plus the designs we rejected and why: a background daemon, Effect, event sourcing, running tools on the server, and local-only |
+| 8   | Trade-offs and failure modes  | Network drop mid-turn, crash mid-tool, abort semantics, provider 429 and 5xx, context overflow, partial MCP catalogs. For each: current behaviour, mitigation, and the test that covers it. Use real incidents from the sprint, such as the cancelled-turn empty message fixed in PR #3 |
+| 9   | Security model                | A trust-boundary diagram and a threat table (secrets in the environment, prompt injection through files, web pages and MCP, path escape, destructive bash, token theft), naming the control that covers each threat                                          |
+| 10  | Scaling, cost and operations  | Why the server can stay stateless; Postgres load per turn; long-lived SSE connections; what breaks first at 10× and 100× users; deployment today (Railway and Neon); observability through `SessionEvent`                                                       |
+| 11  | newcode vs opencode           | The two architectures side by side, and where each one wins (building on §2)                                                                                                                                                                                   |
+| 12  | Evolution                     | What changes next (backlog §7) and which decisions each change would reopen                                                                                                                                                                                     |
+| 13  | Lessons learned               | Drawn from `docs/handoffs/` and the three retros                                                                                                                                                                                                                |
+
+**Diagram inventory**
+
+| Diagram                  | Mermaid type        | Shows                                                                                                         |
+| ------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------- |
+| System context           | `flowchart` (C4)    | User, CLI, server, LLM providers, Clerk, Polar, Postgres, MCP servers                                         |
+| Containers               | `flowchart` (C4)    | CLI process, server, Postgres, local SQLite, shadow-git checkpoint store, LSP servers                         |
+| Package dependencies     | `flowchart`         | Apps → `newcode-ai` entry points, `@newcode/db`, `@newcode/payments`; the CLI's type-only import of `newcode-ai/server` |
+| Hosted vs local mode     | `flowchart`         | `RemoteSessionStore` with the HTTP transport next to `LocalSessionStore` with `DirectChatTransport`          |
+| Life of a turn           | `sequenceDiagram`   | Tool round-trips, approval, checkpoint, persistence and billing                                               |
+| Tool call lifecycle      | `stateDiagram-v2`   | From input streaming through approval to output, error or denial                                              |
+| Permission evaluation    | `flowchart`         | Policy merge order, last match wins, `deny > ask > allow`                                                      |
+| Compaction               | `sequenceDiagram`   | Threshold check, summary generation, and the boundary `buildModelContext` starts from                         |
+| Subagent fan-out         | `sequenceDiagram`   | Parallel `task` calls, child sessions, summaries returned to the parent                                       |
+| MCP dynamic tools        | `sequenceDiagram`   | Tool schemas sent across the wire, registered without `execute`, executed by the CLI                          |
+| Data model               | `erDiagram`         | Session, Message, SessionEvent, usage and budgets, `parentId`                                                 |
+| Deployment               | `flowchart`         | Railway, Neon, Clerk, Polar, GitHub Actions CI, release binaries                                              |
+| Trust boundaries         | `flowchart`         | What crosses each boundary, and which control guards it                                                       |
+
+**Not today:** new features or refactors. Bugs found while writing go to GitHub Issues, not into this PR.
+
+**Seams and tests:** the reference check from item 4 (cited paths exist, every ADR is linked, domain terms are defined); the Mermaid render step in CI; `/code-review` on the Spec axis, with the code as the spec, so every claim has a citation that supports it.
+
+**Acceptance:**
+
+- **Cold-reader test.** Write 10 questions first, for example "Where does a tool run, and why?", "What happens if the network drops during a tool call?", "How is a 10-tool turn billed?" and "Why Hono RPC rather than tRPC?". A fresh agent session given only `docs/system-design.md` answers all 10 correctly, graded against the code.
+- ADRs 0001–0012 exist and are linked; every diagram renders on GitHub; the reference check is green in CI.
+
+**Commits:** `docs(root): backfill ADRs 0007-0012`, `docs(root): add system design case study`, `test(root): check system design references`.
+
+---
+
 ## 7. Post-sprint backlog (ranked)
 
 1. **Share links**: a read-only web view of a hosted session. opencode V2 retired sharing; we already store sessions server-side, so this is about one day of work for a visible wedge.
@@ -650,6 +716,17 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 | 0005 | Billing unit                     | Per-token credits, ingested once per turn, floored at `minimumCredits`         |
 | 0006 | Lint/format tool                 | Biome (fast, one tool, Bun-friendly)                                           |
 
+Decisions already made but never recorded. These are backfilled on D16, so each ADR records what we chose and why:
+
+| ADR  | Decision already made                                                                 | Alternatives to document              |
+| ---- | ------------------------------------------------------------------------------------- | ------------------------------------- |
+| 0007 | Hono RPC (`AppType` → `hc`) for end-to-end types between server and CLI               | tRPC; REST with OpenAPI codegen       |
+| 0008 | OpenTUI with the React reconciler for the TUI                                         | Ink; OpenTUI with Solid               |
+| 0009 | Client-driven tool loop: the server declares tools without `execute`, and each tool call ends the stream | Server-side execution; a WebSocket session |
+| 0010 | Clerk OAuth with PKCE and a local callback server for CLI login                       | Device-code flow; pasted API keys     |
+| 0011 | Polar for credits and usage ingestion                                                 | Stripe usage-based billing            |
+| 0012 | Postgres through Prisma for hosted sessions, with messages stored as UIMessage JSON   | Normalized part tables; event sourcing |
+
 Open product questions for you:
 
 - Pricing: launch Sonnet at the encoded 25-credit minimum or at the margin-safe 75? (`docs/archive/ProductVenture.md`)
@@ -658,7 +735,7 @@ Open product questions for you:
 
 ---
 
-## 9. Scorecard (measure at the end of D15)
+## 9. Scorecard (measure at the end of D16)
 
 | Metric                                      | Today (est.)                       | Target                     |
 | ------------------------------------------- | ---------------------------------- | -------------------------- |
@@ -669,3 +746,4 @@ Open product questions for you:
 | Billing accuracy (credits vs provider cost) | random                             | within 5% of target margin |
 | Time to first prompt on a clean machine     | needs Bun, Postgres, Clerk         | < 60 s (binary plus BYOK)  |
 | `chat-screen.tsx` LOC                       | 583                                | < 250                      |
+| Architecture documented                     | 1 ADR, no system design doc        | 12 ADRs, plus `docs/system-design.md` passing the cold-reader test |

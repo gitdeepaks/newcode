@@ -41,7 +41,7 @@ case "$arch" in
   *)
     echo "newcode install error: unsupported CPU '$arch'." >&2
     exit 1
-    ;;
+    ;; 
 esac
 
 artifact="newcode-$platform-$cpu.tar.gz"
