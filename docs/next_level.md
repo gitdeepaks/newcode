@@ -72,8 +72,8 @@ The first 15 days run in three weeks, and Day 16 is a capstone:
 | #   | Defect                                                                                                                | Where                                                  | Impact                                                                                                            |
 | --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | C1  | Context is cut to the **last 12 model messages**                                                                      | `apps/server/src/routes/chat.ts:45`                    | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop              |
-| C2  | `maxOutputTokens: 1024` for every model                                                                               | `packages/ai/src/server.ts:91`                         | The agent can't write a real file or a long plan, so outputs get truncated mid-edit                               |
-| C3  | `maxRetries: 0`                                                                                                       | `server.ts:95,117`                                     | Any transient 429 or 5xx kills the turn                                                                           |
+| C2  | **Workaround based on a premise current docs contradict.** `maxOutputTokens: 1024` for every model                     | `packages/ai/src/server.ts:89-93`                      | The cap truncates output (long files, long plans) and likely doesn't protect against 429s (to be confirmed by the D1.5 429 check). Likely real cause of the 429s: uncached input tokens per round-trip |
+| C3  | **Deliberate workaround; refine.** `maxRetries: 0`                                                                    | `server.ts:94-97,117`                                  | Fails fast instead of blocking a turn for 3+ minutes on a 429 whose retry-after is about 100 s. The cost: transient 5xx and 529 overloaded errors also kill the turn |
 | C4  | Silent model aliasing (5.5/5.4 → 5.1)                                                                                 | `server.ts:39`                                         | Users pay for, and see, a model they aren't getting. A trust and legal risk                                       |
 | C5  | Flat `requireCredits(1)` and `credits: 1` **per HTTP round-trip**                                                     | `chat.ts:50,184`                                       | A 10-tool turn costs 10 credits on Nano and 10 on Pro. `minimumCredits` metadata is unused, so margins are random |
 | C6  | Placeholder suggestions call `gpt-5-nano` with no credit check                                                        | `chat.ts:258`                                          | Unmetered cost after every turn                                                                                   |
@@ -281,12 +281,13 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | Day    | Theme                | Headline deliverable                                                                     | Fixes          |
 | ------ | -------------------- | ---------------------------------------------------------------------------------------- | -------------- |
 | D1 🔥 ✅ | Foundation         | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001                               | Stale docs     |
-| D2     | Agent loop           | `buildModelContext()`, per-model limits, retries, honest routing                         | C1 C2 C3 C4 C9 |
+| D1.5   | Eval baseline        | 5-task eval v0, results in `docs/results.md`, 429 check                                  | Unmeasured scorecard |
+| D2     | Agent loop           | `buildModelContext()`, per-model limits, prompt caching, retries, honest routing         | C1 C2 C3 C4 C9 |
 | D3     | Project context      | AGENTS.md discovery and environment block                                                | C10            |
-| D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction, prompt caching                    | —              |
+| D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
 | D5     | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
 | D6 🔥  | Permissions          | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
-| D7 🔥  | Checkpoints          | Shadow-git snapshots, `/undo` `/redo`, revert to message                                 | C7             |
+| D7 🔥  | Checkpoints          | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite                    | C7             |
 | D8     | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
 | D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10    | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
@@ -294,7 +295,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D12    | Agents and workflows | Markdown custom agents and commands; built-in grill/spec/tickets/tdd/review; verify gate | —              |
 | D13 🔥 | MCP and web          | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry                           | —              |
 | D14 🔥 | Local mode           | BYOK plus `DirectChatTransport` plus SQLite `SessionStore`                               | —              |
-| D15    | Ship                 | `newcode run` headless, compiled single binary, eval harness v0, launch                  | —              |
+| D15    | Ship                 | `newcode run` headless, compiled single binary, eval harness v1, launch                  | —              |
 | D16 🔥 | System design        | `docs/system-design.md` case study, architecture diagrams, ADRs 0007–0012 backfilled     | Undocumented decisions |
 
 🔥 = start the day with `/grill-with-docs` because it involves an architecture decision.
@@ -304,6 +305,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | Day | Stack and extra skills                                                                        |
 | --- | --------------------------------------------------------------------------------------------- |
 | D1  | `bun`, `codebase-design`, `setup-pre-commit`, `git-guardrails-claude-code`, `domain-modeling` |
+| D1.5 | `bun`, `ai-sdk`                                                                              |
 | D2  | `ai-sdk`, `hono`, `codebase-design`                                                           |
 | D3  | `writing-for-agents`, `ai-sdk`                                                                |
 | D4  | `ai-sdk`, `prisma-client-api`, `writing-for-agents` (compaction prompt), `opentui` (meter)    |
@@ -362,6 +364,48 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 
 ---
 
+### Day 1.5: Eval baseline v0
+
+**Goal:** a measured "before" number. Without it, every later day's gain, and the §9 scorecard, stays an estimate.
+
+**Must ship**
+
+1. Five tasks under `evals/tasks/<id>/`. Each is a small fixture repo plus a `task.json` with the prompt, test command and timeout. The tasks cover today's known weak spots:
+   - a multi-file change that needs 10 or more tool calls (C1)
+   - writing one file longer than 1,000 tokens (C2)
+   - fixing a failing test
+   - a rename across files
+   - a read-only question with a checkable answer
+2. `evals/run.ts` (`bun run eval`):
+   - Copies each fixture into a temp dir and drives `createCodingAgent()` with the real model.
+   - Runs every tool call through the local runners (`createRunTool` from `newcode-ai/client`), the same round-trip the CLI does.
+   - Applies the server's context step, so C1 is measured too. Today that step is the 12-message window at `apps/server/src/routes/chat.ts:47`; move it into one exported function that the route and the script share (no behaviour change).
+   - Needs no HTTP server, no auth, and no `newcode run` yet.
+   - A task passes when its test command exits 0.
+3. Output: one row per model with pass rate, input and output tokens, cost in USD, wall time and 429 count. Each row is appended to `docs/results.md` with the date and commit.
+4. Cost control: runs use a cheap model by default, chosen today and kept fixed so runs compare. Sonnet runs only at this baseline and at the D2, D4, D8 and D12 checkpoints.
+5. 429 check: the Sonnet baseline runs with today's 1,024-token cap; run it once more with the model's real output limit. For each run, record in `docs/results.md`:
+   - the 429 count;
+   - uncached input tokens per request;
+   - Anthropic's rate-limit response headers on each response (`anthropic-ratelimit-input-tokens-remaining`, `anthropic-ratelimit-output-tokens-remaining`).
+
+   A 429 count alone proves nothing (0 vs 0 says nothing about the cause). The remaining-token headers show which limit each run actually approaches, which confirms or rejects the uncached-input theory in C2.
+6. Re-run at the end of D2, D4, D8 and D12, and append each result to `docs/results.md`. Day 15 extends this harness to 10 tasks, headless `newcode run`, and CI.
+
+**Not today:** `newcode run`, CI runs, more than 5 tasks, LLM-graded scoring.
+
+**Seams and tests:**
+
+- `scoreTask(taskDir, workDir) → { passed, exitCode, durationMs }`, run on a tiny fixture with one passing and one failing test.
+- The task loader rejects an invalid `task.json` (Zod).
+- Model runs stay out of `bun test`, because they spend real money.
+
+**Acceptance:** `bun run eval` finishes all 5 tasks on Sonnet and writes the first rows of `docs/results.md`, including the 429 check data for both runs.
+
+**Commits:** `refactor(server): share the context window step`, `test(root): eval fixtures and runner`, `docs(root): record eval baseline v0`.
+
+---
+
 ### Day 2: Fix the agent loop (C1 C2 C3 C4 C9)
 
 **Goal:** the agent remembers the task and can produce real output.
@@ -370,16 +414,33 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 
 1. Extend the model registry (`packages/ai/src/models.ts`) with `limits: { contextTokens, maxOutputTokens }`, `capabilities: { reasoning, vision, promptCache }`, `defaultReasoningEffort`, and an `apiModelId` that is the **real** provider id. Drop or rename any model we can't serve honestly (C4).
 2. A new deep module, `packages/ai/src/context/build-model-context.ts`: `buildModelContext({ messages, model }) → ModelMessage[]`. It keeps the **first user message and the full current turn**, prunes old tool outputs by token budget (not message count), and never drops the system prompt. Replaces the `slice(-12)` (C1).
-3. `maxOutputTokens` from the registry (C2). Reasoning enabled per model through `providerOptions` (Anthropic `thinking` budget, OpenAI `reasoningEffort`) (C9).
-4. Retries: `maxRetries: 2`, plus mapping provider 429s and 5xx to a typed `ChatError` union (`rate_limited | overloaded | context_overflow | auth | unknown`) that the CLI renders as an actionable toast. The server returns that union as JSON so the RPC client infers it (C3).
+3. **Output limits (C2).** `maxOutputTokens` comes from each model's `limits.maxOutputTokens` in the registry; drop the shared 1,024-token cap. The cap assumed Anthropic counts `max_tokens` toward the per-minute limits, but current docs say it does not count toward OTPM, and the default ITPM counts only uncached input tokens. Fix the `server.ts:89-93` comment in the Day 2 PR. Reasoning enabled per model through `providerOptions` (Anthropic adaptive thinking, OpenAI `reasoningEffort`) (C9). Thinking tokens count inside `max_tokens`, so enable thinking only once the per-model output limit is in place.
+4. **Anthropic prompt caching** (moved from Day 4): `cacheControl` on the system prompt and the last stable message. Every tool round-trip resends the full history, so uncached input tokens per round-trip are the likely cause of our 429s; caching cuts uncached ITPM directly.
+5. **Retry policy (C3, refine the workaround).** `maxRetries: 0` is deliberate (`server.ts:94-97`). A 429's retry-after is about 100 s, so the SDK default of 2 retries blocks a turn for 3+ minutes. opencode can retry 4 times because it runs on the user's own key or a subscription gateway; we run on our own keys on a small tier.
+
+   Keep the SDK's `maxRetries: 0` and apply our own policy before the first chunk streams. It sits in a `fetch` wrapper passed to the provider factory, where the status and headers are visible:
+   - **5xx and 529 overloaded:** at most 3 retries with short jittered backoff (0.5 s, 1 s, 2 s, plus up to 25% jitter). Total wait is capped at 10 s. An error that arrives after streaming has started is not retried; it maps straight to `ChatError`.
+   - **429:** read `retry-after`. If it fits in what is left of the 10 s cap, wait and retry once. If not, fail fast with `ChatError { kind: "rate_limited", retryAfterSeconds }`, and the CLI toast says when to try again.
+   - **401, 403 and other 4xx:** never retried.
+   - **Every final failure** maps to the typed `ChatError` union (`rate_limited | overloaded | context_overflow | auth | unknown`), which the CLI shows as a toast saying what to do next. The server returns that union as JSON so the RPC client infers it.
 
 **Not today:** compaction (D4).
 
-**Seams and tests:** `buildModelContext` with worked fixtures: a 40-message tool-heavy history keeps message #1 and the last turn verbatim; old tool outputs are replaced with `"[output pruned]"`; the result stays under budget. `toChatError(providerError)` maps sample 429, 529 and 401 payloads.
+**Seams and tests:** `buildModelContext` with worked fixtures: a 40-message tool-heavy history keeps message #1 and the last turn verbatim; old tool outputs are replaced with `"[output pruned]"`; the result stays under budget. `toChatError(providerError)` maps sample 429, 529 and 401 payloads. A request built for an Anthropic model carries `cacheControl` on the system prompt and the last stable message.
+
+A retry-policy table test with a fake clock and a scripted fake provider. Expected values are written as literals:
+
+| Case      | Provider responses             | Attempts | Outcome                                            |
+| --------- | ------------------------------ | -------- | -------------------------------------------------- |
+| 429 short | 429 `retry-after: 2`, then 200 | 2        | success                                            |
+| 429 long  | 429 `retry-after: 100`         | 1        | `{ kind: "rate_limited", retryAfterSeconds: 100 }` |
+| 529       | 529 on every attempt           | 4        | `{ kind: "overloaded" }`                           |
+| 500       | 500, then 200                  | 2        | success                                            |
+| 401       | 401                            | 1        | `{ kind: "auth" }`                                 |
 
 **Acceptance:** a scripted 20-tool-call task in a fake-model test still includes the original request on the last step. Manual: "add a README section and update 3 files" completes on Sonnet.
 
-**Commits:** `feat(ai): model limits and honest provider routing`, `feat(ai): token-budgeted context builder`, `feat(server): typed chat errors and retries`.
+**Commits:** `feat(ai): model limits and honest provider routing`, `feat(ai): token-budgeted context builder`, `feat(ai): anthropic prompt caching`, `feat(server): typed chat errors and retries`.
 
 ---
 
@@ -411,13 +472,13 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 1. Prisma migration: `Message.usage Json?` (input, output, cachedInput, reasoning, costUsd) and `Session.totalCostUsd`. Fill it from `onFinish` `totalUsage`.
 2. Send usage to the client via UIMessage `metadata` (typed `messageMetadataSchema`). Status bar shows `ctx 42% · 18.2k tok · $0.07`.
 3. Auto-compaction: when the estimated context passes 80% of `contextTokens`, the server summarizes older history with a cheap model into a structured `compaction` summary (Objective / Requirements / Decisions / Work State / Next Move / Relevant Files, plus a bounded recent tail kept verbatim) stored as a system-role Message. `buildModelContext` then starts from the latest compaction. Add a manual `/compact` command.
-4. Prompt caching: Anthropic `cacheControl` on the system prompt and the last stable message.
+4. Prompt caching moved to Day 2 (review of 2026-12-09), because it cuts uncached input tokens per round-trip, the likely cause of our 429s.
 
 **Seams and tests:** `shouldCompact(usage, model)`; `compactSession(messages, model)` with `MockLanguageModelV3` returning a fixed summary; `buildModelContext` honours the latest compaction boundary.
 
 **Acceptance:** a 200-step synthetic session keeps working; the meter matches provider-reported tokens within 5%.
 
-**Commits:** `feat(db): persist token usage`, `feat(cli): context and cost meter`, `feat(ai): automatic session compaction`, `feat(ai): anthropic prompt caching`.
+**Commits:** `feat(db): persist token usage`, `feat(cli): context and cost meter`, `feat(ai): automatic session compaction`.
 
 ---
 
@@ -474,12 +535,13 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 2. Snapshot **before the first mutating tool of each step** and after the turn; record `checkpointId` in tool-call metadata.
 3. `/undo` (restore the previous checkpoint and mark the turn's messages reverted), `/redo`, and "revert to here" from a message context action. Show the files changed.
 4. `/diff`: a turn-level diff using OpenTUI `DiffRenderable`.
+5. **Launch-lite** (end of day, after the code is merged): a README section with one GIF per shipped wedge (D6 permission prompts, D7 undo), a demo video of 2 minutes or less, and one public post linking both. Day 15 stays the full launch.
 
 **Seams and tests:** `CheckpointStore.snapshot()/restore(id)/diff(a, b)` as integration tests on a temp dir: create, modify and delete files → restore → byte-identical; works in a non-git dir; ignores `node_modules`.
 
 **Acceptance:** undo works after an edit, a write, a delete and a bash-generated file.
 
-**Commits:** `feat(cli): shadow-git checkpoint store`, `feat(cli): undo redo and revert`, `feat(cli): turn diff view`.
+**Commits:** `feat(cli): shadow-git checkpoint store`, `feat(cli): undo redo and revert`, `feat(cli): turn diff view`, `docs(root): launch-lite readme and demo`.
 
 ---
 
@@ -580,6 +642,8 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ### Day 13: MCP and web 🔥
 
+> **Ordering check (2026-12-09): this day can run right after Day 7.** Its hard dependencies are the permission engine and `newcode.json` (D6) and the chat-body schema pattern (D3). The dynamic tool registry is built here: today the CLI skips dynamic tool calls (`packages/ai/src/client.ts:104`) and checks history only against the static tool set (`client.ts:74-85`). The costs are rework in `chat-screen.tsx` before the D10 refactor, and relying on this day's size cap until D9's output spooling. Not moved; the order stays as it is until we decide.
+
 **Goal:** plug into the ecosystem.
 
 **Must ship**
@@ -623,14 +687,14 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 1. `newcode run "<prompt>" [--agent] [--model] [--json] [--permission=deny|allow-edits|yolo] [--continue|--session <id>]`. It uses the same core with no renderer, streams Markdown or JSON events to stdout, and returns exit codes `0` ok / `1` agent failed / `2` permission blocked / `3` budget. Pipe-friendly (`cat log | newcode run "explain"`).
 2. A single binary via `bun build --compile` per target (darwin-arm64/x64, linux-x64/arm64, windows-x64); `install.sh` no longer needs Bun; `newcode upgrade` self-update; Homebrew tap formula.
-3. Eval harness v0 (`evals/`): 10 fixture repos and tasks (fix a failing test, rename across files, add an endpoint plus test…) run through `newcode run --json` in temp dirs, scored by each task's own test command. It reports pass rate, tokens, cost and wall time per model. Run it nightly in CI (manual trigger at first).
+3. Eval harness v1 (`evals/`): extend the D1.5 harness to 10 fixture repos and tasks (fix a failing test, rename across files, add an endpoint plus test…), run through `newcode run --json` instead of driving the agent directly, in temp dirs, scored by each task's own test command. It reports pass rate, tokens, cost and wall time per model, appended to `docs/results.md`. Run it nightly in CI (manual trigger at first).
 4. Launch: README rewrite (positioning vs opencode, a GIF per wedge), `docs/` user guide (config, permissions, agents, MCP, local mode), CHANGELOG, `v0.2.0` tag.
 
 **Seams and tests:** `run` CLI argument parsing and exit-code mapping; an eval scorer on one tiny fixture in regular CI.
 
 **Acceptance:** `curl -fsSL …/install.sh | sh` on a clean machine without Bun → `newcode run "add a test for X" --json` succeeds; the eval baseline is published in the README.
 
-**Commits:** `feat(cli): headless run command`, `chore(root): compiled binaries and installer`, `test(root): eval harness v0`, `docs(root): launch docs`.
+**Commits:** `feat(cli): headless run command`, `chore(root): compiled binaries and installer`, `test(root): eval harness v1`, `docs(root): launch docs`.
 
 ---
 
@@ -749,7 +813,7 @@ Open product questions for you:
 | Metric                                      | Today (est.)                       | Target                     |
 | ------------------------------------------- | ---------------------------------- | -------------------------- |
 | Tests                                       | 0                                  | ≥ 150, CI-enforced         |
-| Eval pass rate (10 tasks, Sonnet)           | not measured, likely < 30% (C1/C2) | ≥ 70%                      |
+| Eval pass rate (10 tasks, Sonnet)           | D1.5 baseline in `docs/results.md` (5 tasks) | ≥ 70%            |
 | Edit failure rate                           | unknown                            | < 5% of edit calls         |
 | Destructive actions without consent         | possible                           | 0 (default policy)         |
 | Billing accuracy (credits vs provider cost) | random                             | within 5% of target margin |
