@@ -9,7 +9,7 @@ import type { CodingAgentUIMessage } from "./server";
 import type { Mode } from "./modes";
 import type { ToolOutput } from "./tools/definition";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
-import { isToolName, toolSpecs, type ToolName } from "./tools/specs";
+import { isToolName, type toolSpecs, type ToolName } from "./tools/specs";
 
 export { resolveWithinWorkspace } from "./workspace";
 export { bash, deleteFile, editFile, gitDiff, gitStatus, glob, grep, listDirectory, readFile, writeFile } from "./tools/runners";

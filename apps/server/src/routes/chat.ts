@@ -225,7 +225,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
     zValidator("json", placeholderRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages, modelId } = c.req.valid("json");
+      const { messages } = c.req.valid("json");
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({

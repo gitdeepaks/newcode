@@ -13,9 +13,20 @@
     "build:cli": "bun run --cwd ./apps/cli build",
     "check:server": "bun run --cwd ./apps/server check",
     "check:cli": "bun run --cwd ./apps/cli check",
+    "check:packages": "bun run --cwd ./packages/ai check && bun run --cwd ./packages/db check && bun run --cwd ./packages/payments check && bun run --cwd ./packages/shared check",
+    "check": "bun run check:server && bun run check:cli && bun run check:packages",
     "package:cli-release": "bun run scripts/package-cli-release.ts",
     "db:generate": "bun run --cwd ./packages/db db:generate",
     "db:push": "bun run --cwd ./packages/db db:push",
-    "db:studio": "bun run --cwd ./packages/db db:studio"
+    "db:studio": "bun run --cwd ./packages/db db:studio",
+    "test": "bun test",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0"
   }
 }

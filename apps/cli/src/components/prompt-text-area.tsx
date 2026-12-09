@@ -54,61 +54,53 @@ export function PromptTextArea({
     textareaRef.current?.clear();
   }, [commandMenu, fileMentionMenu]);
 
-  const { isActiveLayer } = useTuiLayer({
-    onKey: useCallback(
-      ((key) => {
-        if (disabled) {
-          return false;
-        }
+  // The menu hooks return fresh objects every render, so this handler is
+  // rebuilt every render too; memoising it would buy nothing.
+  const handleKey: TuiLayerKeyHandler = (key) => {
+    if (disabled) {
+      return false;
+    }
 
-        if (
-          (key.name === "right" || key.name === "arrowright") &&
-          commandMenu.prompt.trim().length === 0 &&
-          placeholder.trim().length > 0 &&
-          onAcceptPlaceholder
-        ) {
-          replacePrompt(placeholder);
-          onAcceptPlaceholder(placeholder);
-          return true;
-        }
+    if (
+      (key.name === "right" || key.name === "arrowright") &&
+      commandMenu.prompt.trim().length === 0 &&
+      placeholder.trim().length > 0 &&
+      onAcceptPlaceholder
+    ) {
+      replacePrompt(placeholder);
+      onAcceptPlaceholder(placeholder);
+      return true;
+    }
 
-        if (
-          fileMentionMenu.isOpen &&
-          (key.name === "return" || key.name === "enter")
-        ) {
-          handleFileMentionSelect(fileMentionMenu.activeIndex);
-          return true;
-        }
+    if (
+      fileMentionMenu.isOpen &&
+      (key.name === "return" || key.name === "enter")
+    ) {
+      handleFileMentionSelect(fileMentionMenu.activeIndex);
+      return true;
+    }
 
-        if (fileMentionMenu.handleKey(key)) {
-          return true;
-        }
+    if (fileMentionMenu.handleKey(key)) {
+      return true;
+    }
 
-        if (commandMenu.handleKey(key)) {
-          return true;
-        }
+    if (commandMenu.handleKey(key)) {
+      return true;
+    }
 
-        if (key.ctrl && key.name === "c") {
-          if (commandMenu.prompt.trim().length === 0) {
-            return false;
-          }
-
-          clearPrompt();
-          return true;
-        }
-
+    if (key.ctrl && key.name === "c") {
+      if (commandMenu.prompt.trim().length === 0) {
         return false;
-      }) satisfies TuiLayerKeyHandler,
-      [
-        clearPrompt,
-        commandMenu,
-        disabled,
-        fileMentionMenu,
-        onAcceptPlaceholder,
-        placeholder,
-      ],
-    ),
-  });
+      }
+
+      clearPrompt();
+      return true;
+    }
+
+    return false;
+  };
+
+  const { isActiveLayer } = useTuiLayer({ onKey: handleKey });
 
   function handleSubmit() {
     if (disabled) {

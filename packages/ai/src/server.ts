@@ -17,7 +17,7 @@ import {
   type CodingModelId,
 } from "./models";
 import { DEFAULT_MODE, type Mode } from "./modes";
-import { allCodingTools, getCodingToolsForMode } from "./tools/registry";
+import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
 function createCodingLanguageModel(modelId: CodingModelId): LanguageModel {
   const model = getCodingModel(modelId);

@@ -72,7 +72,7 @@ export function ChatMessage({
   const modeColor = getModeColor(theme, mode);
   const parts = message.parts.map((part, index) => (
     <MessagePart
-      // Parts have no stable id; index is fine because order is append-only.
+      // biome-ignore lint/suspicious/noArrayIndexKey: parts have no stable id; index is safe because parts are append-only.
       key={index}
       part={part}
       role={message.role}

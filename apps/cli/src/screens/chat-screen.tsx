@@ -85,6 +85,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   modeRef.current = mode;
   modelIdRef.current = modelId;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is a deliberate trigger; switching sessions resets the mode to the route's mode.
   useEffect(() => {
     setMode(routeState.mode);
   }, [routeState.mode, sessionId]);
@@ -181,6 +182,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     void sendMessage({ text });
   }, [sendMessage]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is a deliberate trigger; switching sessions clears suggestion state.
   useEffect(() => {
     placeholderRequestIdRef.current += 1;
     setRecommendedPrompt("");
@@ -296,7 +298,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
     const lastMessage = messages.at(-1);
     const startedAt = pendingMessageStartedAtRef.current;
-    if (!lastMessage || lastMessage.role !== "assistant" || startedAt === null) {
+    if (lastMessage?.role !== "assistant" || startedAt === null) {
       return;
     }
 
@@ -324,8 +326,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
     const lastMessage = messages.at(-1);
     if (
-      !lastMessage ||
-      lastMessage.role !== "assistant" ||
+      lastMessage?.role !== "assistant" ||
       lastMessage.id === suggestionBaselineMessageIdRef.current ||
       lastMessage.id === lastSuggestedAssistantMessageIdRef.current
     ) {
