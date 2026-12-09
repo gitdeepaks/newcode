@@ -17,7 +17,9 @@ import {
   allCodingTools,
   codingModelIdSchema,
   getCodingModel,
+  isEmptyMessage,
   modeSchema,
+  withoutEmptyMessages,
 } from "newcode-ai";
 import {
   type CodingAgentUIMessage,
@@ -80,8 +82,10 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         return c.json({ error: "Session not found" }, 404);
       }
 
+      // A turn cancelled before its first chunk leaves an empty assistant
+      // message in the CLI's history; drop it or the whole history is invalid.
       const validation = await safeValidateUIMessages<CodingAgentUIMessage>({
-        messages,
+        messages: withoutEmptyMessages(messages),
         tools: allCodingTools,
       });
       if (!validation.success) {
@@ -159,21 +163,25 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
 
           // Preserve the original UI messages for id reuse on automatic tool
           // roundtrips, but prune older model history before the next LLM call.
-          await prisma.message.upsert({
-            where: { id: responseMessage.id },
-            create: {
-              id: responseMessage.id,
-              sessionId: session.id,
-              role: MessageRole.assistant,
-              mode: toDbMode(mode),
-              model: modelId,
-              payload: toJsonPayload(responseMessage),
-            },
-            update: {
-              model: modelId,
-              payload: toJsonPayload(responseMessage),
-            },
-          });
+          // A turn aborted before its first chunk has no parts; storing it
+          // would make the session's history fail validation on reload.
+          if (!isEmptyMessage(responseMessage)) {
+            await prisma.message.upsert({
+              where: { id: responseMessage.id },
+              create: {
+                id: responseMessage.id,
+                sessionId: session.id,
+                role: MessageRole.assistant,
+                mode: toDbMode(mode),
+                model: modelId,
+                payload: toJsonPayload(responseMessage),
+              },
+              update: {
+                model: modelId,
+                payload: toJsonPayload(responseMessage),
+              },
+            });
+          }
           await prisma.sessionEvent.create({
             data: {
               sessionId: session.id,
@@ -244,8 +252,10 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         return c.json({ error: "Session not found" }, 404);
       }
 
+      // A turn cancelled before its first chunk leaves an empty assistant
+      // message in the CLI's history; drop it or the whole history is invalid.
       const validation = await safeValidateUIMessages<CodingAgentUIMessage>({
-        messages,
+        messages: withoutEmptyMessages(messages),
         tools: allCodingTools,
       });
       if (!validation.success) {

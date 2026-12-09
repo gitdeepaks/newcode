@@ -3,6 +3,7 @@
 // `newcode-ai/client`; the agent definition lives in `newcode-ai/server`.
 
 export { getSystemInstructions } from "./instructions";
+export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {
   availableCodingModels,
   type CodingModelConfig,
