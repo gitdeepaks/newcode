@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ZodError } from "zod";
 import { createRunTool } from "./client";
 
 // Characterization tests for the CLI-side tool runtime: they pin today's
@@ -44,9 +45,17 @@ async function readWorkspaceFile(relativePath: string) {
   return readFile(path.join(workspace, relativePath), "utf8");
 }
 
+async function writeWorkspaceFile(relativePath: string, content: string) {
+  await writeFile(path.join(workspace, relativePath), content, "utf8");
+}
+
+async function expectMissing(relativePath: string) {
+  await expect(readWorkspaceFile(relativePath)).rejects.toThrow("ENOENT");
+}
+
 describe("read_file", () => {
   test("returns a small file whole and untruncated", async () => {
-    await writeFile(path.join(workspace, "notes.txt"), "a\nb\nc", "utf8");
+    await writeWorkspaceFile("notes.txt", "a\nb\nc");
 
     const output = await buildMode()("read_file", { path: "notes.txt" });
 
@@ -58,7 +67,7 @@ describe("read_file", () => {
   });
 
   test("returns the requested offset/limit window and marks it truncated", async () => {
-    await writeFile(path.join(workspace, "notes.txt"), "a\nb\nc\nd\ne", "utf8");
+    await writeWorkspaceFile("notes.txt", "a\nb\nc\nd\ne");
 
     const output = await buildMode()("read_file", {
       path: "notes.txt",
@@ -70,11 +79,7 @@ describe("read_file", () => {
   });
 
   test("caps returned content at 6 KB", async () => {
-    await writeFile(
-      path.join(workspace, "big.txt"),
-      "x".repeat(10_000),
-      "utf8",
-    );
+    await writeWorkspaceFile("big.txt", "x".repeat(10_000));
 
     const output = await buildMode()("read_file", { path: "big.txt" });
 
@@ -97,11 +102,7 @@ describe("write_file", () => {
 
 describe("edit_file", () => {
   test("replaces a unique match", async () => {
-    await writeFile(
-      path.join(workspace, "a.ts"),
-      "const x = 1;\nconst y = 2;\n",
-      "utf8",
-    );
+    await writeWorkspaceFile("a.ts", "const x = 1;\nconst y = 2;\n");
 
     const output = await buildMode()("edit_file", {
       path: "a.ts",
@@ -117,7 +118,7 @@ describe("edit_file", () => {
 
   test("refuses an ambiguous match and leaves the file untouched", async () => {
     const original = "foo();\nfoo();\n";
-    await writeFile(path.join(workspace, "a.ts"), original, "utf8");
+    await writeWorkspaceFile("a.ts", original);
 
     const attempt = buildMode()("edit_file", {
       path: "a.ts",
@@ -132,11 +133,7 @@ describe("edit_file", () => {
   });
 
   test("replaces every match when replaceAll is set", async () => {
-    await writeFile(
-      path.join(workspace, "a.ts"),
-      "foo();\nfoo();\nfoo();\n",
-      "utf8",
-    );
+    await writeWorkspaceFile("a.ts", "foo();\nfoo();\nfoo();\n");
 
     const output = await buildMode()("edit_file", {
       path: "a.ts",
@@ -150,7 +147,7 @@ describe("edit_file", () => {
   });
 
   test("fails when oldString is not in the file", async () => {
-    await writeFile(path.join(workspace, "a.ts"), "hello\n", "utf8");
+    await writeWorkspaceFile("a.ts", "hello\n");
 
     const attempt = buildMode()("edit_file", {
       path: "a.ts",
@@ -164,12 +161,12 @@ describe("edit_file", () => {
 
 describe("delete_file", () => {
   test("deletes a file", async () => {
-    await writeFile(path.join(workspace, "gone.txt"), "bye", "utf8");
+    await writeWorkspaceFile("gone.txt", "bye");
 
     const output = await buildMode()("delete_file", { path: "gone.txt" });
 
     expect(output).toEqual({ deleted: true });
-    await expect(readWorkspaceFile("gone.txt")).rejects.toThrow();
+    await expectMissing("gone.txt");
   });
 
   test("refuses to delete a directory", async () => {
@@ -224,7 +221,7 @@ describe("modes", () => {
     await expect(attempt).rejects.toThrow(
       "Tool write_file is not available in plan mode",
     );
-    await expect(readWorkspaceFile("new.txt")).rejects.toThrow();
+    await expectMissing("new.txt");
   });
 
   test("plan mode refuses bash", async () => {
@@ -233,11 +230,37 @@ describe("modes", () => {
     await expect(attempt).rejects.toThrow(
       "Tool bash is not available in plan mode",
     );
-    await expect(readWorkspaceFile("created.txt")).rejects.toThrow();
+    await expectMissing("created.txt");
+  });
+
+  test("plan mode refuses edit_file and leaves the file untouched", async () => {
+    await writeWorkspaceFile("a.ts", "const x = 1;\n");
+
+    const attempt = planMode()("edit_file", {
+      path: "a.ts",
+      oldString: "1",
+      newString: "2",
+    });
+
+    await expect(attempt).rejects.toThrow(
+      "Tool edit_file is not available in plan mode",
+    );
+    expect(await readWorkspaceFile("a.ts")).toBe("const x = 1;\n");
+  });
+
+  test("plan mode refuses delete_file and keeps the file", async () => {
+    await writeWorkspaceFile("keep.txt", "still here");
+
+    const attempt = planMode()("delete_file", { path: "keep.txt" });
+
+    await expect(attempt).rejects.toThrow(
+      "Tool delete_file is not available in plan mode",
+    );
+    expect(await readWorkspaceFile("keep.txt")).toBe("still here");
   });
 
   test("plan mode still allows read_file", async () => {
-    await writeFile(path.join(workspace, "notes.txt"), "readable", "utf8");
+    await writeWorkspaceFile("notes.txt", "readable");
 
     const output = await planMode()("read_file", { path: "notes.txt" });
 
@@ -253,11 +276,11 @@ describe("input handling", () => {
   });
 
   test("rejects input that fails the tool's schema", async () => {
-    await writeFile(path.join(workspace, "a.ts"), "x", "utf8");
+    await writeWorkspaceFile("a.ts", "x");
 
     const attempt = buildMode()("edit_file", { path: "a.ts", newString: "y" });
 
-    await expect(attempt).rejects.toThrow();
+    await expect(attempt).rejects.toBeInstanceOf(ZodError);
     expect(await readWorkspaceFile("a.ts")).toBe("x");
   });
 });

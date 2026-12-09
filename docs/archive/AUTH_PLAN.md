@@ -124,7 +124,7 @@ Add `apps/cli/src/lib/auth/oauth.ts`.
 Expose a function such as:
 
 ```ts
-export async function loginWithBrowser(): Promise<LoginResult>;
+export async function loginWithBrowser(): Promise<LoginResult>
 ```
 
 Flow:
@@ -240,7 +240,7 @@ apps/cli/src/lib/config-paths.ts
 Expose only the common config root for now:
 
 ```ts
-getConfigRoot(); // ~/.config/newcode or $XDG_CONFIG_HOME/newcode
+getConfigRoot() // ~/.config/newcode or $XDG_CONFIG_HOME/newcode
 ```
 
 Use this helper from `auth-config.ts`.

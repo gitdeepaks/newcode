@@ -38,7 +38,10 @@ body: () => ({ mode: modeRef.current, modelId: DEFAULT_CODING_MODEL_ID }),
 The same screen passes the default model id into the composer:
 
 ```tsx
-<PromptTextArea mode={mode} modelId={DEFAULT_CODING_MODEL_ID} />;
+<PromptTextArea
+  mode={mode}
+  modelId={DEFAULT_CODING_MODEL_ID}
+/>
 ```
 
 `apps/cli/src/screens/home-screen.tsx` also passes `DEFAULT_CODING_MODEL_ID` into `PromptTextArea`.
@@ -98,9 +101,7 @@ export function useModelSelection() {
   const context = useContext(ModelSelectionContext);
 
   if (!context) {
-    throw new Error(
-      "useModelSelection must be used within ModelSelectionProvider",
-    );
+    throw new Error("useModelSelection must be used within ModelSelectionProvider");
   }
 
   return context;
@@ -153,7 +154,10 @@ Update callers to pass the active model id:
 ```tsx
 const { modelId } = useModelSelection();
 
-<PromptTextArea mode={mode} modelId={modelId} />;
+<PromptTextArea
+  mode={mode}
+  modelId={modelId}
+/>
 ```
 
 The visible label should show the selected model and provider instead of always showing `DEFAULT_CODING_MODEL_ID`.

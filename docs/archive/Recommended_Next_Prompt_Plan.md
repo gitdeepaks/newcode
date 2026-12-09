@@ -169,23 +169,16 @@ void sendMessage({ text });
 6. Add `onFinish` to `useChat` and call a local loader:
 
 ```ts
-const {
-  messages,
-  sendMessage,
-  setMessages,
-  status,
-  error,
-  addToolOutput,
-  stop,
-} = useChat<CodingAgentUIMessage>({
-  id: sessionId,
-  transport,
-  sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
-  onToolCall,
-  onFinish: async () => {
-    await loadRecommendedNextPrompt();
-  },
-});
+const { messages, sendMessage, setMessages, status, error, addToolOutput, stop } =
+  useChat<CodingAgentUIMessage>({
+    id: sessionId,
+    transport,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    onToolCall,
+    onFinish: async () => {
+      await loadRecommendedNextPrompt();
+    },
+  });
 ```
 
 7. Implement `loadRecommendedNextPrompt` with the typed Hono RPC client:

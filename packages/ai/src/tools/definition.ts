@@ -35,10 +35,12 @@ export type ToolRunner<TSpec extends ToolSpec> = (
 
 export function defineAiTool<TSpec extends ToolSpec>(spec: TSpec) {
   const { description, inputSchema, outputSchema, providerOptions } = spec;
-  if (providerOptions === undefined) {
-    return tool({ description, inputSchema, outputSchema });
-  }
-  return tool({ description, inputSchema, outputSchema, providerOptions });
+  return tool({
+    description,
+    inputSchema,
+    outputSchema,
+    ...(providerOptions === undefined ? {} : { providerOptions }),
+  });
 }
 
 export function defineToolHandler<TInput, TOutput>(

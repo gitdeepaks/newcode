@@ -49,7 +49,7 @@
   - Never bypass the typed RPC client with raw `fetch` to a hardcoded path — that severs inference. The only exception is genuinely external services, kept local and explicit (see API Requests).
   - Run the full Verification steps below before declaring a feature done.
 
-## Sprint Workflow
+## Skills and Daily Ritual
 
 - Before sprint work, read today's section of `docs/next_level.md` and the newest file in `docs/handoffs/` (if any), and check its claims still hold. The skill workflow is in `docs/next_level.md` §4 and §4.1.
 - Domain terms live in `GLOSSARY.md` and decisions in `docs/adr/`; read them before naming new modules or changing architecture.
@@ -73,7 +73,7 @@ Single-context: `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/agent
 
 ## Verification
 
-- Before declaring work done, run from the repo root: `bun run check` (server, CLI and every package), `bun run lint` (Biome lint, format and import order), `bun test`, then `bun run build:server` / `bun run build:cli` for touched apps. All must pass.
+- Before declaring work done, run `bun run verify` from the repo root: `bun run check` (server, CLI and every package), `bun run lint` (Biome lint, format and import order), `bun test`, then both builds. All must pass.
 - `bun run format` applies Biome fixes. Biome's `a11y` rules are off for `apps/cli` because OpenTUI elements are not DOM.
 - Tests are `*.test.ts` files next to the module they cover; run one with `bun test <path>`. Test public interfaces against real temp directories; don't mock internals.
 - CI (`.github/workflows/ci.yml`) runs the same steps on every PR and on pushes to `master`. A Husky pre-commit hook runs lint-staged (Biome on staged files), `bun run check` and `bun test`.

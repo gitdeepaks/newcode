@@ -14,10 +14,10 @@ Maintain model credit costs in `packages/ai/src/models.ts` so `packages/payments
 
 ## Scraped Pricing
 
-| Model             | Provider  | Input $/1M tokens | Cached input $/1M tokens | Output $/1M tokens | Source                                       |
-| ----------------- | --------- | ----------------: | -----------------------: | -----------------: | -------------------------------------------- |
-| Claude Sonnet 4.6 | Anthropic |           `$3.00` |                      TBD |           `$15.00` | Anthropic launch/pricing pages via Firecrawl |
-| GPT-5.1           | OpenAI    |          `$0.625` |                 `$0.125` |            `$5.00` | OpenAI pricing page via Firecrawl            |
+| Model | Provider | Input $/1M tokens | Cached input $/1M tokens | Output $/1M tokens | Source |
+| --- | --- | ---: | ---: | ---: | --- |
+| Claude Sonnet 4.6 | Anthropic | `$3.00` | TBD | `$15.00` | Anthropic launch/pricing pages via Firecrawl |
+| GPT-5.1 | OpenAI | `$0.625` | `$0.125` | `$5.00` | OpenAI pricing page via Firecrawl |
 
 ## Proposed Credit Cost Metadata
 
@@ -30,10 +30,10 @@ Maintain model credit costs in `packages/ai/src/models.ts` so `packages/payments
 
 Initial values now encoded in the model registry:
 
-| Model             | Minimum credits | User charge | Rationale                                                                                                                                                                                              |
-| ----------------- | --------------: | ----------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Sonnet 4.6 |            `25` |     `$0.50` | Covers a representative coding run of `100k` input tokens and `10k` output tokens at about `$0.45`, leaving roughly `10%` gross margin for that heavy run and stronger margins on smaller/cached runs. |
-| GPT-5.1           |             `8` |     `$0.16` | Covers a representative coding run of `100k` input tokens and `10k` output tokens at about `$0.1125`, leaving roughly `30%` gross margin before caching.                                               |
+| Model | Minimum credits | User charge | Rationale |
+| --- | ---: | ---: | --- |
+| Claude Sonnet 4.6 | `25` | `$0.50` | Covers a representative coding run of `100k` input tokens and `10k` output tokens at about `$0.45`, leaving roughly `10%` gross margin for that heavy run and stronger margins on smaller/cached runs. |
+| GPT-5.1 | `8` | `$0.16` | Covers a representative coding run of `100k` input tokens and `10k` output tokens at about `$0.1125`, leaving roughly `30%` gross margin before caching. |
 
 These minimums are intentionally conservative for launch. They protect against expensive long-context coding runs while keeping the default user-facing unit simple.
 
@@ -49,17 +49,17 @@ gross_margin = (revenue - provider_cost) / revenue
 
 Representative `100k input + 10k output` generation:
 
-| Model             | Provider cost | Credits | Revenue | Gross margin |
-| ----------------- | ------------: | ------: | ------: | -----------: |
-| Claude Sonnet 4.6 |       `$0.45` |    `25` | `$0.50` |        `10%` |
-| GPT-5.1           |     `$0.1125` |     `8` | `$0.16` |      `29.7%` |
+| Model | Provider cost | Credits | Revenue | Gross margin |
+| --- | ---: | ---: | ---: | ---: |
+| Claude Sonnet 4.6 | `$0.45` | `25` | `$0.50` | `10%` |
+| GPT-5.1 | `$0.1125` | `8` | `$0.16` | `29.7%` |
 
 Target `70%` margin requires charging:
 
-| Model             | Credits needed for target margin |
-| ----------------- | -------------------------------: |
-| Claude Sonnet 4.6 |                             `75` |
-| GPT-5.1           |                             `19` |
+| Model | Credits needed for target margin |
+| --- | ---: |
+| Claude Sonnet 4.6 | `75` |
+| GPT-5.1 | `19` |
 
 The product decision is whether to optimize for launch simplicity or strict margin protection. For strict margin protection, use the target-margin credits as the required minimum. For adoption, start with the encoded minimums and monitor actual token usage.
 

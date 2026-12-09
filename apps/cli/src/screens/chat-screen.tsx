@@ -206,13 +206,12 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   }, [sessionId]);
 
   useEffect(() => {
-    const id = sessionId;
     let cancelled = false;
     setHydrated(false);
 
     async function hydrateMessages() {
       const res = await client.sessions[":id"].messages.$get({
-        param: { id },
+        param: { id: sessionId },
       });
       if (cancelled) return;
 

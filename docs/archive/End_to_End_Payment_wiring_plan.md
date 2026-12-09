@@ -47,7 +47,7 @@ Expected response contracts:
     granted: number;
     used: number;
     remaining: number;
-  }
+  };
   requiredCredits: number;
 }
 ```
@@ -132,8 +132,7 @@ async function upgrade() {
     await open(checkout.url);
 
     toast.success("Checkout opened", {
-      description:
-        "Complete the Polar checkout in your browser, then run /usage to refresh your balance.",
+      description: "Complete the Polar checkout in your browser, then run /usage to refresh your balance.",
       duration: 8000,
     });
   } catch (error) {

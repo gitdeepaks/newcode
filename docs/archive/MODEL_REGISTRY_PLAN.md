@@ -80,13 +80,10 @@ export const availableCodingModels = [
   },
 ] as const satisfies readonly CodingModelConfig[];
 
-export const DEFAULT_CODING_MODEL_ID =
-  "claude-sonnet-4-6" satisfies CodingModelId;
+export const DEFAULT_CODING_MODEL_ID = "claude-sonnet-4-6" satisfies CodingModelId;
 
 export function getCodingModel(modelId: CodingModelId): CodingModelConfig {
-  const model = availableCodingModels.find(
-    (candidate) => candidate.id === modelId,
-  );
+  const model = availableCodingModels.find((candidate) => candidate.id === modelId);
   if (!model) {
     throw new Error(`Unknown coding model: ${modelId}`);
   }
@@ -258,7 +255,7 @@ Both mappings should be exhaustive. If a new provider is added to `CodingModelPr
 When model selection is added, update the chat route request body schema to include an optional or required `modelId` field:
 
 ```ts
-modelId: codingModelIdSchema.default(DEFAULT_CODING_MODEL_ID);
+modelId: codingModelIdSchema.default(DEFAULT_CODING_MODEL_ID)
 ```
 
 If defaults are used, keep them explicit and schema-backed. Do not use string fallbacks like `modelId ?? ""` or `modelId ?? "claude-sonnet-4-6"` outside the registry.

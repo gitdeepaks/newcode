@@ -32,16 +32,16 @@ apps/cli/src/
 
 ## File Responsibilities
 
-| File                               | Responsibility                                                    |
-| ---------------------------------- | ----------------------------------------------------------------- |
-| `src/index.tsx`                    | Create the OpenTUI renderer and mount the React app.              |
-| `src/app.tsx`                      | Provide the React Router provider.                                |
-| `src/router.tsx`                   | Define the memory router and route tree.                          |
-| `src/layouts/root-layout.tsx`      | Render the shared terminal shell, route outlet, and route prompt. |
-| `src/screens/home-screen.tsx`      | Render the home screen content.                                   |
-| `src/screens/about-screen.tsx`     | Minimal placeholder screen for route demonstration.               |
-| `src/screens/settings-screen.tsx`  | Minimal placeholder screen for route demonstration.               |
-| `src/screens/not-found-screen.tsx` | Fallback screen for unknown routes.                               |
+| File | Responsibility |
+| --- | --- |
+| `src/index.tsx` | Create the OpenTUI renderer and mount the React app. |
+| `src/app.tsx` | Provide the React Router provider. |
+| `src/router.tsx` | Define the memory router and route tree. |
+| `src/layouts/root-layout.tsx` | Render the shared terminal shell, route outlet, and route prompt. |
+| `src/screens/home-screen.tsx` | Render the home screen content. |
+| `src/screens/about-screen.tsx` | Minimal placeholder screen for route demonstration. |
+| `src/screens/settings-screen.tsx` | Minimal placeholder screen for route demonstration. |
+| `src/screens/not-found-screen.tsx` | Fallback screen for unknown routes. |
 
 ## Route Shape
 
