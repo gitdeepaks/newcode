@@ -280,7 +280,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 | Day    | Theme                | Headline deliverable                                                                     | Fixes          |
 | ------ | -------------------- | ---------------------------------------------------------------------------------------- | -------------- |
-| D1 🔥  | Foundation           | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001                               | Stale docs     |
+| D1 🔥 ✅ | Foundation         | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001                               | Stale docs     |
 | D2     | Agent loop           | `buildModelContext()`, per-model limits, retries, honest routing                         | C1 C2 C3 C4 C9 |
 | D3     | Project context      | AGENTS.md discovery and environment block                                                | C10            |
 | D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction, prompt caching                    | —              |
@@ -326,7 +326,16 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Each day has the same shape: **Goal → Must ship → Not today → Seams and tests → Acceptance → Commits.** If a day overruns, cut from "Must ship" bottom-up into the backlog. Never skip tests or review.
 
-### Day 1: Foundation and quality gates 🔥
+### Day 1: Foundation and quality gates 🔥 ✅ Complete
+
+> **Status: complete (2026-12-09).** Merged to `master` in PR #2 (`ba19a8a`); issue #1 closed. Verified on `master` @ `7fe7349`:
+>
+> - All 7 "Must ship" items delivered. Strict TS flags were fixed without casts; Biome, `bun test`, CI, the Husky pre-commit hook and the git guardrail hook are in place; `GLOSSARY.md`, ADR-0001, `docs/agents/*` and the 14 archived docs exist; project-scope skills are pinned in `skills-lock.json`; the first handoff is `docs/handoffs/day-01.md`.
+> - Acceptance met: CI green on PR #2 and on `master`; 31 tests at merge (39 now), against a target of 12; zero new type casts (the two cast-like lines in the diff predate Day 1 and were only re-indented).
+> - `bun run verify` passes on `master`, and an app-level smoke test (server and CLI) passed every feature.
+> - The smoke test found two older bugs, both fixed in PR #3: a session broken by cancelling a reply before its first chunk, and empty or truncated next-prompt suggestions.
+> - Deviation: the commits differ from the list below. The work landed as 8 commits plus a lockfile fix and the handoff (see `docs/handoffs/day-01.md`).
+
 
 **Goal:** make quality cheap to keep before adding features.
 
