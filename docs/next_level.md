@@ -72,7 +72,7 @@ The first 15 days run in three weeks, and Day 16 is a capstone:
 | #   | Defect                                                                                                                | Where                                                  | Impact                                                                                                            |
 | --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | C1  | Context is cut to the **last 12 model messages**                                                                      | `apps/server/src/routes/chat.ts:45`                    | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop              |
-| C2  | **Workaround based on a premise current docs contradict.** `maxOutputTokens: 1024` for every model                     | `packages/ai/src/server.ts:89-93`                      | The cap truncates output (long files, long plans) without protecting against 429s. Likely real cause of the 429s: uncached input tokens per round-trip |
+| C2  | **Workaround based on a premise current docs contradict.** `maxOutputTokens: 1024` for every model                     | `packages/ai/src/server.ts:89-93`                      | The cap truncates output (long files, long plans) and likely doesn't protect against 429s (to be confirmed by the D1.5 429 check). Likely real cause of the 429s: uncached input tokens per round-trip |
 | C3  | **Deliberate workaround; refine.** `maxRetries: 0`                                                                    | `server.ts:94-97,117`                                  | Fails fast instead of blocking a turn for 3+ minutes on a 429 whose retry-after is about 100 s. The cost: transient 5xx and 529 overloaded errors also kill the turn |
 | C4  | Silent model aliasing (5.5/5.4 → 5.1)                                                                                 | `server.ts:39`                                         | Users pay for, and see, a model they aren't getting. A trust and legal risk                                       |
 | C5  | Flat `requireCredits(1)` and `credits: 1` **per HTTP round-trip**                                                     | `chat.ts:50,184`                                       | A 10-tool turn costs 10 credits on Nano and 10 on Pro. `minimumCredits` metadata is unused, so margins are random |
@@ -384,7 +384,12 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
    - A task passes when its test command exits 0.
 3. Output: one row per model with pass rate, input and output tokens, cost in USD, wall time and 429 count. Each row is appended to `docs/results.md` with the date and commit.
 4. Cost control: runs use a cheap model by default, chosen today and kept fixed so runs compare. Sonnet runs only at this baseline and at the D2, D4, D8 and D12 checkpoints.
-5. 429 check: the Sonnet baseline runs with today's 1,024-token cap; run it once more with the model's real output limit, and record the 429 count of each run in `docs/results.md`. Equal counts would mean the cap never protected us, which confirms or rejects the uncached-input theory in C2.
+5. 429 check: the Sonnet baseline runs with today's 1,024-token cap; run it once more with the model's real output limit. For each run, record in `docs/results.md`:
+   - the 429 count;
+   - uncached input tokens per request;
+   - Anthropic's rate-limit response headers on each response (`anthropic-ratelimit-input-tokens-remaining`, `anthropic-ratelimit-output-tokens-remaining`).
+
+   A 429 count alone proves nothing (0 vs 0 says nothing about the cause). The remaining-token headers show which limit each run actually approaches, which confirms or rejects the uncached-input theory in C2.
 6. Re-run at the end of D2, D4, D8 and D12, and append each result to `docs/results.md`. Day 15 extends this harness to 10 tasks, headless `newcode run`, and CI.
 
 **Not today:** `newcode run`, CI runs, more than 5 tasks, LLM-graded scoring.
@@ -395,7 +400,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 - The task loader rejects an invalid `task.json` (Zod).
 - Model runs stay out of `bun test`, because they spend real money.
 
-**Acceptance:** `bun run eval` finishes all 5 tasks on Sonnet and writes the first rows of `docs/results.md`, including both 429 counts.
+**Acceptance:** `bun run eval` finishes all 5 tasks on Sonnet and writes the first rows of `docs/results.md`, including the 429 check data for both runs.
 
 **Commits:** `refactor(server): share the context window step`, `test(root): eval fixtures and runner`, `docs(root): record eval baseline v0`.
 
@@ -409,7 +414,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 
 1. Extend the model registry (`packages/ai/src/models.ts`) with `limits: { contextTokens, maxOutputTokens }`, `capabilities: { reasoning, vision, promptCache }`, `defaultReasoningEffort`, and an `apiModelId` that is the **real** provider id. Drop or rename any model we can't serve honestly (C4).
 2. A new deep module, `packages/ai/src/context/build-model-context.ts`: `buildModelContext({ messages, model }) → ModelMessage[]`. It keeps the **first user message and the full current turn**, prunes old tool outputs by token budget (not message count), and never drops the system prompt. Replaces the `slice(-12)` (C1).
-3. **Output limits (C2).** `maxOutputTokens` comes from each model's `limits.maxOutputTokens` in the registry; drop the shared 1,024-token cap. The cap assumed Anthropic counts `max_tokens` toward the per-minute limits, but current docs say it does not count toward OTPM, and the default ITPM counts only uncached input tokens. Fix the `server.ts:89-93` comment in this PR. Reasoning enabled per model through `providerOptions` (Anthropic `thinking` budget, OpenAI `reasoningEffort`) (C9). Thinking tokens count inside `max_tokens`, so enable thinking only once the per-model output limit is in place, and use adaptive thinking where the model supports it instead of a fixed budget.
+3. **Output limits (C2).** `maxOutputTokens` comes from each model's `limits.maxOutputTokens` in the registry; drop the shared 1,024-token cap. The cap assumed Anthropic counts `max_tokens` toward the per-minute limits, but current docs say it does not count toward OTPM, and the default ITPM counts only uncached input tokens. Fix the `server.ts:89-93` comment in the Day 2 PR. Reasoning enabled per model through `providerOptions` (Anthropic adaptive thinking, OpenAI `reasoningEffort`) (C9). Thinking tokens count inside `max_tokens`, so enable thinking only once the per-model output limit is in place.
 4. **Anthropic prompt caching** (moved from Day 4): `cacheControl` on the system prompt and the last stable message. Every tool round-trip resends the full history, so uncached input tokens per round-trip are the likely cause of our 429s; caching cuts uncached ITPM directly.
 5. **Retry policy (C3, refine the workaround).** `maxRetries: 0` is deliberate (`server.ts:94-97`). A 429's retry-after is about 100 s, so the SDK default of 2 retries blocks a turn for 3+ minutes. opencode can retry 4 times because it runs on the user's own key or a subscription gateway; we run on our own keys on a small tier.
 
