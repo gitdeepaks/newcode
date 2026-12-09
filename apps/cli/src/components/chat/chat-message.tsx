@@ -21,8 +21,8 @@ type ChatMessageProps = {
   message: UIMessage;
   width: number;
   mode: Mode;
-  modelId?: CodingModelId;
-  durationMs?: number;
+  modelId?: CodingModelId | undefined;
+  durationMs?: number | undefined;
   streaming?: boolean;
 };
 
@@ -117,8 +117,8 @@ function AssistantMessageMeta({
   color,
 }: {
   mode: Mode;
-  modelId?: CodingModelId;
-  durationMs?: number;
+  modelId?: CodingModelId | undefined;
+  durationMs?: number | undefined;
   color: string;
 }) {
   const theme = useTheme();

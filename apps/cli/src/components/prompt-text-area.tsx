@@ -21,8 +21,8 @@ const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 type PromptTextAreaProps = {
   onSubmitPrompt?: (prompt: string) => void;
   onPromptChange?: (prompt: string) => void;
-  onAcceptPlaceholder?: (prompt: string) => void;
-  onCommand?: (command: PromptCommandInvocation) => void;
+  onAcceptPlaceholder?: ((prompt: string) => void) | undefined;
+  onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
   clearOnSubmit?: boolean;
   disabled?: boolean;
   width?: number;
@@ -281,11 +281,11 @@ function formatProvider(provider: string) {
 }
 
 function getCursorPosition(prompt: string, offset: number) {
-  const linesBeforeCursor = prompt.slice(0, offset).split("\n");
-  const lastLine = linesBeforeCursor[linesBeforeCursor.length - 1];
+  const textBeforeCursor = prompt.slice(0, offset);
+  const currentLineStart = textBeforeCursor.lastIndexOf("\n") + 1;
 
   return {
-    row: linesBeforeCursor.length - 1,
-    col: lastLine.length,
+    row: textBeforeCursor.split("\n").length - 1,
+    col: textBeforeCursor.length - currentLineStart,
   };
 }

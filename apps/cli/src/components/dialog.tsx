@@ -30,7 +30,7 @@ type DialogProviderProps = {
 
 type DialogProps = {
   title?: string;
-  maxWidth?: number | `${number}%` | "auto";
+  maxWidth?: number | `${number}%` | "auto" | undefined;
   children?: ReactNode;
 };
 
@@ -134,7 +134,6 @@ export function DialogOverlay({ children }: DialogOverlayProps) {
 export function Dialog({ title, maxWidth = 96, children }: DialogProps) {
   const theme = useTheme();
   const context = useContext(DialogContext);
-  const closeDialog = context?.closeDialog;
   const dialogTitle = title ?? context?.title ?? "";
   const dialogBody = children ?? context?.body ?? <text>TODO</text>;
 
@@ -153,7 +152,7 @@ export function Dialog({ title, maxWidth = 96, children }: DialogProps) {
         <text>
           <strong>{dialogTitle}</strong>
         </text>
-        <text onMouseDown={closeDialog}>
+        <text onMouseDown={() => context?.closeDialog()}>
           <span fg={theme.textMuted}>esc</span>
         </text>
       </box>

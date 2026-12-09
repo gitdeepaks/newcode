@@ -18,7 +18,7 @@ import {
 } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { ChatMessage } from "../components/chat/chat-message";
 import { PromptTextArea } from "../components/prompt-text-area";
 import { toast } from "../components/toast";
@@ -40,12 +40,20 @@ const CHAT_COMPOSER_GAP = 1;
 const COMPOSER_SHELL_HEIGHT = COMPOSER_HEIGHT + COMPOSER_VERTICAL_PADDING * 2;
 
 export function ChatScreen() {
+  const { id: sessionId } = useParams<{ id: string }>();
+  if (!sessionId) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <ChatSessionScreen sessionId={sessionId} />;
+}
+
+function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const theme = useTheme();
   const navigate = useNavigate();
   const handleCommand = usePromptCommand();
   const { modelId } = useModelSelection();
   const location = useLocation();
-  const { id: sessionId } = useParams<{ id: string }>();
   const { width, height } = useTerminalDimensions();
   const routeState = chatLocationStateSchema.parse(location.state);
   const initialPromptRef = useRef<string | null>(null);
@@ -85,7 +93,7 @@ export function ChatScreen() {
     () =>
       new DefaultChatTransport<CodingAgentUIMessage>({
         api: client.chat[":sessionId"]
-          .$url({ param: { sessionId: sessionId ?? "" } })
+          .$url({ param: { sessionId } })
           .toString(),
         // `useChat` keeps one Chat instance for a stable id, so transport
         // changes alone do not replace the underlying transport. Resolve the
@@ -117,10 +125,6 @@ export function ChatScreen() {
   );
 
   const loadRecommendedNextPrompt = useCallback(async (finishedMessages?: CodingAgentUIMessage[]) => {
-    if (!sessionId) {
-      return;
-    }
-
     const requestId = placeholderRequestIdRef.current + 1;
     placeholderRequestIdRef.current = requestId;
 
@@ -186,11 +190,6 @@ export function ChatScreen() {
   }, [sessionId]);
 
   useEffect(() => {
-    if (!sessionId) {
-      navigate("/", { replace: true });
-      return;
-    }
-
     const id = sessionId;
     let cancelled = false;
     setHydrated(false);
@@ -531,8 +530,7 @@ function getResponseDurations(
   const durations = new Map<string, number>();
   let lastUserCreatedAt: number | null = null;
 
-  for (let index = 0; index < messages.length; index++) {
-    const message = messages[index];
+  for (const [index, message] of messages.entries()) {
     const createdAt = Date.parse(records[index]?.createdAt ?? "");
     if (!Number.isFinite(createdAt)) {
       continue;

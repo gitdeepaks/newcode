@@ -8,7 +8,7 @@ export type LoginResult =
   | { status: "success"; session: AuthSession }
   | { status: "cancelled" }
   | { status: "timeout" }
-  | { status: "error"; error: Error; authorizeUrl?: string };
+  | { status: "error"; error: Error; authorizeUrl?: string | undefined };
 
 export type AuthSessionResult =
   | { status: "authenticated"; session: AuthSession }

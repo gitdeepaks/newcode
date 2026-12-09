@@ -1,8 +1,8 @@
 export type OAuthCallbackData = {
-  code?: string;
-  state?: string;
-  error?: string;
-  errorDescription?: string;
+  code: string | undefined;
+  state: string | undefined;
+  error: string | undefined;
+  errorDescription: string | undefined;
 };
 
 export type CallbackServerResult =

@@ -48,7 +48,7 @@ type ToastProviderProps = {
 
 type ToastEvent =
   | { type: "show"; toast: ToastItem }
-  | { type: "dismiss"; id?: string };
+  | { type: "dismiss"; id?: string | undefined };
 
 const DEFAULT_TOAST_DURATION = 4_000;
 const MAX_VISIBLE_TOASTS = 4;

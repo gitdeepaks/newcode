@@ -47,9 +47,7 @@ export async function ingestUsage(
     ],
   });
 
-  return {
-    id: "id" in event && typeof event.id === "string" ? event.id : undefined,
-  };
+  return "id" in event && typeof event.id === "string" ? { id: event.id } : {};
 }
 
 export async function getCreditBalance(

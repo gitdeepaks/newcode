@@ -7,7 +7,7 @@ import {
 } from "../lib/prompt-commands";
 
 type UsePromptCommandMenuOptions = {
-  onCommand?: (command: PromptCommandInvocation) => void;
+  onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
 };
 
 export function usePromptCommandMenu({ onCommand }: UsePromptCommandMenuOptions) {

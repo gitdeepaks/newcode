@@ -92,5 +92,6 @@ export function getNextMode(mode: Mode): Mode {
   if (currentIndex === -1) {
     return DEFAULT_MODE;
   }
-  return modeRegistry[(currentIndex + 1) % modeRegistry.length].name;
+  const nextMode = modeRegistry[(currentIndex + 1) % modeRegistry.length];
+  return nextMode?.name ?? DEFAULT_MODE;
 }

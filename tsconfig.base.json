@@ -2,6 +2,9 @@
   "compilerOptions": {
     "target": "ESNext",
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
     "skipLibCheck": true,
     "noEmit": true
   }

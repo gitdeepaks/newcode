@@ -57,7 +57,7 @@ type CodingProviderOptions = Record<
 
 function getCodingProviderOptions(
   model: CodingModelConfig,
-): CodingProviderOptions | undefined {
+): CodingProviderOptions {
   switch (model.id) {
     case "claude-sonnet-4-6":
       return {
@@ -72,7 +72,8 @@ function getCodingProviderOptions(
     case "gpt-5.4-pro":
     case "gpt-5.1":
     case "gpt-5-nano":
-      return undefined;
+      // No provider-specific options; an empty map is equivalent to omitting them.
+      return {};
   }
 }
 
@@ -105,7 +106,7 @@ export async function generateRecommendedNextPrompt({
   abortSignal,
 }: {
   messages: ModelMessage[];
-  abortSignal?: AbortSignal;
+  abortSignal: AbortSignal;
 }) {
   const modelConfig = getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID);
   const result = await generateText({

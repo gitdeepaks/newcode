@@ -421,15 +421,16 @@ function parseGitStatusBranch(line: string | undefined): string {
 function parseGitPorcelainLine(
   line: string,
 ): { indexStatus: string; worktreeStatus: string; path: string } | null {
-  if (line.length < 4) return null;
+  const [indexStatus, worktreeStatus] = line;
+  if (line.length < 4 || !indexStatus || !worktreeStatus) return null;
   const rawPath = line.slice(3);
   const renamedPath = rawPath.includes(" -> ")
     ? rawPath.slice(rawPath.lastIndexOf(" -> ") + 4)
     : rawPath;
 
   return {
-    indexStatus: line[0],
-    worktreeStatus: line[1],
+    indexStatus,
+    worktreeStatus,
     path: stripPorcelainQuotes(renamedPath),
   };
 }
