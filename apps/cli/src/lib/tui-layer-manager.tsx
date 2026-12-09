@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 
-export type TuiLayerKeyHandler = (key: KeyEvent) => boolean | void;
+export type TuiLayerKeyHandler = (key: KeyEvent) => boolean | undefined;
 
 type TuiLayer = {
   id: string;

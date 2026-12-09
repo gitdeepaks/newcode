@@ -1,6 +1,5 @@
-import { z } from "zod";
-
 import type { Polar } from "@polar-sh/sdk";
+import { z } from "zod";
 import type {
   CreateCreditCheckoutInput,
   CreateCreditCheckoutResult,

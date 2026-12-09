@@ -1,23 +1,23 @@
 import { anthropic } from "@ai-sdk/anthropic";
 import { openai } from "@ai-sdk/openai";
 import {
-  ToolLoopAgent,
   generateText,
-  stepCountIs,
   type InferUITools,
   type LanguageModel,
   type ModelMessage,
+  stepCountIs,
+  ToolLoopAgent,
   type UIMessage,
 } from "ai";
 import { getSystemInstructions } from "./instructions";
 import {
-  DEFAULT_CODING_MODEL_ID,
-  getCodingModel,
   type CodingModelConfig,
   type CodingModelId,
+  DEFAULT_CODING_MODEL_ID,
+  getCodingModel,
 } from "./models";
 import { DEFAULT_MODE, type Mode } from "./modes";
-import { allCodingTools, getCodingToolsForMode } from "./tools/registry";
+import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
 function createCodingLanguageModel(modelId: CodingModelId): LanguageModel {
   const model = getCodingModel(modelId);
@@ -57,7 +57,7 @@ type CodingProviderOptions = Record<
 
 function getCodingProviderOptions(
   model: CodingModelConfig,
-): CodingProviderOptions | undefined {
+): CodingProviderOptions {
   switch (model.id) {
     case "claude-sonnet-4-6":
       return {
@@ -72,7 +72,8 @@ function getCodingProviderOptions(
     case "gpt-5.4-pro":
     case "gpt-5.1":
     case "gpt-5-nano":
-      return undefined;
+      // No provider-specific options; an empty map is equivalent to omitting them.
+      return {};
   }
 }
 
@@ -105,7 +106,7 @@ export async function generateRecommendedNextPrompt({
   abortSignal,
 }: {
   messages: ModelMessage[];
-  abortSignal?: AbortSignal;
+  abortSignal: AbortSignal;
 }) {
   const modelConfig = getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID);
   const result = await generateText({

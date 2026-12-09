@@ -139,7 +139,9 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       const parsedInput = deleteFileInput.safeParse(input);
       const parsedOutput = deleteFileOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
-      return parsedInput.success ? `deleted ${parsedInput.data.path}` : "deleted file";
+      return parsedInput.success
+        ? `deleted ${parsedInput.data.path}`
+        : "deleted file";
     }
     case "list_directory": {
       const parsedInput = listDirectoryInput.safeParse(input);

@@ -48,7 +48,9 @@ export type CreditBalance = {
 };
 
 export type PaymentsService = {
-  createCreditCheckout(input: CreateCreditCheckoutInput): Promise<CreateCreditCheckoutResult>;
+  createCreditCheckout(
+    input: CreateCreditCheckoutInput,
+  ): Promise<CreateCreditCheckoutResult>;
   getCreditBalance(input: GetCreditBalanceInput): Promise<CreditBalance>;
   assertHasCredits(input: AssertHasCreditsInput): Promise<CreditBalance>;
   canStartGeneration(input: CanStartGenerationInput): Promise<CreditBalance>;
@@ -60,7 +62,9 @@ export class InsufficientCreditsError extends Error {
   readonly balance: CreditBalance;
 
   constructor(balance: CreditBalance, requiredCredits: number) {
-    super(`Insufficient credits: ${requiredCredits} required, ${balance.remaining} remaining`);
+    super(
+      `Insufficient credits: ${requiredCredits} required, ${balance.remaining} remaining`,
+    );
     this.name = "InsufficientCreditsError";
     this.balance = balance;
   }

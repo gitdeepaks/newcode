@@ -1,15 +1,15 @@
 import {
+  type DynamicToolUIPart,
   getToolName,
   isReasoningUIPart,
   isTextUIPart,
   isToolUIPart,
-  type DynamicToolUIPart,
   type ReasoningUIPart,
   type TextUIPart,
   type ToolUIPart,
   type UIMessage,
 } from "ai";
-import { getCodingModel, type CodingModelId, type Mode } from "newcode-ai";
+import { type CodingModelId, getCodingModel, type Mode } from "newcode-ai";
 import { getMarkdownSyntaxStyle } from "../../lib/markdown-style";
 import { getModeColor } from "../../lib/mode-style";
 import { useTheme } from "../../lib/theme";
@@ -21,8 +21,8 @@ type ChatMessageProps = {
   message: UIMessage;
   width: number;
   mode: Mode;
-  modelId?: CodingModelId;
-  durationMs?: number;
+  modelId?: CodingModelId | undefined;
+  durationMs?: number | undefined;
   streaming?: boolean;
 };
 
@@ -72,7 +72,7 @@ export function ChatMessage({
   const modeColor = getModeColor(theme, mode);
   const parts = message.parts.map((part, index) => (
     <MessagePart
-      // Parts have no stable id; index is fine because order is append-only.
+      // biome-ignore lint/suspicious/noArrayIndexKey: parts have no stable id; index is safe because parts are append-only.
       key={index}
       part={part}
       role={message.role}
@@ -117,8 +117,8 @@ function AssistantMessageMeta({
   color,
 }: {
   mode: Mode;
-  modelId?: CodingModelId;
-  durationMs?: number;
+  modelId?: CodingModelId | undefined;
+  durationMs?: number | undefined;
   color: string;
 }) {
   const theme = useTheme();
@@ -128,12 +128,14 @@ function AssistantMessageMeta({
   return (
     <text>
       <span fg={color}>▣</span>
-      <span fg={theme.text}>  </span>
+      <span fg={theme.text}> </span>
       <span fg={theme.text}>
         <strong>{formatMode(mode)}</strong>
       </span>
       {modelLabel ? <span fg={theme.textMuted}> · {modelLabel}</span> : null}
-      {durationLabel ? <span fg={theme.textMuted}> · {durationLabel}</span> : null}
+      {durationLabel ? (
+        <span fg={theme.textMuted}> · {durationLabel}</span>
+      ) : null}
     </text>
   );
 }
@@ -143,7 +145,11 @@ function formatMode(mode: Mode) {
 }
 
 function formatDuration(durationMs?: number) {
-  if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) {
+  if (
+    durationMs === undefined ||
+    !Number.isFinite(durationMs) ||
+    durationMs < 0
+  ) {
     return undefined;
   }
 
@@ -269,13 +275,7 @@ function ToolPart({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
   }
 }
 
-function ToolLine({
-  color,
-  summary,
-}: {
-  color: string;
-  summary: string;
-}) {
+function ToolLine({ color, summary }: { color: string; summary: string }) {
   const theme = useTheme();
 
   return (

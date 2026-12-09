@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { type CodingModelId, codingModelIdSchema } from "newcode-ai";
 import { z } from "zod";
-import { codingModelIdSchema, type CodingModelId } from "newcode-ai";
-import { themeNames, type ThemeName } from "./theme-names";
+import { type ThemeName, themeNames } from "./theme-names";
 
 const configSchema = z.object({
   modelId: codingModelIdSchema.optional(),

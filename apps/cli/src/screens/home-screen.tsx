@@ -1,16 +1,12 @@
 import { useTerminalDimensions } from "@opentui/react";
-import {
-  DEFAULT_MODE,
-  getNextMode,
-  type Mode,
-} from "newcode-ai";
+import { DEFAULT_MODE, getNextMode, type Mode } from "newcode-ai";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { PromptTextArea } from "../components/prompt-text-area";
 import { toast } from "../components/toast";
 
 import { usePromptCommand } from "../hooks/use-prompt-command";
-import { authConfigService, type AuthSession } from "../lib/auth/auth-config";
+import { type AuthSession, authConfigService } from "../lib/auth/auth-config";
 import { getValidAuthSession } from "../lib/auth/oauth";
 import { client } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
@@ -35,7 +31,9 @@ export function HomeScreen() {
   const { width } = useTerminalDimensions();
   const [mode, setMode] = useState<Mode>(DEFAULT_MODE);
   const [pending, setPending] = useState(false);
-  const [authStatus, setAuthStatus] = useState<AuthStatus>({ status: "checking" });
+  const [authStatus, setAuthStatus] = useState<AuthStatus>({
+    status: "checking",
+  });
 
   useEffect(() => {
     let active = true;
@@ -138,7 +136,13 @@ export function HomeScreen() {
           </box>
 
           <text>
-            <span fg={authStatus.status === "signed-in" ? theme.success : theme.textMuted}>
+            <span
+              fg={
+                authStatus.status === "signed-in"
+                  ? theme.success
+                  : theme.textMuted
+              }
+            >
               {getAuthStatusLabel(authStatus)}
             </span>
           </text>
@@ -154,7 +158,6 @@ export function HomeScreen() {
             }}
             onCommand={handleCommand}
           />
-
         </box>
       </box>
     </box>

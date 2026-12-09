@@ -29,16 +29,22 @@ export const paymentRoutes = new Hono<AuthVariables>()
     const appUrl = getAppUrl();
     const checkout = await getPaymentsService().createCreditCheckout({
       externalCustomerId: c.get("userId"),
-      successUrl: successUrl ?? new URL("/payments/checkout/success", appUrl).toString(),
-      cancelUrl: cancelUrl ?? new URL("/payments/checkout/cancel", appUrl).toString(),
+      successUrl:
+        successUrl ?? new URL("/payments/checkout/success", appUrl).toString(),
+      cancelUrl:
+        cancelUrl ?? new URL("/payments/checkout/cancel", appUrl).toString(),
     });
 
     return c.json(checkout);
   });
 
 export const paymentRedirectRoutes = new Hono()
-  .get("/checkout/success", (c) => c.text("Payment complete. You can return to the CLI and run /usage."))
-  .get("/checkout/cancel", (c) => c.text("Payment cancelled. You can return to the CLI."));
+  .get("/checkout/success", (c) =>
+    c.text("Payment complete. You can return to the CLI and run /usage."),
+  )
+  .get("/checkout/cancel", (c) =>
+    c.text("Payment cancelled. You can return to the CLI."),
+  );
 
 function getAppUrl() {
   const appUrl = process.env.APP_URL ?? "http://localhost:3000";

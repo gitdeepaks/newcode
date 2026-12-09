@@ -1,8 +1,8 @@
 import type { TextareaRenderable } from "@opentui/core";
 import {
   availableCodingModels,
-  getModeConfig,
   type CodingModelId,
+  getModeConfig,
   type Mode,
 } from "newcode-ai";
 import { useCallback, useRef } from "react";
@@ -21,8 +21,8 @@ const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 type PromptTextAreaProps = {
   onSubmitPrompt?: (prompt: string) => void;
   onPromptChange?: (prompt: string) => void;
-  onAcceptPlaceholder?: (prompt: string) => void;
-  onCommand?: (command: PromptCommandInvocation) => void;
+  onAcceptPlaceholder?: ((prompt: string) => void) | undefined;
+  onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
   clearOnSubmit?: boolean;
   disabled?: boolean;
   width?: number;
@@ -54,61 +54,53 @@ export function PromptTextArea({
     textareaRef.current?.clear();
   }, [commandMenu, fileMentionMenu]);
 
-  const { isActiveLayer } = useTuiLayer({
-    onKey: useCallback(
-      ((key) => {
-        if (disabled) {
-          return false;
-        }
+  // The menu hooks return fresh objects every render, so this handler is
+  // rebuilt every render too; memoising it would buy nothing.
+  const handleKey: TuiLayerKeyHandler = (key) => {
+    if (disabled) {
+      return false;
+    }
 
-        if (
-          (key.name === "right" || key.name === "arrowright") &&
-          commandMenu.prompt.trim().length === 0 &&
-          placeholder.trim().length > 0 &&
-          onAcceptPlaceholder
-        ) {
-          replacePrompt(placeholder);
-          onAcceptPlaceholder(placeholder);
-          return true;
-        }
+    if (
+      (key.name === "right" || key.name === "arrowright") &&
+      commandMenu.prompt.trim().length === 0 &&
+      placeholder.trim().length > 0 &&
+      onAcceptPlaceholder
+    ) {
+      replacePrompt(placeholder);
+      onAcceptPlaceholder(placeholder);
+      return true;
+    }
 
-        if (
-          fileMentionMenu.isOpen &&
-          (key.name === "return" || key.name === "enter")
-        ) {
-          handleFileMentionSelect(fileMentionMenu.activeIndex);
-          return true;
-        }
+    if (
+      fileMentionMenu.isOpen &&
+      (key.name === "return" || key.name === "enter")
+    ) {
+      handleFileMentionSelect(fileMentionMenu.activeIndex);
+      return true;
+    }
 
-        if (fileMentionMenu.handleKey(key)) {
-          return true;
-        }
+    if (fileMentionMenu.handleKey(key)) {
+      return true;
+    }
 
-        if (commandMenu.handleKey(key)) {
-          return true;
-        }
+    if (commandMenu.handleKey(key)) {
+      return true;
+    }
 
-        if (key.ctrl && key.name === "c") {
-          if (commandMenu.prompt.trim().length === 0) {
-            return false;
-          }
-
-          clearPrompt();
-          return true;
-        }
-
+    if (key.ctrl && key.name === "c") {
+      if (commandMenu.prompt.trim().length === 0) {
         return false;
-      }) satisfies TuiLayerKeyHandler,
-      [
-        clearPrompt,
-        commandMenu,
-        disabled,
-        fileMentionMenu,
-        onAcceptPlaceholder,
-        placeholder,
-      ],
-    ),
-  });
+      }
+
+      clearPrompt();
+      return true;
+    }
+
+    return false;
+  };
+
+  const { isActiveLayer } = useTuiLayer({ onKey: handleKey });
 
   function handleSubmit() {
     if (disabled) {
@@ -156,7 +148,10 @@ export function PromptTextArea({
     const result = fileMentionMenu.insertOptionAtIndex(index);
 
     if (result !== undefined) {
-      const cursorPosition = getCursorPosition(result.prompt, result.cursorOffset);
+      const cursorPosition = getCursorPosition(
+        result.prompt,
+        result.cursorOffset,
+      );
 
       replacePrompt(result.prompt, cursorPosition);
     }
@@ -263,10 +258,17 @@ export function PromptTextArea({
           <box paddingX={1} flexDirection="row" gap={1}>
             <text>
               {modeLabel ? <span fg={modeColor}>{modeLabel}</span> : null}
-              {modeLabel && modelConfig ? <span fg={theme.textMuted}> · </span> : null}
-              {modelConfig ? <span fg={theme.text}>{modelConfig.label}</span> : null}
+              {modeLabel && modelConfig ? (
+                <span fg={theme.textMuted}> · </span>
+              ) : null}
               {modelConfig ? (
-                <span fg={theme.textMuted}> {formatProvider(modelConfig.provider)}</span>
+                <span fg={theme.text}>{modelConfig.label}</span>
+              ) : null}
+              {modelConfig ? (
+                <span fg={theme.textMuted}>
+                  {" "}
+                  {formatProvider(modelConfig.provider)}
+                </span>
               ) : null}
             </text>
           </box>
@@ -281,11 +283,11 @@ function formatProvider(provider: string) {
 }
 
 function getCursorPosition(prompt: string, offset: number) {
-  const linesBeforeCursor = prompt.slice(0, offset).split("\n");
-  const lastLine = linesBeforeCursor[linesBeforeCursor.length - 1];
+  const textBeforeCursor = prompt.slice(0, offset);
+  const currentLineStart = textBeforeCursor.lastIndexOf("\n") + 1;
 
   return {
-    row: linesBeforeCursor.length - 1,
-    col: lastLine.length,
+    row: textBeforeCursor.split("\n").length - 1,
+    col: textBeforeCursor.length - currentLineStart,
   };
 }

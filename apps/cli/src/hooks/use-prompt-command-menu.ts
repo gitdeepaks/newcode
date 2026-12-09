@@ -2,15 +2,17 @@ import { useState } from "react";
 import {
   createPromptCommandInvocation,
   getPromptCommandSuggestions,
-  parsePromptCommand,
   type PromptCommandInvocation,
+  parsePromptCommand,
 } from "../lib/prompt-commands";
 
 type UsePromptCommandMenuOptions = {
-  onCommand?: (command: PromptCommandInvocation) => void;
+  onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
 };
 
-export function usePromptCommandMenu({ onCommand }: UsePromptCommandMenuOptions) {
+export function usePromptCommandMenu({
+  onCommand,
+}: UsePromptCommandMenuOptions) {
   const [prompt, setPrompt] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const query = prompt.trim();

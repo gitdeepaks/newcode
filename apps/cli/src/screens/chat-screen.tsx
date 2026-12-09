@@ -1,15 +1,15 @@
 import { useChat } from "@ai-sdk/react";
 import { useTerminalDimensions } from "@opentui/react";
 import {
+  type ChatAddToolOutputFunction,
   DefaultChatTransport,
   lastAssistantMessageIsCompleteWithToolCalls,
-  type ChatAddToolOutputFunction,
 } from "ai";
 import {
+  type CodingModelId,
   codingModelIdSchema,
   DEFAULT_MODE,
   getNextMode,
-  type CodingModelId,
   type Mode,
 } from "newcode-ai";
 import {
@@ -18,7 +18,7 @@ import {
 } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { ChatMessage } from "../components/chat/chat-message";
 import { PromptTextArea } from "../components/prompt-text-area";
 import { toast } from "../components/toast";
@@ -40,12 +40,20 @@ const CHAT_COMPOSER_GAP = 1;
 const COMPOSER_SHELL_HEIGHT = COMPOSER_HEIGHT + COMPOSER_VERTICAL_PADDING * 2;
 
 export function ChatScreen() {
+  const { id: sessionId } = useParams<{ id: string }>();
+  if (!sessionId) {
+    return <Navigate to="/" replace />;
+  }
+
+  return <ChatSessionScreen sessionId={sessionId} />;
+}
+
+function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const theme = useTheme();
   const navigate = useNavigate();
   const handleCommand = usePromptCommand();
   const { modelId } = useModelSelection();
   const location = useLocation();
-  const { id: sessionId } = useParams<{ id: string }>();
   const { width, height } = useTerminalDimensions();
   const routeState = chatLocationStateSchema.parse(location.state);
   const initialPromptRef = useRef<string | null>(null);
@@ -77,6 +85,7 @@ export function ChatScreen() {
   modeRef.current = mode;
   modelIdRef.current = modelId;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is a deliberate trigger; switching sessions resets the mode to the route's mode.
   useEffect(() => {
     setMode(routeState.mode);
   }, [routeState.mode, sessionId]);
@@ -85,7 +94,7 @@ export function ChatScreen() {
     () =>
       new DefaultChatTransport<CodingAgentUIMessage>({
         api: client.chat[":sessionId"]
-          .$url({ param: { sessionId: sessionId ?? "" } })
+          .$url({ param: { sessionId } })
           .toString(),
         // `useChat` keeps one Chat instance for a stable id, so transport
         // changes alone do not replace the underlying transport. Resolve the
@@ -116,67 +125,78 @@ export function ChatScreen() {
     [mode],
   );
 
-  const loadRecommendedNextPrompt = useCallback(async (finishedMessages?: CodingAgentUIMessage[]) => {
-    if (!sessionId) {
-      return;
-    }
+  const loadRecommendedNextPrompt = useCallback(
+    async (finishedMessages?: CodingAgentUIMessage[]) => {
+      const requestId = placeholderRequestIdRef.current + 1;
+      placeholderRequestIdRef.current = requestId;
 
-    const requestId = placeholderRequestIdRef.current + 1;
-    placeholderRequestIdRef.current = requestId;
+      try {
+        const res = await client.chat[":sessionId"].placeholder.$post({
+          param: { sessionId },
+          json: {
+            messages: finishedMessages ?? messagesRef.current,
+            mode: modeRef.current,
+            modelId: modelIdRef.current,
+          },
+        });
 
-    try {
-      const res = await client.chat[":sessionId"].placeholder.$post({
-        param: { sessionId },
-        json: {
-          messages: finishedMessages ?? messagesRef.current,
-          mode: modeRef.current,
-          modelId: modelIdRef.current,
-        },
-      });
+        if (!res.ok || placeholderRequestIdRef.current !== requestId) {
+          return;
+        }
 
-      if (!res.ok || placeholderRequestIdRef.current !== requestId) {
-        return;
+        const data = await res.json();
+        const placeholder = data.placeholder.trim();
+        if (!placeholder) {
+          return;
+        }
+
+        if (currentPromptRef.current.trim().length > 0) {
+          return;
+        }
+
+        setRecommendedPrompt(placeholder);
+      } catch {
+        // Suggestions are optional UX; chat completion should remain quiet.
       }
+    },
+    [sessionId],
+  );
 
-      const data = await res.json();
-      const placeholder = data.placeholder.trim();
-      if (!placeholder) {
-        return;
-      }
-
-      if (currentPromptRef.current.trim().length > 0) {
-        return;
-      }
-
-      setRecommendedPrompt(placeholder);
-    } catch {
-      // Suggestions are optional UX; chat completion should remain quiet.
-    }
-  }, [sessionId]);
-
-  const { messages, sendMessage, setMessages, status, error, addToolOutput, stop } =
-    useChat<CodingAgentUIMessage>({
-      id: sessionId,
-      transport,
-      sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
-      onToolCall,
-    });
+  const {
+    messages,
+    sendMessage,
+    setMessages,
+    status,
+    error,
+    addToolOutput,
+    stop,
+  } = useChat<CodingAgentUIMessage>({
+    id: sessionId,
+    transport,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    onToolCall,
+  });
 
   addToolOutputRef.current = addToolOutput;
   messagesRef.current = messages;
 
-  const submitPrompt = useCallback((text: string) => {
-    placeholderRequestIdRef.current += 1;
-    setRecommendedPrompt("");
-    currentPromptRef.current = "";
-    awaitingRecommendedPromptRef.current = true;
-    suggestionBaselineMessageIdRef.current = messagesRef.current.at(-1)?.id ?? null;
-    pendingMessageModeRef.current = modeRef.current;
-    pendingMessageModelRef.current = modelIdRef.current;
-    pendingMessageStartedAtRef.current = Date.now();
-    void sendMessage({ text });
-  }, [sendMessage]);
+  const submitPrompt = useCallback(
+    (text: string) => {
+      placeholderRequestIdRef.current += 1;
+      setRecommendedPrompt("");
+      currentPromptRef.current = "";
+      awaitingRecommendedPromptRef.current = true;
+      suggestionBaselineMessageIdRef.current =
+        messagesRef.current.at(-1)?.id ?? null;
+      pendingMessageModeRef.current = modeRef.current;
+      pendingMessageModelRef.current = modelIdRef.current;
+      pendingMessageStartedAtRef.current = Date.now();
+      void sendMessage({ text });
+    },
+    [sendMessage],
+  );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is a deliberate trigger; switching sessions clears suggestion state.
   useEffect(() => {
     placeholderRequestIdRef.current += 1;
     setRecommendedPrompt("");
@@ -186,18 +206,12 @@ export function ChatScreen() {
   }, [sessionId]);
 
   useEffect(() => {
-    if (!sessionId) {
-      navigate("/", { replace: true });
-      return;
-    }
-
-    const id = sessionId;
     let cancelled = false;
     setHydrated(false);
 
     async function hydrateMessages() {
       const res = await client.sessions[":id"].messages.$get({
-        param: { id },
+        param: { id: sessionId },
       });
       if (cancelled) return;
 
@@ -239,7 +253,8 @@ export function ChatScreen() {
       );
       setMessageDurations(getResponseDurations(data.messages, messages));
       lastSuggestedAssistantMessageIdRef.current =
-        messages.findLast((message) => message.role === "assistant")?.id ?? null;
+        messages.findLast((message) => message.role === "assistant")?.id ??
+        null;
       setHydrated(true);
     }
 
@@ -297,7 +312,7 @@ export function ChatScreen() {
 
     const lastMessage = messages.at(-1);
     const startedAt = pendingMessageStartedAtRef.current;
-    if (!lastMessage || lastMessage.role !== "assistant" || startedAt === null) {
+    if (lastMessage?.role !== "assistant" || startedAt === null) {
       return;
     }
 
@@ -325,8 +340,7 @@ export function ChatScreen() {
 
     const lastMessage = messages.at(-1);
     if (
-      !lastMessage ||
-      lastMessage.role !== "assistant" ||
+      lastMessage?.role !== "assistant" ||
       lastMessage.id === suggestionBaselineMessageIdRef.current ||
       lastMessage.id === lastSuggestedAssistantMessageIdRef.current
     ) {
@@ -367,7 +381,8 @@ export function ChatScreen() {
     lastToastedErrorRef.current = error;
     if (isInsufficientCreditsError(error)) {
       toast.error("Insufficient credits", {
-        description: "Run /upgrade to buy credits or /usage to view your balance.",
+        description:
+          "Run /upgrade to buy credits or /usage to view your balance.",
         duration: 9000,
       });
       return;
@@ -444,8 +459,18 @@ export function ChatScreen() {
   );
 
   return (
-    <box flexDirection="column" width={width} height={height} backgroundColor={theme.bg}>
-      <box width={width} height={chatViewportHeight} overflow="hidden" flexShrink={0}>
+    <box
+      flexDirection="column"
+      width={width}
+      height={height}
+      backgroundColor={theme.bg}
+    >
+      <box
+        width={width}
+        height={chatViewportHeight}
+        overflow="hidden"
+        flexShrink={0}
+      >
         <scrollbox
           width={width}
           height={chatViewportHeight}
@@ -483,7 +508,11 @@ export function ChatScreen() {
         </scrollbox>
       </box>
 
-      <box height={CHAT_COMPOSER_GAP} flexShrink={0} backgroundColor={theme.bg} />
+      <box
+        height={CHAT_COMPOSER_GAP}
+        flexShrink={0}
+        backgroundColor={theme.bg}
+      />
 
       <box
         width={width}
@@ -531,8 +560,7 @@ function getResponseDurations(
   const durations = new Map<string, number>();
   let lastUserCreatedAt: number | null = null;
 
-  for (let index = 0; index < messages.length; index++) {
-    const message = messages[index];
+  for (const [index, message] of messages.entries()) {
     const createdAt = Date.parse(records[index]?.createdAt ?? "");
     if (!Number.isFinite(createdAt)) {
       continue;

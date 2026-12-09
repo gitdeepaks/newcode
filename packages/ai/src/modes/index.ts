@@ -89,8 +89,7 @@ export function getModeConfig(mode: Mode) {
 
 export function getNextMode(mode: Mode): Mode {
   const currentIndex = modeRegistry.findIndex((entry) => entry.name === mode);
-  if (currentIndex === -1) {
-    return DEFAULT_MODE;
-  }
-  return modeRegistry[(currentIndex + 1) % modeRegistry.length].name;
+  // Stepping past the last mode (or from an unknown one, index -1) wraps
+  // around to the first mode, which is the default.
+  return modeRegistry[currentIndex + 1]?.name ?? DEFAULT_MODE;
 }

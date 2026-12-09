@@ -1,5 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { Prisma, PrismaClient } from "../generated/client";
+import { type Prisma, PrismaClient } from "../generated/client";
 
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL is not set");

@@ -1,15 +1,17 @@
-import { createPolarClient } from "./client";
 import { createCreditCheckout as createCreditCheckoutWithClient } from "./checkout";
+import { createPolarClient } from "./client";
 import { loadPaymentsConfig } from "./config";
+import type { PaymentsConfig, PaymentsService } from "./types";
 import {
   assertHasCredits as assertHasCreditsWithClient,
   canStartGeneration as canStartGenerationWithClient,
   getCreditBalance as getCreditBalanceWithClient,
   ingestUsage as ingestUsageWithClient,
 } from "./usage";
-import type { PaymentsConfig, PaymentsService } from "./types";
 
-export function createPaymentsService(config: PaymentsConfig = loadPaymentsConfig()): PaymentsService {
+export function createPaymentsService(
+  config: PaymentsConfig = loadPaymentsConfig(),
+): PaymentsService {
   const client = createPolarClient(config);
 
   return {
@@ -31,10 +33,9 @@ export function createPaymentsService(config: PaymentsConfig = loadPaymentsConfi
   };
 }
 
-export { createPolarClient } from "./client";
 export { createCreditCheckout } from "./checkout";
+export { createPolarClient } from "./client";
 export { loadPaymentsConfig } from "./config";
-export { assertHasCredits, canStartGeneration, getCreditBalance, ingestUsage } from "./usage";
 export type {
   AssertHasCreditsInput,
   CanStartGenerationInput,
@@ -49,3 +50,9 @@ export type {
   UsageMetadata,
 } from "./types";
 export { InsufficientCreditsError } from "./types";
+export {
+  assertHasCredits,
+  canStartGeneration,
+  getCreditBalance,
+  ingestUsage,
+} from "./usage";

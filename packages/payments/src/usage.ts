@@ -1,6 +1,5 @@
-import { z } from "zod";
-
 import type { Polar } from "@polar-sh/sdk";
+import { z } from "zod";
 import type {
   AssertHasCreditsInput,
   CanStartGenerationInput,
@@ -12,20 +11,32 @@ import type {
 } from "./types";
 import { InsufficientCreditsError } from "./types";
 
-const metadataSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
+const metadataSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean()]),
+);
 
 const ingestUsageSchema = z.object({
-  externalCustomerId: z.string().trim().min(1, "externalCustomerId is required"),
+  externalCustomerId: z
+    .string()
+    .trim()
+    .min(1, "externalCustomerId is required"),
   credits: z.number().int().positive().default(1),
   metadata: metadataSchema.optional(),
 });
 
 const getCreditBalanceSchema = z.object({
-  externalCustomerId: z.string().trim().min(1, "externalCustomerId is required"),
+  externalCustomerId: z
+    .string()
+    .trim()
+    .min(1, "externalCustomerId is required"),
 });
 
 const assertHasCreditsSchema = z.object({
-  externalCustomerId: z.string().trim().min(1, "externalCustomerId is required"),
+  externalCustomerId: z
+    .string()
+    .trim()
+    .min(1, "externalCustomerId is required"),
   requiredCredits: z.number().int().positive().default(1),
 });
 
@@ -47,9 +58,7 @@ export async function ingestUsage(
     ],
   });
 
-  return {
-    id: "id" in event && typeof event.id === "string" ? event.id : undefined,
-  };
+  return "id" in event && typeof event.id === "string" ? { id: event.id } : {};
 }
 
 export async function getCreditBalance(

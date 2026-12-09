@@ -1,7 +1,7 @@
 import {
   type AuthObject,
-  createClerkClient,
   type ClerkClient,
+  createClerkClient,
 } from "@clerk/backend";
 import { createMiddleware } from "hono/factory";
 
@@ -29,25 +29,27 @@ function getClerkClient(): ClerkClient | { error: string } {
   return clerkClient;
 }
 
-export const authMiddleware = createMiddleware<AuthVariables>(async (c, next) => {
-  const client = getClerkClient();
-  if ("error" in client) {
-    return c.json({ error: client.error }, 500);
-  }
+export const authMiddleware = createMiddleware<AuthVariables>(
+  async (c, next) => {
+    const client = getClerkClient();
+    if ("error" in client) {
+      return c.json({ error: client.error }, 500);
+    }
 
-  const requestState = await client.authenticateRequest(c.req.raw, {
-    acceptsToken: ["session_token", "oauth_token"],
-  });
-  if (!requestState.isAuthenticated) {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
+    const requestState = await client.authenticateRequest(c.req.raw, {
+      acceptsToken: ["session_token", "oauth_token"],
+    });
+    if (!requestState.isAuthenticated) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
 
-  const auth = requestState.toAuth();
-  if (!("userId" in auth) || typeof auth.userId !== "string") {
-    return c.json({ error: "Unauthorized" }, 401);
-  }
+    const auth = requestState.toAuth();
+    if (!("userId" in auth) || typeof auth.userId !== "string") {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
 
-  c.set("auth", auth);
-  c.set("userId", auth.userId);
-  await next();
-});
+    c.set("auth", auth);
+    c.set("userId", auth.userId);
+    await next();
+  },
+);

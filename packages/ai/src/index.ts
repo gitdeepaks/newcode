@@ -2,12 +2,12 @@
 // `node:*`, no `@ai-sdk/anthropic`, no React. The runners (Node/Bun) live in
 // `newcode-ai/client`; the agent definition lives in `newcode-ai/server`.
 
-export * from "./modes";
-export * from "./tools/specs";
 export { getSystemInstructions } from "./instructions";
-export { allCodingTools, getCodingToolsForMode } from "./tools/registry";
 export {
   availableCodingModels,
+  type CodingModelConfig,
+  type CodingModelId,
+  type CodingModelProvider,
   codingModelIdSchema,
   codingModelIds,
   codingModelProviderSchema,
@@ -15,7 +15,7 @@ export {
   codingModelSchema,
   DEFAULT_CODING_MODEL_ID,
   getCodingModel,
-  type CodingModelConfig,
-  type CodingModelId,
-  type CodingModelProvider,
 } from "./models";
+export * from "./modes";
+export { allCodingTools, getCodingToolsForMode } from "./tools/registry";
+export * from "./tools/specs";
