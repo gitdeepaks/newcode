@@ -20,6 +20,7 @@ function record(overrides: Partial<RequestRecord> = {}): RequestRecord {
     inputTokens: 1_000,
     uncachedInputTokens: 1_000,
     cacheReadTokens: 0,
+    cacheWriteTokens: 0,
     outputTokens: 100,
     inputTokensRemaining: 29_000,
     outputTokensRemaining: 7_900,
@@ -68,9 +69,45 @@ describe("costUsd", () => {
       inputTokens: 200_000,
       uncachedInputTokens: 200_000,
       cacheReadTokens: 0,
+      cacheWriteTokens: 0,
       outputTokens: 10_000,
     });
     expect(cost).toBeCloseTo(0.75, 10);
+  });
+
+  test("Sonnet prices cache reads at $0.30/M and cache writes at $3.75/M", () => {
+    // Uncached:      100,000 × $3.00/M  = $0.300
+    // Cache reads: 1,000,000 × $0.30/M  = $0.300
+    // Cache writes:   20,000 × $3.75/M  = $0.075
+    // Output:         10,000 × $15.00/M = $0.150
+    // Total                             = $0.825
+    const cost = costUsd(getCodingModel("claude-sonnet-4-6").pricing, {
+      inputTokens: 1_120_000,
+      uncachedInputTokens: 100_000,
+      cacheReadTokens: 1_000_000,
+      cacheWriteTokens: 20_000,
+      outputTokens: 10_000,
+    });
+    expect(cost).toBeCloseTo(0.825, 10);
+  });
+
+  test("the D1.5 Sonnet 1,024 row costs $0.79, not the $1.40 first reported", () => {
+    // From docs/results.md (commit 74cc4fc): input 382,591, uncached
+    // 149,824, output 17,472; per-request cache reads sum to 230,670, so
+    // cache writes are 382,591 − 149,824 − 230,670 = 2,097.
+    // Uncached:     149,824 × $3.00/M  = $0.449472
+    // Cache reads:  230,670 × $0.30/M  = $0.069201
+    // Cache writes:   2,097 × $3.75/M  = $0.00786375
+    // Output:        17,472 × $15.00/M = $0.262080
+    // Total                            = $0.78861675
+    const cost = costUsd(getCodingModel("claude-sonnet-4-6").pricing, {
+      inputTokens: 382_591,
+      uncachedInputTokens: 149_824,
+      cacheReadTokens: 230_670,
+      cacheWriteTokens: 2_097,
+      outputTokens: 17_472,
+    });
+    expect(cost).toBeCloseTo(0.78861675, 10);
   });
 
   test("GPT-5 Nano bills cache reads at its cached rate", () => {
@@ -79,31 +116,41 @@ describe("costUsd", () => {
       inputTokens: 3_000_000,
       uncachedInputTokens: 1_000_000,
       cacheReadTokens: 2_000_000,
+      cacheWriteTokens: 0,
       outputTokens: 500_000,
     });
     expect(cost).toBeCloseTo(0.26, 10);
   });
 
-  test("a model with no cached price bills cache reads at the input rate", () => {
-    // Haiku: 1M cache-read tokens at its $1/M input price.
-    const cost = costUsd(getCodingModel("claude-haiku-4-5").pricing, {
-      inputTokens: 1_000_000,
-      uncachedInputTokens: 0,
-      cacheReadTokens: 1_000_000,
-      outputTokens: 0,
-    });
-    expect(cost).toBeCloseTo(1, 10);
+  test("a model with no cache prices bills cache reads and writes at the input rate", () => {
+    // (1M reads + 0.5M writes) × $2/M input = $3.
+    const cost = costUsd(
+      { inputUsdPerMillionTokens: 2, outputUsdPerMillionTokens: 10 },
+      {
+        inputTokens: 1_500_000,
+        uncachedInputTokens: 0,
+        cacheReadTokens: 1_000_000,
+        cacheWriteTokens: 500_000,
+        outputTokens: 0,
+      },
+    );
+    expect(cost).toBeCloseTo(3, 10);
   });
 });
 
 describe("totalUsage", () => {
-  test("skips unreported counts and treats a missing breakdown as uncached", () => {
+  test("sums cache writes, skips unreported counts and treats a missing breakdown as uncached", () => {
     const totals = totalUsage([
-      record(),
+      record({
+        inputTokens: 1_040,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 40,
+      }),
       record({
         inputTokens: 500,
         uncachedInputTokens: null,
         cacheReadTokens: null,
+        cacheWriteTokens: null,
         outputTokens: null,
       }),
       record({
@@ -113,14 +160,16 @@ describe("totalUsage", () => {
         inputTokens: null,
         uncachedInputTokens: null,
         cacheReadTokens: null,
+        cacheWriteTokens: null,
         outputTokens: null,
       }),
     ]);
 
     expect(totals).toEqual({
-      inputTokens: 1_500,
+      inputTokens: 1_540,
       uncachedInputTokens: 1_500,
       cacheReadTokens: 0,
+      cacheWriteTokens: 40,
       outputTokens: 100,
     });
   });
@@ -145,6 +194,7 @@ describe("summarizeModelRun", () => {
             inputTokens: null,
             uncachedInputTokens: null,
             cacheReadTokens: null,
+            cacheWriteTokens: null,
             outputTokens: null,
             retryAfterSeconds: 12,
           }),
@@ -163,6 +213,7 @@ describe("summarizeModelRun", () => {
         inputTokens: 3_000,
         uncachedInputTokens: 3_000,
         cacheReadTokens: 0,
+        cacheWriteTokens: 0,
         outputTokens: 300,
       },
     });
@@ -195,7 +246,7 @@ describe("formatRunReport", () => {
       "| long-file | no | 1 (1) | 2 (1) | 0 | 10.0s |  |",
     );
     expect(section).toContain(
-      "| long-file | 1 | 1 | 1 | ok | tool-calls | 1,000 | 1,000 | 0 | 100 | 29,000 | 7,900 | 1.5s | read_file, edit_file ✗ |",
+      "| long-file | 1 | 1 | 1 | ok | tool-calls | 1,000 | 1,000 | 0 | 0 | 100 | 29,000 | 7,900 | 1.5s | read_file, edit_file ✗ |",
     );
   });
 });

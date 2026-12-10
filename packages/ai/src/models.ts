@@ -23,7 +23,10 @@ export const codingModelSchema = z.object({
   description: z.string(),
   pricing: z.object({
     inputUsdPerMillionTokens: z.number().positive(),
+    /** Price of input read from the prompt cache. */
     cachedInputUsdPerMillionTokens: z.number().positive().optional(),
+    /** Price of input written to the prompt cache (Anthropic, 5-minute TTL). */
+    cacheWriteUsdPerMillionTokens: z.number().positive().optional(),
     outputUsdPerMillionTokens: z.number().positive(),
   }),
   creditCost: z.object({
@@ -109,6 +112,9 @@ export const availableCodingModels = [
     description: "Default coding model for agentic coding tasks.",
     pricing: {
       inputUsdPerMillionTokens: 3,
+      // Anthropic: cache reads 0.1x input, 5-minute cache writes 1.25x.
+      cachedInputUsdPerMillionTokens: 0.3,
+      cacheWriteUsdPerMillionTokens: 3.75,
       outputUsdPerMillionTokens: 15,
     },
     creditCost: {
@@ -140,6 +146,9 @@ export const availableCodingModels = [
     description: "Fast Anthropic model for lighter coding tasks.",
     pricing: {
       inputUsdPerMillionTokens: 1,
+      // Anthropic: cache reads 0.1x input, 5-minute cache writes 1.25x.
+      cachedInputUsdPerMillionTokens: 0.1,
+      cacheWriteUsdPerMillionTokens: 1.25,
       outputUsdPerMillionTokens: 5,
     },
     creditCost: {

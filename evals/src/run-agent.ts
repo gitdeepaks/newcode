@@ -33,6 +33,7 @@ export type RequestRecord = {
   inputTokens: number | null;
   uncachedInputTokens: number | null;
   cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
   outputTokens: number | null;
   /** `anthropic-ratelimit-input-tokens-remaining`; null for other providers. */
   inputTokensRemaining: number | null;
@@ -382,6 +383,7 @@ function stepRecord(
     inputTokens: usage.inputTokens ?? null,
     uncachedInputTokens: usage.inputTokenDetails.noCacheTokens ?? null,
     cacheReadTokens: usage.inputTokenDetails.cacheReadTokens ?? null,
+    cacheWriteTokens: usage.inputTokenDetails.cacheWriteTokens ?? null,
     outputTokens: usage.outputTokens ?? null,
     inputTokensRemaining: readHeaderNumber(
       response.headers,
@@ -417,6 +419,7 @@ function failedRecord(
     inputTokens: null,
     uncachedInputTokens: null,
     cacheReadTokens: null,
+    cacheWriteTokens: null,
     outputTokens: null,
     inputTokensRemaining: readHeaderNumber(
       headers,
