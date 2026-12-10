@@ -24,6 +24,14 @@ _Avoid_: request, generation, completion
 One model call within a **Turn**, ending either with text or with **Tool Calls** for the CLI to run.
 _Avoid_: iteration, round, round-trip
 
+**Model Context**:
+The messages actually sent to the model for one **Step**: the system prompt, the first user **Message** and the current **Turn** in full, with older **Tool Call** outputs replaced by `[output pruned]` once the history passes the model's token budget. Built by `buildModelContext`; the stored **Session** history is never changed.
+_Avoid_: context window (that is the model's limit), history
+
+**Chat Error**:
+Why a **Turn** failed, as one of `rate_limited`, `overloaded`, `context_overflow`, `auth` or `unknown`. The server sends it as JSON (with an HTTP status before the stream starts, as the stream's error text after); the CLI shows it as a toast saying what to do next.
+_Avoid_: API error, stream error
+
 ## Execution
 
 **Workspace**:
