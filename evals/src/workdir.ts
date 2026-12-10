@@ -1,0 +1,50 @@
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { EvalTask } from "./task";
+
+/**
+ * Copies a task's fixture into a fresh temp dir and commits it to a new git
+ * repo, so the agent's git tools see a clean tree like a real project.
+ */
+export async function prepareWorkdir(task: EvalTask): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), `newcode-eval-${task.id}-`));
+  await cp(task.fixtureDir, dir, { recursive: true });
+  await git(dir, ["init", "-q"]);
+  await git(dir, ["add", "-A"]);
+  await git(dir, ["commit", "-q", "-m", "fixture"]);
+  return dir;
+}
+
+export async function removeWorkdir(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+}
+
+// The user's global git config may sign commits or install hooks; neither
+// belongs in a throwaway fixture repo.
+const GIT_OVERRIDES = [
+  "-c",
+  "user.name=newcode-eval",
+  "-c",
+  "user.email=eval@newcode.invalid",
+  "-c",
+  "commit.gpgsign=false",
+  "-c",
+  "core.hooksPath=/dev/null",
+];
+
+async function git(cwd: string, args: string[]): Promise<void> {
+  const proc = Bun.spawn({
+    cmd: ["git", ...GIT_OVERRIDES, ...args],
+    cwd,
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const [stderr, exitCode] = await Promise.all([
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${stderr}`);
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "fix-failing-test",
+  "title": "Fix the bug behind a failing test",
+  "prompt": "`bun test` fails in this repo. Find the bug in the source code and fix it so that all tests pass. Do not edit the test files.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "maxRequests": 25
+}

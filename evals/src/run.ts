@@ -1,0 +1,202 @@
+import { existsSync } from "node:fs";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  type CodingModelId,
+  type CodingModelProvider,
+  codingModelIdSchema,
+  getCodingModel,
+} from "newcode-ai";
+import { DEFAULT_MAX_OUTPUT_TOKENS } from "newcode-ai/server";
+import { z } from "zod";
+import { evaluateTask, type TaskResult } from "./evaluate";
+import {
+  formatDuration,
+  formatRunReport,
+  type ModelRun,
+  RESULTS_HEADER,
+} from "./report";
+import { loadTasks } from "./task";
+
+/**
+ * The cheap model every run uses unless told otherwise. Fixed so runs stay
+ * comparable; Sonnet runs only at the D1.5 baseline and the D2/D4/D8/D12
+ * checkpoints (`docs/next_level.md`, Day 1.5).
+ */
+const DEFAULT_EVAL_MODEL_ID = "claude-haiku-4-5" satisfies CodingModelId;
+
+const REPO_ROOT = join(import.meta.dir, "..", "..");
+const RESULTS_PATH = join(REPO_ROOT, "docs", "results.md");
+const RAW_RUNS_DIR = join(REPO_ROOT, "evals", ".runs");
+
+const USAGE = `Usage: bun run eval [options]
+
+  --model <id>              Model to run; repeat for several (default ${DEFAULT_EVAL_MODEL_ID})
+  --task <id>               Task to run; repeat for several (default: all)
+  --max-output-tokens <n>   Output-token limit (default ${DEFAULT_MAX_OUTPUT_TOKENS}, the product's)
+  --no-append               Print results without appending to docs/results.md
+  --help                    Show this help`;
+
+const argsSchema = z.object({
+  model: z.array(codingModelIdSchema).default([DEFAULT_EVAL_MODEL_ID]),
+  task: z.array(z.string().min(1)).default([]),
+  "max-output-tokens": z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DEFAULT_MAX_OUTPUT_TOKENS),
+  "no-append": z.boolean().default(false),
+  help: z.boolean().default(false),
+});
+
+async function main(): Promise<number> {
+  const { values } = parseArgs({
+    args: Bun.argv.slice(2),
+    options: {
+      model: { type: "string", multiple: true },
+      task: { type: "string", multiple: true },
+      "max-output-tokens": { type: "string" },
+      "no-append": { type: "boolean" },
+      help: { type: "boolean" },
+    },
+    strict: true,
+  });
+  const parsedArgs = argsSchema.safeParse(values);
+  if (!parsedArgs.success) {
+    console.error(`${z.prettifyError(parsedArgs.error)}\n\n${USAGE}`);
+    return 2;
+  }
+  const args = parsedArgs.data;
+  if (args.help) {
+    console.log(USAGE);
+    return 0;
+  }
+
+  const loaded = await loadTasks();
+  if (!loaded.ok) {
+    console.error(`Invalid eval tasks:\n${loaded.error.join("\n")}`);
+    return 1;
+  }
+  const unknownTasks = args.task.filter(
+    (id) => !loaded.value.some((task) => task.id === id),
+  );
+  if (unknownTasks.length > 0) {
+    console.error(`Unknown task: ${unknownTasks.join(", ")}`);
+    return 2;
+  }
+  const tasks =
+    args.task.length === 0
+      ? loaded.value
+      : loaded.value.filter((task) => args.task.includes(task.id));
+
+  const missingKeys = missingApiKeys(args.model);
+  if (missingKeys.length > 0) {
+    console.error(
+      `Set ${missingKeys.join(" and ")} (the root .env is loaded).`,
+    );
+    return 1;
+  }
+
+  const maxOutputTokens = args["max-output-tokens"];
+  const runs: ModelRun[] = [];
+  for (const modelId of args.model) {
+    const results: TaskResult[] = [];
+    for (const task of tasks) {
+      console.log(`${modelId} · ${task.id} …`);
+      const result = await evaluateTask({ task, modelId, maxOutputTokens });
+      results.push(result);
+      console.log(`  ${describeResult(result)}`);
+    }
+    runs.push({
+      modelId,
+      pricing: getCodingModel(modelId).pricing,
+      maxOutputTokens,
+      tasks: results,
+    });
+  }
+
+  const startedAt = new Date();
+  const section = formatRunReport({
+    date: startedAt.toISOString().slice(0, 10),
+    commit: await currentCommit(),
+    command: ["bun run eval", ...Bun.argv.slice(2)].join(" "),
+    runs,
+  });
+  console.log(`\n${section}`);
+
+  await mkdir(RAW_RUNS_DIR, { recursive: true });
+  const rawPath = join(RAW_RUNS_DIR, `${startedAt.toISOString()}.json`);
+  await writeFile(rawPath, `${JSON.stringify(runs, null, 2)}\n`);
+  console.log(`Raw results: ${rawPath}`);
+
+  if (!args["no-append"]) {
+    if (!existsSync(RESULTS_PATH)) {
+      await writeFile(RESULTS_PATH, RESULTS_HEADER);
+    }
+    await appendFile(RESULTS_PATH, `\n${section}`);
+    console.log(`Appended to ${RESULTS_PATH}`);
+  }
+  return 0;
+}
+
+function describeResult(result: TaskResult): string {
+  const requests = new Set(result.requests.map((record) => record.request));
+  const parts = [
+    result.passed ? "pass" : "fail",
+    `${requests.size} requests`,
+    `${result.toolCalls.length} tool calls`,
+    formatDuration(result.wallTimeMs),
+  ];
+  if (result.error !== null) {
+    parts.push(`${result.error.kind}: ${result.error.message}`);
+  }
+  return parts.join(" · ");
+}
+
+function missingApiKeys(modelIds: CodingModelId[]): string[] {
+  const providers = new Set(
+    modelIds.map((modelId) => getCodingModel(modelId).provider),
+  );
+  return [...providers]
+    .map(apiKeyName)
+    .filter((name) => process.env[name] === undefined);
+}
+
+function apiKeyName(provider: CodingModelProvider): string {
+  switch (provider) {
+    case "anthropic":
+      return "ANTHROPIC_API_KEY";
+    case "openai":
+      return "OPENAI_API_KEY";
+  }
+}
+
+async function currentCommit(): Promise<string> {
+  const sha = await gitOutput(["rev-parse", "--short", "HEAD"]);
+  // The results file itself changes between runs; it doesn't change the code.
+  const status = await gitOutput([
+    "status",
+    "--porcelain",
+    "--",
+    ".",
+    ":!docs/results.md",
+  ]);
+  return status === "" ? sha : `${sha}-dirty`;
+}
+
+async function gitOutput(args: string[]): Promise<string> {
+  const proc = Bun.spawn({
+    cmd: ["git", ...args],
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const [stdout] = await Promise.all([
+    new Response(proc.stdout).text(),
+    proc.exited,
+  ]);
+  return stdout.trim();
+}
+
+process.exitCode = await main();

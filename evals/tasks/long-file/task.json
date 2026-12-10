@@ -1,0 +1,9 @@
+{
+  "id": "long-file",
+  "title": "Write one file longer than 1,000 tokens",
+  "prompt": "Create `src/states.ts`. It must export `US_STATES: readonly UsState[]` (import the `UsState` type from `./types`) listing all 50 US states, each with its full name, two-letter postal abbreviation and capital city, sorted alphabetically by name. Write the complete file in a single write_file call, then run `bun test`.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["C2"],
+  "maxRequests": 20
+}

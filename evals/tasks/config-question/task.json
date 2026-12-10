@@ -1,0 +1,9 @@
+{
+  "id": "config-question",
+  "title": "Answer a question about the code (read-only)",
+  "prompt": "Which TCP port does this app's server listen on by default, and which environment variable overrides it? Answer from the code that actually runs, not from the docs. Reply with the port number and the variable name.",
+  "mode": "plan",
+  "testCommand": ["bun", "test"],
+  "maxRequests": 20,
+  "answerFile": "ANSWER.txt"
+}

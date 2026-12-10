@@ -2,8 +2,9 @@
 
 ## Workspace
 
-- Bun workspace monorepo (`bun@1.3.13`): apps `apps/server`, `apps/cli`; packages `packages/ai` (`newcode-ai`), `packages/db` (`@newcode/db`), `packages/payments` (`@newcode/payments`), `packages/shared` (`@newcode/shared`).
-- Use root scripts from the repo root: `bun run dev:server`, `bun run dev:cli`, `bun run check:server`, `bun run check:cli`, `bun run build:server`, `bun run build:cli`, `bun run db:generate`, `bun run db:push`.
+- Bun workspace monorepo (`bun@1.3.13`): apps `apps/server`, `apps/cli`; packages `packages/ai` (`newcode-ai`), `packages/db` (`@newcode/db`), `packages/payments` (`@newcode/payments`), `packages/shared` (`@newcode/shared`); the eval harness `evals` (`@newcode/evals`).
+- Use root scripts from the repo root: `bun run dev:server`, `bun run dev:cli`, `bun run check:server`, `bun run check:cli`, `bun run build:server`, `bun run build:cli`, `bun run db:generate`, `bun run db:push`, `bun run eval`.
+- `bun run eval` calls real models and costs money: use the cheap default model, and Sonnet only at sprint checkpoints. See `evals/README.md`. Eval fixtures under `evals/tasks/` hold deliberately failing tests; the root `bunfig.toml` keeps them out of `bun test`.
 - Root scripts intentionally use `bun run --cwd ./apps/<app>` rather than Bun workspace filters. This is important for OpenTUI apps because runtime asset/module resolution can depend on the current working directory being the app folder; running from the repo root can make the TUI look for generated/native/runtime files in the wrong place.
 - `apps/cli/README.md` is scaffold boilerplate; trust `package.json` scripts over that README.
 

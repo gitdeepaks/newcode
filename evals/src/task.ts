@@ -1,0 +1,121 @@
+import { existsSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { modeSchema } from "newcode-ai";
+import { z } from "zod";
+import { errorMessage, type Result } from "./result";
+
+/** Where the shipped tasks live: one directory per task. */
+export const TASKS_ROOT = join(import.meta.dir, "..", "tasks");
+
+export const taskConfigSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9-]+$/, "use lowercase letters, digits and -"),
+  title: z.string().min(1),
+  prompt: z.string().min(1),
+  mode: modeSchema,
+  /** Run in the work dir after the agent finishes; exit 0 is a pass. */
+  testCommand: z.array(z.string().min(1)).min(1),
+  /** The known defects or behaviours this task exercises, e.g. "C1". */
+  targets: z.array(z.string().min(1)).default([]),
+  /** Wall-clock budget for the agent, tool calls included. */
+  timeoutMs: z.number().int().positive().default(600_000),
+  /** The most model requests (tool round-trips) the agent gets. */
+  maxRequests: z.number().int().positive().default(40),
+  testTimeoutMs: z.number().int().positive().default(120_000),
+  /** When set, the agent's final reply is written here before scoring. */
+  answerFile: z.string().min(1).optional(),
+});
+
+export type TaskConfig = z.infer<typeof taskConfigSchema>;
+
+/**
+ * A task on disk. `fixtureDir` is the repo the agent works in. `checksDir`
+ * is copied over the work dir just before scoring, so the agent can neither
+ * see nor edit the files that grade it. `solutionDir` is a reference answer
+ * used only by the task sanity tests.
+ */
+export type EvalTask = TaskConfig & {
+  dir: string;
+  fixtureDir: string;
+  checksDir: string | null;
+  solutionDir: string | null;
+};
+
+export async function loadTask(dir: string): Promise<Result<EvalTask, string>> {
+  const configPath = join(dir, "task.json");
+  let raw: string;
+  try {
+    raw = await readFile(configPath, "utf8");
+  } catch (error) {
+    return { ok: false, error: `${configPath}: ${errorMessage(error)}` };
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch (error) {
+    return { ok: false, error: `${configPath}: ${errorMessage(error)}` };
+  }
+
+  const parsed = taskConfigSchema.safeParse(json);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: `${configPath}: ${z.prettifyError(parsed.error)}`,
+    };
+  }
+
+  const config = parsed.data;
+  if (config.id !== basename(dir)) {
+    return {
+      ok: false,
+      error: `${configPath}: id "${config.id}" must match its directory name "${basename(dir)}"`,
+    };
+  }
+
+  const fixtureDir = join(dir, "fixture");
+  if (!existsSync(fixtureDir)) {
+    return { ok: false, error: `${dir}: missing fixture/ directory` };
+  }
+
+  return {
+    ok: true,
+    value: {
+      ...config,
+      dir,
+      fixtureDir,
+      checksDir: optionalDir(join(dir, "checks")),
+      solutionDir: optionalDir(join(dir, "solution")),
+    },
+  };
+}
+
+/** Loads every task under `root`, in name order. */
+export async function loadTasks(
+  root: string = TASKS_ROOT,
+): Promise<Result<EvalTask[], string[]>> {
+  const entries = await readdir(root, { withFileTypes: true });
+  const dirs = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(root, entry.name))
+    .sort();
+
+  const tasks: EvalTask[] = [];
+  const errors: string[] = [];
+  for (const dir of dirs) {
+    const loaded = await loadTask(dir);
+    if (loaded.ok) {
+      tasks.push(loaded.value);
+    } else {
+      errors.push(loaded.error);
+    }
+  }
+
+  return errors.length === 0
+    ? { ok: true, value: tasks }
+    : { ok: false, error: errors };
+}
+
+function optionalDir(path: string): string | null {
+  return existsSync(path) ? path : null;
+}
