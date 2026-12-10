@@ -2,6 +2,12 @@
 // `node:*`, no `@ai-sdk/anthropic`, no React. The runners (Node/Bun) live in
 // `newcode-ai/client`; the agent definition lives in `newcode-ai/server`.
 
+export {
+  type ChatError,
+  chatErrorSchema,
+  describeChatError,
+  parseChatError,
+} from "./chat-error";
 export { getSystemInstructions } from "./instructions";
 export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {

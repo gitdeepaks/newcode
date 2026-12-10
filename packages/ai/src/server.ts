@@ -26,6 +26,11 @@ import {
 } from "./models";
 import { DEFAULT_MODE, type Mode } from "./modes";
 import { cachedSystemPrompt, withLastMessageCached } from "./prompt-cache";
+import {
+  createRetryingFetch,
+  type RetryClock,
+  systemClock,
+} from "./provider-retry";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
 export {
@@ -34,6 +39,8 @@ export {
   estimateTokens,
   PRUNED_TOOL_OUTPUT,
 } from "./context/build-model-context";
+export { RETRY_POLICY, type RetryClock } from "./provider-retry";
+export { toChatError } from "./to-chat-error";
 
 /**
  * The provider model for a registry entry, under its real API id (C4).
@@ -89,8 +96,12 @@ export type CodingAgentOptions = {
    * to compare runs under a smaller cap.
    */
   maxOutputTokens?: number;
-  /** The HTTP client the provider calls. Tests pass a fake provider. */
+  /**
+   * The HTTP client under the retry policy. Tests pass a scripted fake
+   * provider here, and a fake `clock` so retries don't really wait.
+   */
   fetch?: typeof globalThis.fetch;
+  clock?: RetryClock;
 };
 
 export function createCodingAgent(
@@ -104,7 +115,13 @@ export function createCodingAgent(
   const { promptCache } = modelConfig.capabilities;
 
   return new ToolLoopAgent({
-    model: createCodingLanguageModel(modelConfig.id, options.fetch),
+    model: createCodingLanguageModel(
+      modelConfig.id,
+      createRetryingFetch(
+        options.fetch ?? globalThis.fetch,
+        options.clock ?? systemClock,
+      ),
+    ),
     // Each model's own output limit (C2). Anthropic's per-minute limits
     // don't count max_tokens (OTPM counts tokens actually generated) and the
     // default ITPM counts only uncached input, so a low cap guards against
@@ -112,9 +129,9 @@ export function createCodingAgent(
     // inside max_tokens, which is why thinking waits for this limit.
     maxOutputTokens:
       options.maxOutputTokens ?? modelConfig.limits.maxOutputTokens,
-    // 429s come back with retry-after headers around 100s. Default
-    // maxRetries (2) blocks the request for 3+ minutes for an error the
-    // user can fix in seconds — fail fast instead.
+    // The SDK's retries stay off: a 429's retry-after is often about 100 s
+    // and its default 2 retries would block the turn for minutes. The
+    // retrying fetch above applies our own, bounded policy (C3).
     maxRetries: 0,
     // Anthropic caches only up to explicit breakpoints: the system prompt
     // (with the tools before it) and the last message of each step.
