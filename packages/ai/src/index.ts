@@ -5,6 +5,8 @@
 export { getSystemInstructions } from "./instructions";
 export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {
+  type AnthropicReasoningEffort,
+  anthropicReasoningEffortSchema,
   availableCodingModels,
   type CodingModelConfig,
   type CodingModelId,
@@ -16,6 +18,8 @@ export {
   codingModelSchema,
   DEFAULT_CODING_MODEL_ID,
   getCodingModel,
+  type OpenAIReasoningEffort,
+  openaiReasoningEffortSchema,
 } from "./models";
 export * from "./modes";
 export { allCodingTools, getCodingToolsForMode } from "./tools/registry";

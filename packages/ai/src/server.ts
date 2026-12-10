@@ -1,5 +1,11 @@
-import { anthropic } from "@ai-sdk/anthropic";
-import { openai } from "@ai-sdk/openai";
+import {
+  type AnthropicLanguageModelOptions,
+  anthropic,
+} from "@ai-sdk/anthropic";
+import {
+  type OpenAILanguageModelResponsesOptions,
+  openai,
+} from "@ai-sdk/openai";
 import {
   type FinishReason,
   generateText,
@@ -22,30 +28,15 @@ import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
 export { AGENT_CONTEXT_MAX_MODEL_MESSAGES, pruneAgentContext } from "./context";
 
+/** The provider model for a registry entry, under its real API id (C4). */
 function createCodingLanguageModel(modelId: CodingModelId): LanguageModel {
   const model = getCodingModel(modelId);
 
   switch (model.provider) {
     case "anthropic":
-      return anthropic(model.id);
+      return anthropic(model.apiModelId);
     case "openai":
-      return openai(getOpenAIModelId(model.id));
-  }
-}
-
-function getOpenAIModelId(modelId: CodingModelId) {
-  switch (modelId) {
-    case "gpt-5.5":
-    case "gpt-5.5-pro":
-    case "gpt-5.4":
-    case "gpt-5.4-pro":
-      return "gpt-5.1";
-    case "gpt-5.1":
-    case "gpt-5-nano":
-      return modelId;
-    case "claude-sonnet-4-6":
-    case "claude-haiku-4-5":
-      return modelId;
+      return openai(model.apiModelId);
   }
 }
 
@@ -53,54 +44,56 @@ const RECOMMENDED_NEXT_PROMPT_SYSTEM =
   "Given this coding conversation, suggest exactly one useful next user prompt. Return only the prompt text. Keep it under 160 characters.";
 const RECOMMENDED_NEXT_PROMPT_MODEL_ID = "gpt-5-nano" satisfies CodingModelId;
 
-type CodingProviderOptions = Record<
-  string,
-  Record<string, boolean | string | Record<string, string>>
->;
-
-function getCodingProviderOptions(
-  model: CodingModelConfig,
-): CodingProviderOptions {
-  switch (model.id) {
-    case "claude-sonnet-4-6":
+/**
+ * Reasoning settings from the registry (C9): Anthropic adaptive thinking at
+ * the model's effort, or OpenAI's `reasoningEffort`. A model with no default
+ * effort gets no options.
+ */
+export function getCodingProviderOptions(model: CodingModelConfig) {
+  if (model.defaultReasoningEffort === null) {
+    return {};
+  }
+  switch (model.provider) {
+    case "anthropic":
       return {
         anthropic: {
-          thinking: { type: "disabled" },
-        },
+          thinking: { type: "adaptive" },
+          effort: model.defaultReasoningEffort,
+        } satisfies AnthropicLanguageModelOptions,
       };
-    case "claude-haiku-4-5":
-    case "gpt-5.5":
-    case "gpt-5.5-pro":
-    case "gpt-5.4":
-    case "gpt-5.4-pro":
-    case "gpt-5.1":
-    case "gpt-5-nano":
-      // No provider-specific options; an empty map is equivalent to omitting them.
-      return {};
+    case "openai":
+      return {
+        openai: {
+          reasoningEffort: model.defaultReasoningEffort,
+        } satisfies OpenAILanguageModelResponsesOptions,
+      };
   }
 }
 
-// Anthropic counts max_tokens as a reservation against the per-minute
-// input-token rate limit, so leaving it at the model default (128k)
-// guarantees a 429 on small accounts. Keep this low so multi-step tool
-// loops still fit inside a 30k ITPM budget on small Anthropic accounts.
-export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
-
 export type CodingAgentOptions = {
-  /** Overrides {@link DEFAULT_MAX_OUTPUT_TOKENS}. The eval's 429 check uses it. */
+  /**
+   * Overrides the model's `limits.maxOutputTokens`. Only the eval uses it,
+   * to compare runs under a smaller cap.
+   */
   maxOutputTokens?: number;
 };
 
 export function createCodingAgent(
   mode: Mode = DEFAULT_MODE,
   modelId: CodingModelId = DEFAULT_CODING_MODEL_ID,
-  { maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS }: CodingAgentOptions = {},
+  options: CodingAgentOptions = {},
 ) {
   const modelConfig = getCodingModel(modelId);
 
   return new ToolLoopAgent({
     model: createCodingLanguageModel(modelConfig.id),
-    maxOutputTokens,
+    // Each model's own output limit (C2). Anthropic's per-minute limits
+    // don't count max_tokens (OTPM counts tokens actually generated) and the
+    // default ITPM counts only uncached input, so a low cap guards against
+    // nothing; it only truncated long files and plans. Thinking tokens count
+    // inside max_tokens, which is why thinking waits for this limit.
+    maxOutputTokens:
+      options.maxOutputTokens ?? modelConfig.limits.maxOutputTokens,
     // 429s come back with retry-after headers around 100s. Default
     // maxRetries (2) blocks the request for 3+ minutes for an error the
     // user can fix in seconds — fail fast instead.

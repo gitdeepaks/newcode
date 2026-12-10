@@ -10,7 +10,7 @@ extends it to 10 tasks, headless `newcode run` and CI.
 bun run eval                                   # all tasks, cheap default model
 bun run eval --model claude-sonnet-4-6         # a checkpoint run
 bun run eval --task long-file --no-append      # one task, results not recorded
-bun run eval --max-output-tokens 128000        # lift the product's 1,024 cap
+bun run eval --max-output-tokens 1024          # cap output below the model's own limit
 ```
 
 Runs call real models on the keys in the root `.env`, so they cost money.
