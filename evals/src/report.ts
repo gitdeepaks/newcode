@@ -145,8 +145,8 @@ function formatModelDetails(run: ModelRun): string[] {
   const lines: string[] = [
     `<details><summary>${run.modelId}, max output ${formatCount(run.maxOutputTokens)}: tasks and per-request data</summary>`,
     "",
-    "| Task | Passed | Requests | Tool calls (failed) | 429s | Wall time | Error |",
-    "| ---- | ------ | -------- | ------------------- | ---- | --------- | ----- |",
+    "| Task | Passed | Requests (model calls) | Tool calls (failed) | 429s | Wall time | Error |",
+    "| ---- | ------ | ---------------------- | ------------------- | ---- | --------- | ----- |",
   ];
   for (const task of run.tasks) {
     const rateLimited = task.requests.filter(
@@ -158,21 +158,21 @@ function formatModelDetails(run: ModelRun): string[] {
       (call) => call.error !== null,
     ).length;
     lines.push(
-      `| ${task.taskId} | ${task.passed ? "yes" : "no"} | ${requestCount(task.requests)} | ${task.toolCalls.length} (${failedToolCalls}) | ${rateLimited} | ${formatDuration(task.wallTimeMs)} | ${escapeCell(error)} |`,
+      `| ${task.taskId} | ${task.passed ? "yes" : "no"} | ${requestCount(task.requests)} (${task.requests.length}) | ${task.toolCalls.length} (${failedToolCalls}) | ${rateLimited} | ${formatDuration(task.wallTimeMs)} | ${escapeCell(error)} |`,
     );
   }
 
   lines.push(
     "",
-    "| Task | Request | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |",
-    "| ---- | ------- | ------- | ------- | ------ | ----- | -------------- | ---------- | ------ | --------------- | ---------------- | ---- | --------------------- |",
+    "| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |",
+    "| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ------ | --------------- | ---------------- | ---- | --------------------- |",
   );
   for (const task of run.tasks) {
     for (const record of task.requests) {
       const tools =
-        record.outcome === "ok" ? toolsFor(task, record.request) : "";
+        record.step === null ? "" : toolsFor(task, record.request, record.step);
       lines.push(
-        `| ${task.taskId} | ${record.request} | ${record.attempt} | ${record.outcome} | ${record.finishReason ?? "-"} | ${formatOptional(record.inputTokens)} | ${formatOptional(record.uncachedInputTokens)} | ${formatOptional(record.cacheReadTokens)} | ${formatOptional(record.outputTokens)} | ${formatOptional(record.inputTokensRemaining)} | ${formatOptional(record.outputTokensRemaining)} | ${formatDuration(record.durationMs)} | ${tools} |`,
+        `| ${task.taskId} | ${record.request} | ${record.step ?? "-"} | ${record.attempt} | ${record.outcome} | ${record.finishReason ?? "-"} | ${formatOptional(record.inputTokens)} | ${formatOptional(record.uncachedInputTokens)} | ${formatOptional(record.cacheReadTokens)} | ${formatOptional(record.outputTokens)} | ${formatOptional(record.inputTokensRemaining)} | ${formatOptional(record.outputTokensRemaining)} | ${formatDuration(record.durationMs)} | ${tools} |`,
       );
     }
   }
@@ -181,10 +181,10 @@ function formatModelDetails(run: ModelRun): string[] {
   return lines;
 }
 
-/** The tool calls a request's reply made, e.g. `read_file, grep ✗`. */
-function toolsFor(task: TaskResult, request: number): string {
+/** The tool calls one model call made, e.g. `read_file, grep ✗`. */
+function toolsFor(task: TaskResult, request: number, step: number): string {
   return task.toolCalls
-    .filter((call) => call.request === request)
+    .filter((call) => call.request === request && call.step === step)
     .map((call) => (call.error === null ? call.name : `${call.name} ✗`))
     .join(", ");
 }

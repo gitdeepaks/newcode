@@ -16,10 +16,16 @@ export type TaskRunError = {
   message: string;
 };
 
-/** One HTTP attempt at a model request. */
+/**
+ * One model call. A request (one tool round-trip) is usually one call, but
+ * the agent's own loop adds a step, and so a call, whenever the SDK answers
+ * every tool call itself, as it does for calls with invalid input.
+ */
 export type RequestRecord = {
   /** 1-based model request (tool round-trip) within the task. */
   request: number;
+  /** 1-based step within the request; null for a failed attempt. */
+  step: number | null;
   /** 1-based attempt; above 1 only after a 429. */
   attempt: number;
   outcome: "ok" | "rate_limited" | "error";
@@ -40,11 +46,42 @@ export type RequestRecord = {
 export type ToolCallRecord = {
   /** The model request whose reply made this call. */
   request: number;
+  /** The step within that request. */
+  step: number;
   name: string;
   /** The call's input as JSON, cut to {@link TOOL_INPUT_PREVIEW_CHARS}. */
   input: string;
   /** The error text sent back to the model; null on success. */
   error: string | null;
+};
+
+/** The parts of a tool call the harness reads. */
+export type StepToolCall = {
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+};
+
+/** The parts of an SDK step result the harness reads. */
+export type StepView = {
+  toolCalls: ReadonlyArray<StepToolCall | undefined>;
+  response: { messages: readonly ModelMessage[] };
+};
+
+export type StepsSummary = {
+  /** Every step's messages, in order; the history must carry all of them. */
+  messages: ModelMessage[];
+  /** Calls the SDK answered inside its loop, with the error text it sent. */
+  answered: Array<{ step: number; call: StepToolCall; error: string | null }>;
+  /** Calls still waiting for a result; the CLI runs these locally. */
+  pending: Array<{ step: number; call: StepToolCall }>;
+  /**
+   * Whether the last step called tools. If it did and every call already has
+   * a result, the CLI still sends the next request on its own
+   * (`lastAssistantMessageIsCompleteWithToolCalls`); the turn ends only on a
+   * step with no tool calls.
+   */
+  lastStepCalledTools: boolean;
 };
 
 export type AgentRun = {
@@ -66,6 +103,10 @@ type Attempt =
 const MAX_ATTEMPTS_PER_REQUEST = 4;
 const DEFAULT_RETRY_AFTER_SECONDS = 30;
 const MAX_RETRY_WAIT_SECONDS = 120;
+
+// A request can hold up to 10 model calls (the agent's step limit), so cap
+// the total too; a truncation loop would otherwise run up the bill.
+const MAX_MODEL_CALLS_PER_TASK = 100;
 
 const TOOL_INPUT_PREVIEW_CHARS = 200;
 
@@ -111,34 +152,41 @@ export async function runAgent({
       run.error = attempt.error;
       return run;
     }
-
-    const { result } = attempt;
-    history.push(...result.response.messages);
-
-    const answered = toolCallIdsWithResults(result.response.messages);
-    // The mode's tool set is a `Partial` map, so the SDK types each call as
-    // possibly undefined; narrow it rather than cast.
-    const pending = result.toolCalls
-      .filter(isDefined)
-      .filter((call) => !answered.has(call.toolCallId));
-    if (pending.length === 0) {
-      run.finalText = result.text;
+    if (run.requests.length >= MAX_MODEL_CALLS_PER_TASK) {
+      run.error = {
+        kind: "request_limit",
+        message: `stopped after ${run.requests.length} model calls`,
+      };
       return run;
     }
 
+    const { result } = attempt;
+    const steps = summarizeSteps(result.steps);
+    history.push(...steps.messages);
+    for (const { step, call, error } of steps.answered) {
+      run.toolCalls.push(toolCallRecord(request, step, call, error));
+    }
+    if (steps.pending.length === 0) {
+      if (!steps.lastStepCalledTools) {
+        run.finalText = result.text;
+        return run;
+      }
+      // Every call already has a result (the SDK answered invalid ones), so
+      // the CLI would send the next request with nothing new to add.
+      continue;
+    }
+
     const results = await Promise.all(
-      pending.map(async (call) => ({
+      steps.pending.map(async ({ step, call }) => ({
+        step,
         call,
         part: await runToolCall(runTool, call),
       })),
     );
-    for (const { call, part } of results) {
-      run.toolCalls.push({
-        request,
-        name: call.toolName,
-        input: JSON.stringify(call.input).slice(0, TOOL_INPUT_PREVIEW_CHARS),
-        error: part.output.type === "error-text" ? part.output.value : null,
-      });
+    for (const { step, call, part } of results) {
+      run.toolCalls.push(
+        toolCallRecord(request, step, call, toolErrorText(part.output)),
+      );
     }
     history.push({ role: "tool", content: results.map(({ part }) => part) });
   }
@@ -162,28 +210,11 @@ async function generateWithRetry(
     const startedAt = performance.now();
     try {
       const result = await agent.generate({ prompt, abortSignal: signal });
-      const usage = result.totalUsage;
-      const headers = result.response.headers;
-      records.push({
-        request,
-        attempt,
-        outcome: "ok",
-        finishReason: result.finishReason,
-        inputTokens: usage.inputTokens ?? null,
-        uncachedInputTokens: usage.inputTokenDetails.noCacheTokens ?? null,
-        cacheReadTokens: usage.inputTokenDetails.cacheReadTokens ?? null,
-        outputTokens: usage.outputTokens ?? null,
-        inputTokensRemaining: readHeaderNumber(
-          headers,
-          "anthropic-ratelimit-input-tokens-remaining",
+      records.push(
+        ...result.steps.map((step, index) =>
+          stepRecord(request, index + 1, attempt, step),
         ),
-        outputTokensRemaining: readHeaderNumber(
-          headers,
-          "anthropic-ratelimit-output-tokens-remaining",
-        ),
-        retryAfterSeconds: null,
-        durationMs: elapsedMs(startedAt),
-      });
+      );
       return { ok: true, result, records };
     } catch (error) {
       if (signal.aborted) {
@@ -258,23 +289,115 @@ async function runToolCall(
   }
 }
 
-function isDefined<T>(value: T | undefined): value is T {
-  return value !== undefined;
+/**
+ * Reads the steps of one `agent.generate()` call. In `ai` v7,
+ * `result.response.messages` holds only the last step's messages while
+ * `result.toolCalls` lists every step's calls, so the history and the pending
+ * calls must be built from the steps themselves.
+ */
+export function summarizeSteps(steps: readonly StepView[]): StepsSummary {
+  const messages = steps.flatMap((step) => step.response.messages);
+  const outputs = toolOutputsById(messages);
+  const lastStep = steps.at(-1);
+  const summary: StepsSummary = {
+    messages,
+    answered: [],
+    pending: [],
+    lastStepCalledTools:
+      lastStep !== undefined && lastStep.toolCalls.some(isDefined),
+  };
+
+  steps.forEach((view, index) => {
+    const step = index + 1;
+    // The mode's tool set is a `Partial` map, so the SDK types each call as
+    // possibly undefined; narrow it rather than cast.
+    for (const call of view.toolCalls.filter(isDefined)) {
+      const output = outputs.get(call.toolCallId);
+      if (output === undefined) {
+        summary.pending.push({ step, call });
+      } else {
+        summary.answered.push({ step, call, error: toolErrorText(output) });
+      }
+    }
+  });
+  return summary;
 }
 
-function toolCallIdsWithResults(messages: ModelMessage[]): Set<string> {
-  const ids = new Set<string>();
+function toolOutputsById(
+  messages: readonly ModelMessage[],
+): Map<string, ToolResultPart["output"]> {
+  const outputs = new Map<string, ToolResultPart["output"]>();
   for (const message of messages) {
     if (message.role !== "tool") {
       continue;
     }
     for (const part of message.content) {
       if (part.type === "tool-result") {
-        ids.add(part.toolCallId);
+        outputs.set(part.toolCallId, part.output);
       }
     }
   }
-  return ids;
+  return outputs;
+}
+
+function toolErrorText(output: ToolResultPart["output"]): string | null {
+  switch (output.type) {
+    case "error-text":
+      return output.value;
+    case "error-json":
+      return JSON.stringify(output.value);
+    default:
+      return null;
+  }
+}
+
+function toolCallRecord(
+  request: number,
+  step: number,
+  call: StepToolCall,
+  error: string | null,
+): ToolCallRecord {
+  return {
+    request,
+    step,
+    name: call.toolName,
+    input: JSON.stringify(call.input).slice(0, TOOL_INPUT_PREVIEW_CHARS),
+    error,
+  };
+}
+
+function stepRecord(
+  request: number,
+  step: number,
+  attempt: number,
+  result: AgentResult["steps"][number],
+): RequestRecord {
+  const { usage, response } = result;
+  return {
+    request,
+    step,
+    attempt,
+    outcome: "ok",
+    finishReason: result.finishReason,
+    inputTokens: usage.inputTokens ?? null,
+    uncachedInputTokens: usage.inputTokenDetails.noCacheTokens ?? null,
+    cacheReadTokens: usage.inputTokenDetails.cacheReadTokens ?? null,
+    outputTokens: usage.outputTokens ?? null,
+    inputTokensRemaining: readHeaderNumber(
+      response.headers,
+      "anthropic-ratelimit-input-tokens-remaining",
+    ),
+    outputTokensRemaining: readHeaderNumber(
+      response.headers,
+      "anthropic-ratelimit-output-tokens-remaining",
+    ),
+    retryAfterSeconds: null,
+    durationMs: Math.round(result.performance.stepTimeMs),
+  };
+}
+
+function isDefined<T>(value: T | undefined): value is T {
+  return value !== undefined;
 }
 
 function failedRecord(
@@ -287,6 +410,7 @@ function failedRecord(
 ): RequestRecord {
   return {
     request,
+    step: null,
     attempt,
     outcome,
     finishReason: null,

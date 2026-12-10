@@ -13,6 +13,7 @@ import type { RequestRecord } from "./run-agent";
 function record(overrides: Partial<RequestRecord> = {}): RequestRecord {
   return {
     request: 1,
+    step: 1,
     attempt: 1,
     outcome: "ok",
     finishReason: "tool-calls",
@@ -40,8 +41,14 @@ function taskResult(
     error: null,
     requests,
     toolCalls: [
-      { request: 1, name: "read_file", input: "{}", error: null },
-      { request: 1, name: "edit_file", input: "{}", error: "no match" },
+      { request: 1, step: 1, name: "read_file", input: "{}", error: null },
+      {
+        request: 1,
+        step: 1,
+        name: "edit_file",
+        input: "{}",
+        error: "no match",
+      },
     ],
     wallTimeMs: 10_000,
     score: {
@@ -100,6 +107,7 @@ describe("totalUsage", () => {
         outputTokens: null,
       }),
       record({
+        step: null,
         outcome: "rate_limited",
         finishReason: null,
         inputTokens: null,
@@ -131,6 +139,7 @@ describe("summarizeModelRun", () => {
         ]),
         taskResult("b", false, [
           record({
+            step: null,
             outcome: "rate_limited",
             finishReason: null,
             inputTokens: null,
@@ -182,9 +191,11 @@ describe("formatRunReport", () => {
     expect(section).toContain(
       "| claude-sonnet-4-6 | 1,024 | 0/1 (0%) | 1,000 | 1,000 | 100 | $0.00 | 10.0s | 0 | 0 |",
     );
-    expect(section).toContain("| long-file | no | 1 | 2 (1) | 0 | 10.0s |  |");
     expect(section).toContain(
-      "| long-file | 1 | 1 | ok | tool-calls | 1,000 | 1,000 | 0 | 100 | 29,000 | 7,900 | 1.5s | read_file, edit_file ✗ |",
+      "| long-file | no | 1 (1) | 2 (1) | 0 | 10.0s |  |",
+    );
+    expect(section).toContain(
+      "| long-file | 1 | 1 | 1 | ok | tool-calls | 1,000 | 1,000 | 0 | 100 | 29,000 | 7,900 | 1.5s | read_file, edit_file ✗ |",
     );
   });
 });

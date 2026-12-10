@@ -174,7 +174,14 @@ function apiKeyName(provider: CodingModelProvider): string {
 
 async function currentCommit(): Promise<string> {
   const sha = await gitOutput(["rev-parse", "--short", "HEAD"]);
-  const status = await gitOutput(["status", "--porcelain"]);
+  // The results file itself changes between runs; it doesn't change the code.
+  const status = await gitOutput([
+    "status",
+    "--porcelain",
+    "--",
+    ".",
+    ":!docs/results.md",
+  ]);
   return status === "" ? sha : `${sha}-dirty`;
 }
 
