@@ -44,20 +44,23 @@ run on a buggy runner had Sonnet at 128,000 failing `config-question`).
 
 ## Findings
 
-1. **The 429 theory is rejected for this key.** No run saw a 429. The
-   lowest remaining headroom was about 9,997,000 input and 1,999,000 output
-   tokens per minute; uncached input was about 1.2k tokens per call
-   (Sonnet) and 3.2k (Haiku). Lifting the cap to 128,000 changed neither
-   429s nor the pass rate. The 1,024 cap protects nothing on this key and
-   truncates output. If 429s were real, they came from another key or tier;
-   Day 2 should drop the cap as planned.
+1. **The 429 check can't separate the theories on this tier.** No run saw
+   a 429. The account's limits are 10,000,000 input and 2,000,000 output
+   tokens per minute (`anthropic-ratelimit-*-limit` headers), and the
+   lowest remaining headroom was about 9,997,000 and 1,999,000. Uncached
+   input was about 1.2k tokens per call (Sonnet) and 3.2k (Haiku). Lifting
+   the cap to 128,000 changed neither 429s nor the pass rate. The 1,024 cap
+   only truncates output; Day 2 should drop it as planned.
 2. **C1 is the main failure, more than C2.** With 128,000 output tokens,
    Sonnet never wrote `src/states.ts`: it repeated the same three-request
    cycle (read the same three files, glob for tests, list the directory) 20
    times. On `shapes-perimeter` it made 162 `read_file` calls and no edits.
    `pruneAgentContext` drops tool results older than the last two messages,
-   so the model keeps re-reading what it just read. Day 2's
-   `buildModelContext` is the fix; this is the number it must move.
+   so the model keeps re-reading what it just read. Follow-up runs on
+   `long-file` (added after the handoff): raising the 12-message window to
+   200 changed nothing, while turning tool-result pruning off ended the
+   re-reads, after which the 1,024 cap cut off every write. Day 2's
+   `buildModelContext` is the fix, then the per-model output limits.
 3. **C2 is real for Haiku.** On `long-file`, 20 of Haiku's model calls
    stopped at exactly 1,024 output tokens, each a `write_file` cut off before
    its `content`.
