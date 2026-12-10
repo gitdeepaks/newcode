@@ -8,7 +8,6 @@ import {
   codingModelIdSchema,
   getCodingModel,
 } from "newcode-ai";
-import { DEFAULT_MAX_OUTPUT_TOKENS } from "newcode-ai/server";
 import { z } from "zod";
 import { evaluateTask, type TaskResult } from "./evaluate";
 import {
@@ -34,18 +33,14 @@ const USAGE = `Usage: bun run eval [options]
 
   --model <id>              Model to run; repeat for several (default ${DEFAULT_EVAL_MODEL_ID})
   --task <id>               Task to run; repeat for several (default: all)
-  --max-output-tokens <n>   Output-token limit (default ${DEFAULT_MAX_OUTPUT_TOKENS}, the product's)
+  --max-output-tokens <n>   Output-token limit (default: each model's own, as the product uses)
   --no-append               Print results without appending to docs/results.md
   --help                    Show this help`;
 
 const argsSchema = z.object({
   model: z.array(codingModelIdSchema).default([DEFAULT_EVAL_MODEL_ID]),
   task: z.array(z.string().min(1)).default([]),
-  "max-output-tokens": z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(DEFAULT_MAX_OUTPUT_TOKENS),
+  "max-output-tokens": z.coerce.number().int().positive().optional(),
   "no-append": z.boolean().default(false),
   help: z.boolean().default(false),
 });
@@ -98,9 +93,11 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  const maxOutputTokens = args["max-output-tokens"];
   const runs: ModelRun[] = [];
   for (const modelId of args.model) {
+    const maxOutputTokens =
+      args["max-output-tokens"] ??
+      getCodingModel(modelId).limits.maxOutputTokens;
     const results: TaskResult[] = [];
     for (const task of tasks) {
       console.log(`${modelId} · ${task.id} …`);

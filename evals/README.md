@@ -10,7 +10,7 @@ extends it to 10 tasks, headless `newcode run` and CI.
 bun run eval                                   # all tasks, cheap default model
 bun run eval --model claude-sonnet-4-6         # a checkpoint run
 bun run eval --task long-file --no-append      # one task, results not recorded
-bun run eval --max-output-tokens 128000        # lift the product's 1,024 cap
+bun run eval --max-output-tokens 1024          # cap output below the model's own limit
 ```
 
 Runs call real models on the keys in the root `.env`, so they cost money.
@@ -29,7 +29,7 @@ For each task, the harness:
 2. drives `createCodingAgent()` with the real model, the way the CLI does:
    each request ends at its tool calls, the tools run locally through
    `createRunTool`, and the next request carries their results. Every
-   request goes through `pruneAgentContext`, the chat route's context step;
+   request goes through `buildModelContext`, as the chat routes do;
 3. writes the agent's final reply to `answerFile`, if the task has one;
 4. copies `checks/` over the work dir, so the agent can neither see nor edit
    the files that grade it, then runs `testCommand`. Exit 0 is a pass.

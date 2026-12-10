@@ -9,8 +9,10 @@ import {
   type CodingModelId,
   codingModelIdSchema,
   DEFAULT_MODE,
+  describeChatError,
   getNextMode,
   type Mode,
+  parseChatError,
 } from "newcode-ai";
 import {
   createOnToolCall,
@@ -388,10 +390,13 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       return;
     }
 
-    toast.error("Message was not sent", {
-      description: getChatRequestFailureDescription(error),
-      duration: 9000,
-    });
+    const { title, description } = describeChatError(
+      parseChatError(error.message) ?? {
+        kind: "unknown",
+        message: error.message,
+      },
+    );
+    toast.error(title, { description, duration: 9000 });
   }, [error]);
 
   useTuiLayer({
@@ -577,16 +582,6 @@ function getResponseDurations(
   }
 
   return durations;
-}
-
-function getChatRequestFailureDescription(error: Error) {
-  const message = error.message.trim();
-
-  if (!message) {
-    return "The chat API failed without returning a reason. Check the server logs and try again.";
-  }
-
-  return `The chat API stopped the request: ${message}`;
 }
 
 function isInsufficientCreditsError(error: Error) {

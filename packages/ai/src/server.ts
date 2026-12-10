@@ -1,5 +1,11 @@
-import { anthropic } from "@ai-sdk/anthropic";
-import { openai } from "@ai-sdk/openai";
+import {
+  type AnthropicLanguageModelOptions,
+  createAnthropic,
+} from "@ai-sdk/anthropic";
+import {
+  createOpenAI,
+  type OpenAILanguageModelResponsesOptions,
+} from "@ai-sdk/openai";
 import {
   type FinishReason,
   generateText,
@@ -10,6 +16,7 @@ import {
   ToolLoopAgent,
   type UIMessage,
 } from "ai";
+import { buildModelContext } from "./context/build-model-context";
 import { getSystemInstructions } from "./instructions";
 import {
   type CodingModelConfig,
@@ -18,34 +25,38 @@ import {
   getCodingModel,
 } from "./models";
 import { DEFAULT_MODE, type Mode } from "./modes";
+import { cachedSystemPrompt, withLastMessageCached } from "./prompt-cache";
+import {
+  createRetryingFetch,
+  type RetryClock,
+  systemClock,
+} from "./provider-retry";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
-export { AGENT_CONTEXT_MAX_MODEL_MESSAGES, pruneAgentContext } from "./context";
+export {
+  buildModelContext,
+  contextTokenBudget,
+  estimateTokens,
+  PRUNED_TOOL_OUTPUT,
+} from "./context/build-model-context";
+export { RETRY_POLICY, type RetryClock } from "./provider-retry";
+export { toChatError } from "./to-chat-error";
 
-function createCodingLanguageModel(modelId: CodingModelId): LanguageModel {
+/**
+ * The provider model for a registry entry, under its real API id (C4).
+ * `fetch` is the HTTP client the provider calls.
+ */
+function createCodingLanguageModel(
+  modelId: CodingModelId,
+  fetch: typeof globalThis.fetch = globalThis.fetch,
+): LanguageModel {
   const model = getCodingModel(modelId);
 
   switch (model.provider) {
     case "anthropic":
-      return anthropic(model.id);
+      return createAnthropic({ fetch })(model.apiModelId);
     case "openai":
-      return openai(getOpenAIModelId(model.id));
-  }
-}
-
-function getOpenAIModelId(modelId: CodingModelId) {
-  switch (modelId) {
-    case "gpt-5.5":
-    case "gpt-5.5-pro":
-    case "gpt-5.4":
-    case "gpt-5.4-pro":
-      return "gpt-5.1";
-    case "gpt-5.1":
-    case "gpt-5-nano":
-      return modelId;
-    case "claude-sonnet-4-6":
-    case "claude-haiku-4-5":
-      return modelId;
+      return createOpenAI({ fetch })(model.apiModelId);
   }
 }
 
@@ -53,59 +64,80 @@ const RECOMMENDED_NEXT_PROMPT_SYSTEM =
   "Given this coding conversation, suggest exactly one useful next user prompt. Return only the prompt text. Keep it under 160 characters.";
 const RECOMMENDED_NEXT_PROMPT_MODEL_ID = "gpt-5-nano" satisfies CodingModelId;
 
-type CodingProviderOptions = Record<
-  string,
-  Record<string, boolean | string | Record<string, string>>
->;
-
-function getCodingProviderOptions(
-  model: CodingModelConfig,
-): CodingProviderOptions {
-  switch (model.id) {
-    case "claude-sonnet-4-6":
+/**
+ * Reasoning settings from the registry (C9): Anthropic adaptive thinking at
+ * the model's effort, or OpenAI's `reasoningEffort`. A model with no default
+ * effort gets no options.
+ */
+export function getCodingProviderOptions(model: CodingModelConfig) {
+  if (model.defaultReasoningEffort === null) {
+    return {};
+  }
+  switch (model.provider) {
+    case "anthropic":
       return {
         anthropic: {
-          thinking: { type: "disabled" },
-        },
+          thinking: { type: "adaptive" },
+          effort: model.defaultReasoningEffort,
+        } satisfies AnthropicLanguageModelOptions,
       };
-    case "claude-haiku-4-5":
-    case "gpt-5.5":
-    case "gpt-5.5-pro":
-    case "gpt-5.4":
-    case "gpt-5.4-pro":
-    case "gpt-5.1":
-    case "gpt-5-nano":
-      // No provider-specific options; an empty map is equivalent to omitting them.
-      return {};
+    case "openai":
+      return {
+        openai: {
+          reasoningEffort: model.defaultReasoningEffort,
+        } satisfies OpenAILanguageModelResponsesOptions,
+      };
   }
 }
 
-// Anthropic counts max_tokens as a reservation against the per-minute
-// input-token rate limit, so leaving it at the model default (128k)
-// guarantees a 429 on small accounts. Keep this low so multi-step tool
-// loops still fit inside a 30k ITPM budget on small Anthropic accounts.
-export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
-
 export type CodingAgentOptions = {
-  /** Overrides {@link DEFAULT_MAX_OUTPUT_TOKENS}. The eval's 429 check uses it. */
+  /**
+   * Overrides the model's `limits.maxOutputTokens`. Only the eval uses it,
+   * to compare runs under a smaller cap.
+   */
   maxOutputTokens?: number;
+  /**
+   * The HTTP client under the retry policy. Tests pass a scripted fake
+   * provider here, and a fake `clock` so retries don't really wait.
+   */
+  fetch?: typeof globalThis.fetch;
+  clock?: RetryClock;
 };
 
 export function createCodingAgent(
   mode: Mode = DEFAULT_MODE,
   modelId: CodingModelId = DEFAULT_CODING_MODEL_ID,
-  { maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS }: CodingAgentOptions = {},
+  options: CodingAgentOptions = {},
 ) {
   const modelConfig = getCodingModel(modelId);
 
+  const instructions = getSystemInstructions(mode);
+  const { promptCache } = modelConfig.capabilities;
+
   return new ToolLoopAgent({
-    model: createCodingLanguageModel(modelConfig.id),
-    maxOutputTokens,
-    // 429s come back with retry-after headers around 100s. Default
-    // maxRetries (2) blocks the request for 3+ minutes for an error the
-    // user can fix in seconds — fail fast instead.
+    model: createCodingLanguageModel(
+      modelConfig.id,
+      createRetryingFetch(
+        options.fetch ?? globalThis.fetch,
+        options.clock ?? systemClock,
+      ),
+    ),
+    // Each model's own output limit (C2). Anthropic's per-minute limits
+    // don't count max_tokens (OTPM counts tokens actually generated) and the
+    // default ITPM counts only uncached input, so a low cap guards against
+    // nothing; it only truncated long files and plans. Thinking tokens count
+    // inside max_tokens, which is why thinking waits for this limit.
+    maxOutputTokens:
+      options.maxOutputTokens ?? modelConfig.limits.maxOutputTokens,
+    // The SDK's retries stay off: a 429's retry-after is often about 100 s
+    // and its default 2 retries would block the turn for minutes. The
+    // retrying fetch above applies our own, bounded policy (C3).
     maxRetries: 0,
-    instructions: getSystemInstructions(mode),
+    // Anthropic caches only up to explicit breakpoints: the system prompt
+    // (with the tools before it) and the last message of each step.
+    instructions: promptCache ? cachedSystemPrompt(instructions) : instructions,
+    prepareStep: ({ messages }) =>
+      promptCache ? { messages: withLastMessageCached(messages) } : {},
     tools: getCodingToolsForMode(mode),
     stopWhen: stepCountIs(10),
     providerOptions: getCodingProviderOptions(modelConfig),
@@ -122,7 +154,10 @@ export async function generateRecommendedNextPrompt({
   const result = await generateText({
     model: createCodingLanguageModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
     system: RECOMMENDED_NEXT_PROMPT_SYSTEM,
-    messages,
+    messages: buildModelContext({
+      messages,
+      model: getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
+    }),
     maxOutputTokens: 600,
     maxRetries: 0,
     abortSignal,

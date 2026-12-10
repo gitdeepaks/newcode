@@ -8,6 +8,7 @@ import {
 import {
   consumeStream,
   convertToModelMessages,
+  createUIMessageStreamResponse,
   generateId,
   safeValidateUIMessages,
 } from "ai";
@@ -18,15 +19,18 @@ import {
   getCodingModel,
   isEmptyMessage,
   modeSchema,
+  parseChatError,
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
+  buildModelContext,
   type CodingAgentUIMessage,
   createCodingAgent,
   generateRecommendedNextPrompt,
-  pruneAgentContext,
+  toChatError,
 } from "newcode-ai/server";
 import { z } from "zod";
+import { chatErrorStatus, openChatStream } from "../lib/chat-stream";
 import { toDbMode } from "../lib/mode-mapping";
 import { getPaymentsService } from "../lib/payments";
 import type { AuthVariables } from "../middleware/auth";
@@ -133,30 +137,18 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
       const modelMessages = await convertToModelMessages(validation.data, {
         tools: allCodingTools,
       });
-      const prunedModelMessages = pruneAgentContext(modelMessages);
-
       const result = await agent.stream({
-        prompt: prunedModelMessages,
+        prompt: buildModelContext({ messages: modelMessages, model }),
         abortSignal: c.req.raw.signal,
       });
 
-      return result.toUIMessageStreamResponse({
-        headers: {
-          "Cache-Control": "no-cache",
-        },
+      const stream = result.toUIMessageStream<CodingAgentUIMessage>({
         originalMessages: validation.data,
         sendReasoning: true,
-        consumeSseStream: consumeStream,
         generateMessageId: generateId,
-        onFinish: async ({
-          responseMessage: rawResponseMessage,
-          isAborted,
-          finishReason,
-        }) => {
-          const responseMessage = rawResponseMessage as CodingAgentUIMessage;
-
+        onFinish: async ({ responseMessage, isAborted, finishReason }) => {
           // Preserve the original UI messages for id reuse on automatic tool
-          // roundtrips, but prune older model history before the next LLM call.
+          // roundtrips; buildModelContext trims only what the model sees.
           // A turn aborted before its first chunk has no parts; storing it
           // would make the session's history fail validation on reload.
           if (!isEmptyMessage(responseMessage)) {
@@ -212,21 +204,38 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
             }
           }
         },
+        // The error text is a ChatError as JSON, which the CLI parses.
         onError: (error) => {
-          const message =
-            error instanceof Error ? error.message : String(error);
+          const chatError = toChatError(error);
           // onError must return a string synchronously; fire-and-forget the log.
           prisma.sessionEvent
             .create({
               data: {
                 sessionId: session.id,
                 kind: SessionEventKind.stream_error,
-                payload: { message },
+                payload: { message: chatError.message, kind: chatError.kind },
               },
             })
             .catch(() => {});
-          return message;
+          return JSON.stringify(chatError);
         },
+      });
+
+      // A failure before the first content chunk gets a typed JSON reply
+      // with a real status; later failures stay in the stream.
+      const opened = await openChatStream(stream);
+      if (!opened.ok) {
+        const chatError = parseChatError(opened.errorText) ?? {
+          kind: "unknown",
+          message: opened.errorText,
+        };
+        return c.json(chatError, chatErrorStatus(chatError));
+      }
+
+      return createUIMessageStreamResponse({
+        stream: opened.stream,
+        headers: { "Cache-Control": "no-cache" },
+        consumeSseStream: consumeStream,
       });
     },
   )
@@ -263,9 +272,8 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         const modelMessages = await convertToModelMessages(validation.data, {
           tools: allCodingTools,
         });
-        const prunedModelMessages = pruneAgentContext(modelMessages);
         const placeholder = await generateRecommendedNextPrompt({
-          messages: prunedModelMessages,
+          messages: modelMessages,
           abortSignal: c.req.raw.signal,
         });
 

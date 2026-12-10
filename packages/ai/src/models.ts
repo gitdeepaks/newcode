@@ -16,11 +16,48 @@ export const codingModelIds = [
 export const codingModelProviderSchema = z.enum(codingModelProviders);
 export const codingModelIdSchema = z.enum(codingModelIds);
 
-export const codingModelSchema = z.object({
+/** Anthropic's `effort` levels. Not every model accepts every level. */
+export const anthropicReasoningEffortSchema = z.enum([
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+
+/** OpenAI's `reasoningEffort` levels. Not every model accepts every level. */
+export const openaiReasoningEffortSchema = z.enum([
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]);
+
+const codingModelFields = {
   id: codingModelIdSchema,
-  provider: codingModelProviderSchema,
+  /** The id sent to the provider. Never an alias for a different model. */
+  apiModelId: z.string().min(1),
   label: z.string(),
   description: z.string(),
+  limits: z.object({
+    /** The provider's context window (input plus output), in tokens. */
+    contextTokens: z.number().int().positive(),
+    /** The provider's largest `max_tokens` for one response. */
+    maxOutputTokens: z.number().int().positive(),
+  }),
+  capabilities: z.object({
+    /** Thinks or reasons before answering when asked to. */
+    reasoning: z.boolean(),
+    /** Accepts image input. */
+    vision: z.boolean(),
+    /**
+     * Needs explicit cache breakpoints (Anthropic `cacheControl`). OpenAI
+     * caches prompt prefixes automatically, so its models leave this off.
+     */
+    promptCache: z.boolean(),
+  }),
   pricing: z.object({
     inputUsdPerMillionTokens: z.number().positive(),
     /** Price of input read from the prompt cache. */
@@ -34,22 +71,48 @@ export const codingModelSchema = z.object({
     usdPerCredit: z.number().positive(),
     targetGrossMargin: z.number().min(0).max(1),
   }),
-});
+};
+
+export const codingModelSchema = z.discriminatedUnion("provider", [
+  z.object({
+    ...codingModelFields,
+    provider: z.literal("anthropic"),
+    /** Adaptive thinking at this effort; null leaves thinking off. */
+    defaultReasoningEffort: anthropicReasoningEffortSchema.nullable(),
+  }),
+  z.object({
+    ...codingModelFields,
+    provider: z.literal("openai"),
+    /** The `reasoningEffort` sent with every request. */
+    defaultReasoningEffort: openaiReasoningEffortSchema.nullable(),
+  }),
+]);
 
 export type CodingModelProvider = z.infer<typeof codingModelProviderSchema>;
 export type CodingModelId = z.infer<typeof codingModelIdSchema>;
 export type CodingModelConfig = z.infer<typeof codingModelSchema>;
+export type AnthropicReasoningEffort = z.infer<
+  typeof anthropicReasoningEffortSchema
+>;
+export type OpenAIReasoningEffort = z.infer<typeof openaiReasoningEffortSchema>;
 
+// Limits and prices: OpenAI's model and pricing pages
+// (developers.openai.com/api/docs/models/<id>, /api/docs/pricing; standard
+// tier, input up to 272k tokens) and Anthropic's Models API, read 2026-12-10.
 export const availableCodingModels = [
   {
     id: "gpt-5.5",
+    apiModelId: "gpt-5.5",
     provider: "openai",
     label: "GPT-5.5",
     description: "Default OpenAI coding model for agentic coding tasks.",
+    limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
+    capabilities: { reasoning: true, vision: true, promptCache: false },
+    defaultReasoningEffort: "medium",
     pricing: {
-      inputUsdPerMillionTokens: 0.625,
-      cachedInputUsdPerMillionTokens: 0.125,
-      outputUsdPerMillionTokens: 5,
+      inputUsdPerMillionTokens: 5,
+      cachedInputUsdPerMillionTokens: 0.5,
+      outputUsdPerMillionTokens: 30,
     },
     creditCost: {
       minimumCredits: 8,
@@ -59,13 +122,16 @@ export const availableCodingModels = [
   },
   {
     id: "gpt-5.5-pro",
+    apiModelId: "gpt-5.5-pro",
     provider: "openai",
     label: "GPT-5.5 Pro",
     description: "Higher-capability OpenAI coding model for complex tasks.",
+    limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
+    capabilities: { reasoning: true, vision: true, promptCache: false },
+    defaultReasoningEffort: "high",
     pricing: {
-      inputUsdPerMillionTokens: 15,
-      cachedInputUsdPerMillionTokens: 1.5,
-      outputUsdPerMillionTokens: 120,
+      inputUsdPerMillionTokens: 30,
+      outputUsdPerMillionTokens: 180,
     },
     creditCost: {
       minimumCredits: 180,
@@ -75,13 +141,18 @@ export const availableCodingModels = [
   },
   {
     id: "gpt-5.4",
+    apiModelId: "gpt-5.4",
     provider: "openai",
     label: "GPT-5.4",
-    description: "OpenAI coding model fallback when newer models are limited.",
+    description: "Previous-generation OpenAI coding model.",
+    limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
+    capabilities: { reasoning: true, vision: true, promptCache: false },
+    // The API default is "none"; coding needs some reasoning.
+    defaultReasoningEffort: "medium",
     pricing: {
-      inputUsdPerMillionTokens: 0.625,
-      cachedInputUsdPerMillionTokens: 0.125,
-      outputUsdPerMillionTokens: 5,
+      inputUsdPerMillionTokens: 2.5,
+      cachedInputUsdPerMillionTokens: 0.25,
+      outputUsdPerMillionTokens: 15,
     },
     creditCost: {
       minimumCredits: 8,
@@ -91,13 +162,16 @@ export const availableCodingModels = [
   },
   {
     id: "gpt-5.4-pro",
+    apiModelId: "gpt-5.4-pro",
     provider: "openai",
     label: "GPT-5.4 Pro",
-    description: "Higher-capability OpenAI fallback for complex tasks.",
+    description: "Previous-generation higher-capability OpenAI model.",
+    limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
+    capabilities: { reasoning: true, vision: true, promptCache: false },
+    defaultReasoningEffort: "medium",
     pricing: {
-      inputUsdPerMillionTokens: 15,
-      cachedInputUsdPerMillionTokens: 1.5,
-      outputUsdPerMillionTokens: 120,
+      inputUsdPerMillionTokens: 30,
+      outputUsdPerMillionTokens: 180,
     },
     creditCost: {
       minimumCredits: 180,
@@ -107,9 +181,13 @@ export const availableCodingModels = [
   },
   {
     id: "claude-sonnet-4-6",
+    apiModelId: "claude-sonnet-4-6",
     provider: "anthropic",
     label: "Claude Sonnet 4.6",
     description: "Default coding model for agentic coding tasks.",
+    limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
+    capabilities: { reasoning: true, vision: true, promptCache: true },
+    defaultReasoningEffort: "high",
     pricing: {
       inputUsdPerMillionTokens: 3,
       // Anthropic: cache reads 0.1x input, 5-minute cache writes 1.25x.
@@ -125,13 +203,18 @@ export const availableCodingModels = [
   },
   {
     id: "gpt-5.1",
+    apiModelId: "gpt-5.1",
     provider: "openai",
     label: "GPT-5.1",
-    description: "OpenAI model option for future model selection.",
+    description: "Older OpenAI model, deprecated by OpenAI.",
+    limits: { contextTokens: 400_000, maxOutputTokens: 128_000 },
+    capabilities: { reasoning: true, vision: true, promptCache: false },
+    // The API default is "none"; coding needs some reasoning.
+    defaultReasoningEffort: "medium",
     pricing: {
-      inputUsdPerMillionTokens: 0.625,
+      inputUsdPerMillionTokens: 1.25,
       cachedInputUsdPerMillionTokens: 0.125,
-      outputUsdPerMillionTokens: 5,
+      outputUsdPerMillionTokens: 10,
     },
     creditCost: {
       minimumCredits: 8,
@@ -141,9 +224,15 @@ export const availableCodingModels = [
   },
   {
     id: "claude-haiku-4-5",
+    apiModelId: "claude-haiku-4-5",
     provider: "anthropic",
     label: "Claude Haiku 4.5",
     description: "Fast Anthropic model for lighter coding tasks.",
+    limits: { contextTokens: 200_000, maxOutputTokens: 64_000 },
+    // Haiku 4.5 rejects `effort` and has no adaptive thinking (only a fixed
+    // thinking budget), so it runs without thinking.
+    capabilities: { reasoning: false, vision: true, promptCache: true },
+    defaultReasoningEffort: null,
     pricing: {
       inputUsdPerMillionTokens: 1,
       // Anthropic: cache reads 0.1x input, 5-minute cache writes 1.25x.
@@ -159,9 +248,15 @@ export const availableCodingModels = [
   },
   {
     id: "gpt-5-nano",
+    apiModelId: "gpt-5-nano",
     provider: "openai",
     label: "GPT-5 Nano",
     description: "Lowest-cost OpenAI model for quick lightweight turns.",
+    // 400k window with at most 272k input tokens.
+    limits: { contextTokens: 400_000, maxOutputTokens: 128_000 },
+    capabilities: { reasoning: true, vision: true, promptCache: false },
+    // The API default, made explicit.
+    defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 0.05,
       cachedInputUsdPerMillionTokens: 0.005,
@@ -184,6 +279,5 @@ export function getCodingModel(modelId: CodingModelId): CodingModelConfig {
   if (!model) {
     throw new Error(`Unknown coding model: ${modelId}`);
   }
-
   return model;
 }

@@ -4,9 +4,9 @@ import {
   type ModelMessage,
   type ToolResultPart,
 } from "ai";
-import type { CodingModelId } from "newcode-ai";
+import { type CodingModelId, getCodingModel } from "newcode-ai";
 import { createRunTool, type RunTool } from "newcode-ai/client";
-import { createCodingAgent, pruneAgentContext } from "newcode-ai/server";
+import { buildModelContext, createCodingAgent } from "newcode-ai/server";
 import { z } from "zod";
 import { errorMessage } from "./result";
 import type { EvalTask } from "./task";
@@ -131,6 +131,7 @@ export async function runAgent({
   maxOutputTokens: number;
 }): Promise<AgentRun> {
   const agent = createCodingAgent(task.mode, modelId, { maxOutputTokens });
+  const model = getCodingModel(modelId);
   const runTool = createRunTool({ workspaceRoot: workDir, mode: task.mode });
   const signal = AbortSignal.timeout(task.timeoutMs);
   const history: ModelMessage[] = [{ role: "user", content: task.prompt }];
@@ -144,7 +145,7 @@ export async function runAgent({
   for (let request = 1; request <= task.maxRequests; request += 1) {
     const attempt = await generateWithRetry(
       agent,
-      pruneAgentContext(history),
+      buildModelContext({ messages: history, model }),
       request,
       signal,
     );
