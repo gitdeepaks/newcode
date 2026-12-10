@@ -21,10 +21,10 @@ import {
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
+  buildModelContext,
   type CodingAgentUIMessage,
   createCodingAgent,
   generateRecommendedNextPrompt,
-  pruneAgentContext,
 } from "newcode-ai/server";
 import { z } from "zod";
 import { toDbMode } from "../lib/mode-mapping";
@@ -133,10 +133,8 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
       const modelMessages = await convertToModelMessages(validation.data, {
         tools: allCodingTools,
       });
-      const prunedModelMessages = pruneAgentContext(modelMessages);
-
       const result = await agent.stream({
-        prompt: prunedModelMessages,
+        prompt: buildModelContext({ messages: modelMessages, model }),
         abortSignal: c.req.raw.signal,
       });
 
@@ -156,7 +154,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
           const responseMessage = rawResponseMessage as CodingAgentUIMessage;
 
           // Preserve the original UI messages for id reuse on automatic tool
-          // roundtrips, but prune older model history before the next LLM call.
+          // roundtrips; buildModelContext trims only what the model sees.
           // A turn aborted before its first chunk has no parts; storing it
           // would make the session's history fail validation on reload.
           if (!isEmptyMessage(responseMessage)) {
@@ -263,9 +261,8 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         const modelMessages = await convertToModelMessages(validation.data, {
           tools: allCodingTools,
         });
-        const prunedModelMessages = pruneAgentContext(modelMessages);
         const placeholder = await generateRecommendedNextPrompt({
-          messages: prunedModelMessages,
+          messages: modelMessages,
           abortSignal: c.req.raw.signal,
         });
 

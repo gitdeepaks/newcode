@@ -16,6 +16,7 @@ import {
   ToolLoopAgent,
   type UIMessage,
 } from "ai";
+import { buildModelContext } from "./context/build-model-context";
 import { getSystemInstructions } from "./instructions";
 import {
   type CodingModelConfig,
@@ -26,7 +27,12 @@ import {
 import { DEFAULT_MODE, type Mode } from "./modes";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
-export { AGENT_CONTEXT_MAX_MODEL_MESSAGES, pruneAgentContext } from "./context";
+export {
+  buildModelContext,
+  contextTokenBudget,
+  estimateTokens,
+  PRUNED_TOOL_OUTPUT,
+} from "./context/build-model-context";
 
 /** The provider model for a registry entry, under its real API id (C4). */
 function createCodingLanguageModel(modelId: CodingModelId): LanguageModel {
@@ -115,7 +121,10 @@ export async function generateRecommendedNextPrompt({
   const result = await generateText({
     model: createCodingLanguageModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
     system: RECOMMENDED_NEXT_PROMPT_SYSTEM,
-    messages,
+    messages: buildModelContext({
+      messages,
+      model: getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
+    }),
     maxOutputTokens: 600,
     maxRetries: 0,
     abortSignal,
