@@ -20,6 +20,8 @@ import {
 import { DEFAULT_MODE, type Mode } from "./modes";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
+export { AGENT_CONTEXT_MAX_MODEL_MESSAGES, pruneAgentContext } from "./context";
+
 function createCodingLanguageModel(modelId: CodingModelId): LanguageModel {
   const model = getCodingModel(modelId);
 

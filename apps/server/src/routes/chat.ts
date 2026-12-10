@@ -9,7 +9,6 @@ import {
   consumeStream,
   convertToModelMessages,
   generateId,
-  pruneMessages,
   safeValidateUIMessages,
 } from "ai";
 import { Hono } from "hono";
@@ -25,6 +24,7 @@ import {
   type CodingAgentUIMessage,
   createCodingAgent,
   generateRecommendedNextPrompt,
+  pruneAgentContext,
 } from "newcode-ai/server";
 import { z } from "zod";
 import { toDbMode } from "../lib/mode-mapping";
@@ -43,8 +43,6 @@ const placeholderRequestSchema = z.object({
   mode: modeSchema,
   modelId: codingModelIdSchema,
 });
-
-const AGENT_CONTEXT_MAX_MODEL_MESSAGES = 12;
 
 export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
   .post(
@@ -135,11 +133,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
       const modelMessages = await convertToModelMessages(validation.data, {
         tools: allCodingTools,
       });
-      const prunedModelMessages = pruneMessages({
-        messages: modelMessages,
-        reasoning: "all",
-        toolCalls: "before-last-2-messages",
-      }).slice(-AGENT_CONTEXT_MAX_MODEL_MESSAGES);
+      const prunedModelMessages = pruneAgentContext(modelMessages);
 
       const result = await agent.stream({
         prompt: prunedModelMessages,
@@ -269,11 +263,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         const modelMessages = await convertToModelMessages(validation.data, {
           tools: allCodingTools,
         });
-        const prunedModelMessages = pruneMessages({
-          messages: modelMessages,
-          reasoning: "all",
-          toolCalls: "before-last-2-messages",
-        }).slice(-AGENT_CONTEXT_MAX_MODEL_MESSAGES);
+        const prunedModelMessages = pruneAgentContext(modelMessages);
         const placeholder = await generateRecommendedNextPrompt({
           messages: prunedModelMessages,
           abortSignal: c.req.raw.signal,
