@@ -29,7 +29,7 @@ For each task, the harness:
 2. drives `createCodingAgent()` with the real model, the way the CLI does:
    each request ends at its tool calls, the tools run locally through
    `createRunTool`, and the next request carries their results. Every
-   request goes through `buildModelContext`, as the chat route's do;
+   request goes through `buildModelContext`, as the chat routes do;
 3. writes the agent's final reply to `answerFile`, if the task has one;
 4. copies `checks/` over the work dir, so the agent can neither see nor edit
    the files that grade it, then runs `testCommand`. Exit 0 is a pass.

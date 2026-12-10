@@ -1,10 +1,10 @@
 import {
   type AnthropicLanguageModelOptions,
-  anthropic,
+  createAnthropic,
 } from "@ai-sdk/anthropic";
 import {
+  createOpenAI,
   type OpenAILanguageModelResponsesOptions,
-  openai,
 } from "@ai-sdk/openai";
 import {
   type FinishReason,
@@ -25,6 +25,7 @@ import {
   getCodingModel,
 } from "./models";
 import { DEFAULT_MODE, type Mode } from "./modes";
+import { cachedSystemPrompt, withLastMessageCached } from "./prompt-cache";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
 export {
@@ -34,15 +35,21 @@ export {
   PRUNED_TOOL_OUTPUT,
 } from "./context/build-model-context";
 
-/** The provider model for a registry entry, under its real API id (C4). */
-function createCodingLanguageModel(modelId: CodingModelId): LanguageModel {
+/**
+ * The provider model for a registry entry, under its real API id (C4).
+ * `fetch` is the HTTP client the provider calls.
+ */
+function createCodingLanguageModel(
+  modelId: CodingModelId,
+  fetch: typeof globalThis.fetch = globalThis.fetch,
+): LanguageModel {
   const model = getCodingModel(modelId);
 
   switch (model.provider) {
     case "anthropic":
-      return anthropic(model.apiModelId);
+      return createAnthropic({ fetch })(model.apiModelId);
     case "openai":
-      return openai(model.apiModelId);
+      return createOpenAI({ fetch })(model.apiModelId);
   }
 }
 
@@ -82,6 +89,8 @@ export type CodingAgentOptions = {
    * to compare runs under a smaller cap.
    */
   maxOutputTokens?: number;
+  /** The HTTP client the provider calls. Tests pass a fake provider. */
+  fetch?: typeof globalThis.fetch;
 };
 
 export function createCodingAgent(
@@ -91,8 +100,11 @@ export function createCodingAgent(
 ) {
   const modelConfig = getCodingModel(modelId);
 
+  const instructions = getSystemInstructions(mode);
+  const { promptCache } = modelConfig.capabilities;
+
   return new ToolLoopAgent({
-    model: createCodingLanguageModel(modelConfig.id),
+    model: createCodingLanguageModel(modelConfig.id, options.fetch),
     // Each model's own output limit (C2). Anthropic's per-minute limits
     // don't count max_tokens (OTPM counts tokens actually generated) and the
     // default ITPM counts only uncached input, so a low cap guards against
@@ -104,7 +116,11 @@ export function createCodingAgent(
     // maxRetries (2) blocks the request for 3+ minutes for an error the
     // user can fix in seconds — fail fast instead.
     maxRetries: 0,
-    instructions: getSystemInstructions(mode),
+    // Anthropic caches only up to explicit breakpoints: the system prompt
+    // (with the tools before it) and the last message of each step.
+    instructions: promptCache ? cachedSystemPrompt(instructions) : instructions,
+    prepareStep: ({ messages }) =>
+      promptCache ? { messages: withLastMessageCached(messages) } : {},
     tools: getCodingToolsForMode(mode),
     stopWhen: stepCountIs(10),
     providerOptions: getCodingProviderOptions(modelConfig),
