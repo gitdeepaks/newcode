@@ -111,7 +111,7 @@ edit past sections.
   default ITPM limit counts only these.
 - **429s**: rate-limited attempts. The harness waits for \`retry-after\` and
   retries (up to 4 attempts per request); the product fails the turn instead.
-- **\`length\` stops**: requests that hit the output-token limit.
+- **\`length\` stops**: model calls that hit the output-token limit.
 - **Input / output remaining**: Anthropic's
   \`anthropic-ratelimit-input-tokens-remaining\` and
   \`anthropic-ratelimit-output-tokens-remaining\` response headers.
