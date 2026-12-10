@@ -282,7 +282,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | ------ | -------------------- | ---------------------------------------------------------------------------------------- | -------------- |
 | D1 🔥 ✅ | Foundation         | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001                               | Stale docs     |
 | D1.5 ✅ | Eval baseline       | 5-task eval v0, results in `docs/results.md`, 429 check                                  | Unmeasured scorecard |
-| D2     | Agent loop           | `buildModelContext()`, per-model limits, prompt caching, retries, honest routing         | C1 C2 C3 C4 C9 |
+| D2 ✅   | Agent loop           | `buildModelContext()`, per-model limits, prompt caching, retries, honest routing         | C1 C2 C3 C4 C9 |
 | D3     | Project context      | AGENTS.md discovery and environment block                                                | C10            |
 | D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
 | D5     | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
@@ -417,7 +417,22 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 
 ---
 
-### Day 2: Fix the agent loop (C1 C2 C3 C4 C9)
+### Day 2: Fix the agent loop (C1 C2 C3 C4 C9) ✅ Complete
+
+> **Status: complete (2026-12-10).** Merged to `master` in PR #11 (`ca3e5e0`), after PR #10 (`b212304`, eval cache pricing). Details in `docs/handoffs/day-02.md`.
+>
+> - All 5 "Must ship" items delivered, in the four planned commits: registry `limits`/`capabilities`/`defaultReasoningEffort`/`apiModelId` with every model served under its own id (C4); `buildModelContext` in place of `slice(-12)` (C1); per-model `maxOutputTokens` (C2) with adaptive thinking on Sonnet and `reasoningEffort` on OpenAI (C9); Anthropic prompt caching on the system prompt and the last message; our own retry policy in a fetch wrapper with a typed `ChatError` union, returned as JSON with a real status before the stream starts (C3).
+> - Acceptance met: the scripted 20-tool-call task keeps the original request on its last step; the manual "add a README section and update 3 files" task completed on Sonnet through the local server with the CLI's chat transport. The plan's retry table passes with a fake clock and a scripted provider. CI green; `bun run verify` passes (146 tests).
+> - Before and after (`docs/results.md`; Day 2 is the mean of 3 runs per model at `ca3e5e0`):
+>
+>   | Model | Day 1.5 passed | Day 2 passed | Day 1.5 cost | Day 2 cost | Uncached input, Day 1.5 → Day 2 |
+>   | --- | --- | --- | --- | --- | --- |
+>   | Sonnet 4.6 | 3/5 | 5/5 (15/15) | $0.79 | $0.30 | 39% → 0.03% |
+>   | Haiku 4.5 | 2/5 | 5/5 (15/15) | $0.62 | $0.17 | 100% → 24% |
+>
+>   `long-file` and `shapes-perimeter`, the C1 loops, now pass on both models. No 429s and no `length` stops in any run.
+> - **Still needs a human check:** the CLI's new per-kind toast (`describeChatError`) was not looked at in the TUI (no tmux on the dev machine). It is typed and unit-tested, and the same JSON reached the CLI's chat end to end (a bad provider key gave `502 {"kind":"auth",…}`), but nobody has seen it rendered. Real 429, 529 and context-overflow errors were tested only against the fake provider.
+> - Open question answered: a turn that fails before streaming should cost 0 credits. Today it still costs 1; the fix is Day 5 item 7.
 
 **Goal:** the agent remembers the task and can produce real output.
 
@@ -507,8 +522,9 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 4. Placeholder suggestions: count them in turn usage, or make them opt-in (C6).
 5. Per-session budget: `/budget 50` → the server rejects new turns past the cap with a typed `budget_exceeded` error; the CLI shows a confirm-to-raise dialog.
 6. Usage dialog: cost by model and by session for the last 7 days.
+7. A turn that fails before streaming costs **0 credits**. Since D2 the chat route answers a pre-stream provider failure with a typed `ChatError` JSON reply, but it drains the stream in the background and `onFinish` still ingests 1 credit for it. Ingest nothing when the turn produced no model output.
 
-**Seams and tests:** `creditsForUsage` with **hand-computed** worked examples from the pricing table in `docs/archive/ProductVenture.md` (not recomputed in the test); a turn-accumulator test proving a 5-round-trip turn ingests once.
+**Seams and tests:** `creditsForUsage` with **hand-computed** worked examples from the pricing table in `docs/archive/ProductVenture.md` (not recomputed in the test); a turn-accumulator test proving a 5-round-trip turn ingests once; a turn whose first request fails before streaming (scripted fake provider, `packages/ai/src/testing/fake-provider.ts`) ingests nothing.
 
 **Acceptance:** Polar shows one event per turn with model, tokens and credits metadata.
 
