@@ -33,9 +33,9 @@ on `sprint/d1.5-eval-baseline`; re-check them before relying on them.
 
 | Model | Max output | Passed | Uncached input | Cost | 429s | `length` stops |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sonnet 4.6 | 1,024 | 3/5 | 150k of 383k | $1.40 | 0 | 1 |
+| Sonnet 4.6 | 1,024 | 3/5 | 150k of 383k | $0.79 | 0 | 1 |
 | Haiku 4.5 | 1,024 | 2/5 | 444k | $0.62 | 0 | 22 |
-| Sonnet 4.6 | 128,000 | 3/5 | 154k of 380k | $1.40 | 0 | 0 |
+| Sonnet 4.6 | 128,000 | 3/5 | 154k of 380k | $0.80 | 0 | 0 |
 
 Every model fails `long-file` and `shapes-perimeter`; Sonnet passes the
 other three, Haiku passes `config-question` and `rename-across-files`.
@@ -75,9 +75,11 @@ run on a buggy runner had Sonnet at 128,000 failing `config-question`).
    time went into tool runs.
    Day 6 (C7, permissions) should cover it.
 6. **Sonnet gets prompt-cache reads without asking.** About 60% of its input
-   was cache reads. The registry has no cached price for Anthropic models,
-   so the cost column bills those at the full input rate and overstates
-   Sonnet's cost. Day 2 or Day 4 should add Anthropic cached prices.
+   was cache reads. The registry had no cached price for Anthropic models,
+   so the cost column billed reads at the full input rate (and left cache
+   writes out), reporting $1.40 per Sonnet run. Fixed after this handoff:
+   the registry now has Anthropic cache-read and cache-write prices, and the
+   recomputed Sonnet costs are $0.79 and $0.80.
 
 ## Harness notes
 

@@ -6,6 +6,7 @@ export type UsageTotals = {
   inputTokens: number;
   uncachedInputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens: number;
   outputTokens: number;
 };
 
@@ -39,6 +40,7 @@ export function totalUsage(requests: RequestRecord[]): UsageTotals {
     inputTokens: 0,
     uncachedInputTokens: 0,
     cacheReadTokens: 0,
+    cacheWriteTokens: 0,
     outputTokens: 0,
   };
   for (const record of requests) {
@@ -55,6 +57,10 @@ export function totalUsage(requests: RequestRecord[]): UsageTotals {
       totals.cacheReadTokens,
       record.cacheReadTokens,
     );
+    totals.cacheWriteTokens = addKnown(
+      totals.cacheWriteTokens,
+      record.cacheWriteTokens,
+    );
     totals.outputTokens = addKnown(totals.outputTokens, record.outputTokens);
   }
   return totals;
@@ -65,20 +71,22 @@ function addKnown(total: number, value: number | null): number {
 }
 
 /**
- * Provider cost in USD from the registry's per-million-token prices. A model
- * with no cached-input price is charged its full input price for cache reads.
+ * Provider cost in USD from the registry's per-million-token prices: uncached
+ * input, cache reads and cache writes each at their own price, plus output.
+ * A model with no price for cache reads or writes is charged its full input
+ * price for them.
  */
 export function costUsd(
   pricing: CodingModelConfig["pricing"],
   usage: UsageTotals,
 ): number {
-  const cachedRate =
-    pricing.cachedInputUsdPerMillionTokens === undefined
-      ? pricing.inputUsdPerMillionTokens
-      : pricing.cachedInputUsdPerMillionTokens;
+  const input = pricing.inputUsdPerMillionTokens;
+  const cacheRead = pricing.cachedInputUsdPerMillionTokens ?? input;
+  const cacheWrite = pricing.cacheWriteUsdPerMillionTokens ?? input;
   return (
-    (usage.uncachedInputTokens * pricing.inputUsdPerMillionTokens +
-      usage.cacheReadTokens * cachedRate +
+    (usage.uncachedInputTokens * input +
+      usage.cacheReadTokens * cacheRead +
+      usage.cacheWriteTokens * cacheWrite +
       usage.outputTokens * pricing.outputUsdPerMillionTokens) /
     1_000_000
   );
@@ -109,6 +117,8 @@ edit past sections.
 - **Passed**: tasks whose own test command exited 0.
 - **Uncached input**: input tokens billed at the full rate. Anthropic's
   default ITPM limit counts only these.
+- **Cost**: uncached input at the input price, cache reads and cache writes at
+  the model's cache prices (Anthropic: 0.1x and 1.25x input), and output.
 - **429s**: rate-limited attempts. The harness waits for \`retry-after\` and
   retries (up to 4 attempts per request); the product fails the turn instead.
 - **\`length\` stops**: model calls that hit the output-token limit.
@@ -164,15 +174,15 @@ function formatModelDetails(run: ModelRun): string[] {
 
   lines.push(
     "",
-    "| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |",
-    "| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ------ | --------------- | ---------------- | ---- | --------------------- |",
+    "| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |",
+    "| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |",
   );
   for (const task of run.tasks) {
     for (const record of task.requests) {
       const tools =
         record.step === null ? "" : toolsFor(task, record.request, record.step);
       lines.push(
-        `| ${task.taskId} | ${record.request} | ${record.step ?? "-"} | ${record.attempt} | ${record.outcome} | ${record.finishReason ?? "-"} | ${formatOptional(record.inputTokens)} | ${formatOptional(record.uncachedInputTokens)} | ${formatOptional(record.cacheReadTokens)} | ${formatOptional(record.outputTokens)} | ${formatOptional(record.inputTokensRemaining)} | ${formatOptional(record.outputTokensRemaining)} | ${formatDuration(record.durationMs)} | ${tools} |`,
+        `| ${task.taskId} | ${record.request} | ${record.step ?? "-"} | ${record.attempt} | ${record.outcome} | ${record.finishReason ?? "-"} | ${formatOptional(record.inputTokens)} | ${formatOptional(record.uncachedInputTokens)} | ${formatOptional(record.cacheReadTokens)} | ${formatOptional(record.cacheWriteTokens)} | ${formatOptional(record.outputTokens)} | ${formatOptional(record.inputTokensRemaining)} | ${formatOptional(record.outputTokensRemaining)} | ${formatDuration(record.durationMs)} | ${tools} |`,
       );
     }
   }

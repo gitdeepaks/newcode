@@ -7,6 +7,8 @@ edit past sections.
 - **Passed**: tasks whose own test command exited 0.
 - **Uncached input**: input tokens billed at the full rate. Anthropic's
   default ITPM limit counts only these.
+- **Cost**: uncached input at the input price, cache reads and cache writes at
+  the model's cache prices (Anthropic: 0.1x and 1.25x input), and output.
 - **429s**: rate-limited attempts. The harness waits for `retry-after` and
   retries (up to 4 attempts per request); the product fails the turn instead.
 - **`length` stops**: model calls that hit the output-token limit.
@@ -14,13 +16,19 @@ edit past sections.
   `anthropic-ratelimit-input-tokens-remaining` and
   `anthropic-ratelimit-output-tokens-remaining` response headers.
 
+**Recomputed costs (2026-12-10).** The two `74cc4fc` sections first reported
+cache reads at the full input price and left cache writes out, giving $1.40
+for each Sonnet row. Their costs were recomputed from the recorded token counts
+(cache writes = input − uncached input − cache read): Sonnet $0.79 at 1,024 and
+$0.80 at 128,000; Haiku stays $0.62 (no cache use). Token counts are unchanged.
+
 ## 2026-12-10 · `74cc4fc`
 
 Command: `bun run eval --model claude-sonnet-4-6 --model claude-haiku-4-5`
 
 | Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
 | ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
-| claude-sonnet-4-6 | 1,024 | 3/5 (60%) | 382,591 | 149,824 | 17,472 | $1.40 | 4m 28s | 0 | 1 |
+| claude-sonnet-4-6 | 1,024 | 3/5 (60%) | 382,591 | 149,824 | 17,472 | $0.79 | 4m 28s | 0 | 1 |
 | claude-haiku-4-5 | 1,024 | 2/5 (40%) | 444,366 | 444,366 | 36,062 | $0.62 | 12m 48s | 0 | 22 |
 
 <details><summary>claude-sonnet-4-6, max output 1,024: tasks and per-request data</summary>
@@ -308,7 +316,7 @@ Command: `bun run eval --model claude-sonnet-4-6 --max-output-tokens 128000`
 
 | Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
 | ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
-| claude-sonnet-4-6 | 128,000 | 3/5 (60%) | 380,016 | 153,540 | 17,461 | $1.40 | 4m 8s | 0 | 0 |
+| claude-sonnet-4-6 | 128,000 | 3/5 (60%) | 380,016 | 153,540 | 17,461 | $0.80 | 4m 8s | 0 | 0 |
 
 <details><summary>claude-sonnet-4-6, max output 128,000: tasks and per-request data</summary>
 
