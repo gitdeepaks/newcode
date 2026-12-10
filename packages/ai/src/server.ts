@@ -80,19 +80,27 @@ function getCodingProviderOptions(
   }
 }
 
+// Anthropic counts max_tokens as a reservation against the per-minute
+// input-token rate limit, so leaving it at the model default (128k)
+// guarantees a 429 on small accounts. Keep this low so multi-step tool
+// loops still fit inside a 30k ITPM budget on small Anthropic accounts.
+export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
+
+export type CodingAgentOptions = {
+  /** Overrides {@link DEFAULT_MAX_OUTPUT_TOKENS}. The eval's 429 check uses it. */
+  maxOutputTokens?: number;
+};
+
 export function createCodingAgent(
   mode: Mode = DEFAULT_MODE,
   modelId: CodingModelId = DEFAULT_CODING_MODEL_ID,
+  { maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS }: CodingAgentOptions = {},
 ) {
   const modelConfig = getCodingModel(modelId);
 
   return new ToolLoopAgent({
     model: createCodingLanguageModel(modelConfig.id),
-    // Anthropic counts max_tokens as a reservation against the per-minute
-    // input-token rate limit, so leaving it at the model default (128k)
-    // guarantees a 429 on small accounts. Keep this low so multi-step tool
-    // loops still fit inside a 30k ITPM budget on small Anthropic accounts.
-    maxOutputTokens: 1024,
+    maxOutputTokens,
     // 429s come back with retry-after headers around 100s. Default
     // maxRetries (2) blocks the request for 3+ minutes for an error the
     // user can fix in seconds — fail fast instead.

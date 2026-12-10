@@ -1,0 +1,218 @@
+import type { CodingModelConfig, CodingModelId } from "newcode-ai";
+import type { TaskResult } from "./evaluate";
+import type { RequestRecord } from "./run-agent";
+
+export type UsageTotals = {
+  inputTokens: number;
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+};
+
+export type ModelRun = {
+  modelId: CodingModelId;
+  pricing: CodingModelConfig["pricing"];
+  maxOutputTokens: number;
+  tasks: TaskResult[];
+};
+
+export type ModelRunSummary = {
+  passed: number;
+  total: number;
+  usage: UsageTotals;
+  costUsd: number;
+  wallTimeMs: number;
+  rateLimited: number;
+  lengthStops: number;
+};
+
+export type RunReport = {
+  date: string;
+  commit: string;
+  command: string;
+  runs: ModelRun[];
+};
+
+/** Sums token usage over successful requests. A null count adds nothing. */
+export function totalUsage(requests: RequestRecord[]): UsageTotals {
+  const totals: UsageTotals = {
+    inputTokens: 0,
+    uncachedInputTokens: 0,
+    cacheReadTokens: 0,
+    outputTokens: 0,
+  };
+  for (const record of requests) {
+    totals.inputTokens = addKnown(totals.inputTokens, record.inputTokens);
+    // A provider that reports no cache breakdown cached nothing, so all of
+    // its input was uncached.
+    totals.uncachedInputTokens = addKnown(
+      totals.uncachedInputTokens,
+      record.uncachedInputTokens === null
+        ? record.inputTokens
+        : record.uncachedInputTokens,
+    );
+    totals.cacheReadTokens = addKnown(
+      totals.cacheReadTokens,
+      record.cacheReadTokens,
+    );
+    totals.outputTokens = addKnown(totals.outputTokens, record.outputTokens);
+  }
+  return totals;
+}
+
+function addKnown(total: number, value: number | null): number {
+  return value === null ? total : total + value;
+}
+
+/**
+ * Provider cost in USD from the registry's per-million-token prices. A model
+ * with no cached-input price is charged its full input price for cache reads.
+ */
+export function costUsd(
+  pricing: CodingModelConfig["pricing"],
+  usage: UsageTotals,
+): number {
+  const cachedRate =
+    pricing.cachedInputUsdPerMillionTokens === undefined
+      ? pricing.inputUsdPerMillionTokens
+      : pricing.cachedInputUsdPerMillionTokens;
+  return (
+    (usage.uncachedInputTokens * pricing.inputUsdPerMillionTokens +
+      usage.cacheReadTokens * cachedRate +
+      usage.outputTokens * pricing.outputUsdPerMillionTokens) /
+    1_000_000
+  );
+}
+
+export function summarizeModelRun(run: ModelRun): ModelRunSummary {
+  const requests = run.tasks.flatMap((task) => task.requests);
+  const usage = totalUsage(requests);
+  return {
+    passed: run.tasks.filter((task) => task.passed).length,
+    total: run.tasks.length,
+    usage,
+    costUsd: costUsd(run.pricing, usage),
+    wallTimeMs: run.tasks.reduce((sum, task) => sum + task.wallTimeMs, 0),
+    rateLimited: requests.filter((record) => record.outcome === "rate_limited")
+      .length,
+    lengthStops: requests.filter((record) => record.finishReason === "length")
+      .length,
+  };
+}
+
+export const RESULTS_HEADER = `# Eval results
+
+Measured results of the eval harness in \`evals/\` (see \`evals/README.md\`).
+Each section is one \`bun run eval\` invocation, appended by the harness; do not
+edit past sections.
+
+- **Passed**: tasks whose own test command exited 0.
+- **Uncached input**: input tokens billed at the full rate. Anthropic's
+  default ITPM limit counts only these.
+- **429s**: rate-limited attempts. The harness waits for \`retry-after\` and
+  retries (up to 4 attempts per request); the product fails the turn instead.
+- **\`length\` stops**: requests that hit the output-token limit.
+- **Input / output remaining**: Anthropic's
+  \`anthropic-ratelimit-input-tokens-remaining\` and
+  \`anthropic-ratelimit-output-tokens-remaining\` response headers.
+`;
+
+/** One appended section of `docs/results.md`. */
+export function formatRunReport(report: RunReport): string {
+  const lines: string[] = [
+    `## ${report.date} · \`${report.commit}\``,
+    "",
+    `Command: \`${report.command}\``,
+    "",
+    "| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |",
+    "| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |",
+  ];
+  for (const run of report.runs) {
+    const summary = summarizeModelRun(run);
+    lines.push(
+      `| ${run.modelId} | ${formatCount(run.maxOutputTokens)} | ${summary.passed}/${summary.total} (${formatPercent(summary.passed, summary.total)}) | ${formatCount(summary.usage.inputTokens)} | ${formatCount(summary.usage.uncachedInputTokens)} | ${formatCount(summary.usage.outputTokens)} | $${summary.costUsd.toFixed(2)} | ${formatDuration(summary.wallTimeMs)} | ${summary.rateLimited} | ${summary.lengthStops} |`,
+    );
+  }
+
+  for (const run of report.runs) {
+    lines.push("", ...formatModelDetails(run));
+  }
+
+  return `${lines.join("\n")}\n`;
+}
+
+function formatModelDetails(run: ModelRun): string[] {
+  const lines: string[] = [
+    `<details><summary>${run.modelId}, max output ${formatCount(run.maxOutputTokens)}: tasks and per-request data</summary>`,
+    "",
+    "| Task | Passed | Requests | Tool calls (failed) | 429s | Wall time | Error |",
+    "| ---- | ------ | -------- | ------------------- | ---- | --------- | ----- |",
+  ];
+  for (const task of run.tasks) {
+    const rateLimited = task.requests.filter(
+      (record) => record.outcome === "rate_limited",
+    ).length;
+    const error =
+      task.error === null ? "" : `${task.error.kind}: ${task.error.message}`;
+    const failedToolCalls = task.toolCalls.filter(
+      (call) => call.error !== null,
+    ).length;
+    lines.push(
+      `| ${task.taskId} | ${task.passed ? "yes" : "no"} | ${requestCount(task.requests)} | ${task.toolCalls.length} (${failedToolCalls}) | ${rateLimited} | ${formatDuration(task.wallTimeMs)} | ${escapeCell(error)} |`,
+    );
+  }
+
+  lines.push(
+    "",
+    "| Task | Request | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |",
+    "| ---- | ------- | ------- | ------- | ------ | ----- | -------------- | ---------- | ------ | --------------- | ---------------- | ---- | --------------------- |",
+  );
+  for (const task of run.tasks) {
+    for (const record of task.requests) {
+      const tools =
+        record.outcome === "ok" ? toolsFor(task, record.request) : "";
+      lines.push(
+        `| ${task.taskId} | ${record.request} | ${record.attempt} | ${record.outcome} | ${record.finishReason ?? "-"} | ${formatOptional(record.inputTokens)} | ${formatOptional(record.uncachedInputTokens)} | ${formatOptional(record.cacheReadTokens)} | ${formatOptional(record.outputTokens)} | ${formatOptional(record.inputTokensRemaining)} | ${formatOptional(record.outputTokensRemaining)} | ${formatDuration(record.durationMs)} | ${tools} |`,
+      );
+    }
+  }
+
+  lines.push("", "</details>");
+  return lines;
+}
+
+/** The tool calls a request's reply made, e.g. `read_file, grep ✗`. */
+function toolsFor(task: TaskResult, request: number): string {
+  return task.toolCalls
+    .filter((call) => call.request === request)
+    .map((call) => (call.error === null ? call.name : `${call.name} ✗`))
+    .join(", ");
+}
+
+function requestCount(requests: RequestRecord[]): number {
+  return new Set(requests.map((record) => record.request)).size;
+}
+
+function formatCount(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+function formatOptional(value: number | null): string {
+  return value === null ? "-" : formatCount(value);
+}
+
+function formatPercent(part: number, total: number): string {
+  return total === 0 ? "0%" : `${Math.round((part / total) * 100)}%`;
+}
+
+export function formatDuration(ms: number): string {
+  if (ms < 60_000) {
+    return `${(ms / 1_000).toFixed(1)}s`;
+  }
+  const totalSeconds = Math.round(ms / 1_000);
+  return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
+}
+
+function escapeCell(text: string): string {
+  return text.replaceAll("|", "\\|").replaceAll("\n", " ");
+}

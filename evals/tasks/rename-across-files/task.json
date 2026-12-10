@@ -1,0 +1,8 @@
+{
+  "id": "rename-across-files",
+  "title": "Rename a function across files",
+  "prompt": "Rename the function `calcTotal` to `computeOrderTotal` everywhere in this repo: its definition, every import and call, the tests and the README. Its behaviour must not change, and `bun test` must still pass.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "maxRequests": 30
+}

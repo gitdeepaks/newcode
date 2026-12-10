@@ -1,0 +1,9 @@
+{
+  "id": "shapes-perimeter",
+  "title": "Add a function to six modules, then update the changelog",
+  "prompt": "Every module in `src/shapes/` exports an `area` function. Add a `perimeter` function to each of them that takes the same parameters as its `area` (for the rhombus, the perimeter depends only on `side`). Add a test for each new `perimeter` in `test/perimeter.test.ts`, and make sure `bun test` passes. When everything passes, add the line `- Added perimeter() to all shapes` under `## Unreleased` in CHANGELOG.md.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["C1"],
+  "maxRequests": 50
+}

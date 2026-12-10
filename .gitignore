@@ -8,3 +8,6 @@ packages/db/generated
 
 # Claude Code personal settings (project skills in .claude/skills are committed)
 .claude/settings.local.json
+
+# Raw eval runs (results are appended to docs/results.md)
+evals/.runs
