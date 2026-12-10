@@ -71,8 +71,8 @@ The first 15 days run in three weeks, and Day 16 is a capstone:
 
 | #   | Defect                                                                                                                | Where                                                  | Impact                                                                                                            |
 | --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| C1  | Context is cut to the **last 12 model messages**                                                                      | `apps/server/src/routes/chat.ts:45`                    | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop              |
-| C2  | **Workaround based on a premise current docs contradict.** `maxOutputTokens: 1024` for every model                     | `packages/ai/src/server.ts:89-93`                      | The cap truncates output (long files, long plans) and likely doesn't protect against 429s (to be confirmed by the D1.5 429 check). Likely real cause of the 429s: uncached input tokens per round-trip |
+| C1  | Context is cut to the **last 12 model messages**                                                                      | `apps/server/src/routes/chat.ts:45`                    | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop. **Seen in D1.5:** Sonnet fails `long-file` and `shapes-perimeter` by looping (input flat at about 3.3k tokens per request; on `long-file` the same `glob`/`read_file` calls at requests 3, 6, 9, 12; zero writes). The cause is `pruneMessages({ toolCalls: "before-last-2-messages" })`, not the 12-message window: with the window at 200 it still loops, and with tool-result pruning off it stops re-reading and starts writing |
+| C2  | **Workaround based on a premise current docs contradict.** `maxOutputTokens: 1024` for every model                     | `packages/ai/src/server.ts:89-93`                      | The cap truncates output (long files, long plans): 22 `length` stops on Haiku and 1 on Sonnet in the D1.5 baseline, and with C1's pruning off, Sonnet's `long-file` write was cut off on every attempt. The D1.5 429 check can't separate the theories: this account's tier is 10,000,000 input and 2,000,000 output tokens per minute (`anthropic-ratelimit-*-limit` headers), so no run came near a limit. Uncached input per round-trip remains the likely cause of 429s on a smaller tier (unconfirmed). Sonnet's 128,000 run fails the same way as its 1,024 run, because C1 stops it first |
 | C3  | **Deliberate workaround; refine.** `maxRetries: 0`                                                                    | `server.ts:94-97,117`                                  | Fails fast instead of blocking a turn for 3+ minutes on a 429 whose retry-after is about 100 s. The cost: transient 5xx and 529 overloaded errors also kill the turn |
 | C4  | Silent model aliasing (5.5/5.4 → 5.1)                                                                                 | `server.ts:39`                                         | Users pay for, and see, a model they aren't getting. A trust and legal risk                                       |
 | C5  | Flat `requireCredits(1)` and `credits: 1` **per HTTP round-trip**                                                     | `chat.ts:50,184`                                       | A 10-tool turn costs 10 credits on Nano and 10 on Pro. `minimumCredits` metadata is unused, so margins are random |
@@ -371,8 +371,10 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 > - All 6 "Must ship" items delivered: five tasks in `evals/tasks/`, `bun run eval` driving `createCodingAgent()` with the local tool runners and the shared `pruneAgentContext` step, rows appended to `docs/results.md`, `claude-haiku-4-5` as the fixed cheap model, and the 429 check.
 > - Acceptance met: all 5 tasks finished on Sonnet with the 1,024 cap and with the real output limit (128,000); both runs and their 429 data are in `docs/results.md`. CI green on PR #7; `bun run verify` passes (81 tests).
 > - Baseline at `74cc4fc`: Sonnet 4.6 passes 3/5 with either cap; Haiku 4.5 passes 2/5. `long-file` and `shapes-perimeter` fail on every model.
-> - 429 check: no 429s in any run, with about 10M input and 2M output tokens a minute to spare. The 1,024 cap protects nothing on this key, which rejects the uncached-input theory in C2 for this key.
-> - Found: C1 is the main failure (models re-read files after the context step drops tool results); a tool call cut off by the cap makes the agent loop up to 10 steps within one request; `bash` can leave the workspace (C7); there is no cached price for Anthropic models, so Sonnet's reported cost is overstated.
+> - 429 check: no 429s in any run. The account's limits are 10,000,000 input and 2,000,000 output tokens per minute (from the `anthropic-ratelimit-*-limit` response headers), so on this tier the check can't separate the C2 theories. The 1,024 cap only truncates: 22 `length` stops on Haiku, 1 on Sonnet.
+> - C1 loops cause both Sonnet failures (`long-file`, `shapes-perimeter`): input stays flat at about 3.3k tokens per request, the same `glob`/`read_file` calls repeat (`long-file` requests 3, 6, 9, 12), and the agent never writes. The 128,000 run fails the same way, so the cap isn't the cause.
+> - Follow-up runs (Sonnet, `long-file`, local changes only). With the window raised from 12 to 200, it still fails: 20 requests, the same re-reads, zero writes. The 12-message window isn't the cause; `pruneMessages({ toolCalls: "before-last-2-messages" })` drops every older tool result whatever the window. With the window at 200 and tool-result pruning off, the re-reading stopped and the agent began writing at request 5, but the 1,024 cap cut off every `write_file` (11 `length` stops), until the run was stopped at request 9 by a low API credit balance. So `long-file` needs both fixes: C1, then C2.
+> - Also found: a tool call cut off by the cap makes the agent loop up to 10 steps within one request; `bash` can leave the workspace (C7); there is no cached price for Anthropic models, so Sonnet's reported cost is overstated.
 > - Deviation: an extra commit fixed the runner, which had read only the last agent step (`74cc4fc`); results and the handoff landed as `docs(root): record eval baseline v0 and the day 1.5 handoff`.
 
 **Goal:** a measured "before" number. Without it, every later day's gain, and the §9 scorecard, stays an estimate.
@@ -418,6 +420,8 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 ### Day 2: Fix the agent loop (C1 C2 C3 C4 C9)
 
 **Goal:** the agent remembers the task and can produce real output.
+
+**Order (from D1.5):** `buildModelContext` (item 2, C1) first, then per-model output limits (item 3, C2), after the registry fields both read (item 1). In D1.5, C1's pruning stopped Sonnet before the cap mattered; with the pruning off, the 1,024 cap became the next blocker.
 
 **Must ship**
 
@@ -784,6 +788,7 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 10. **More LSPs** (Python/pyright, Go/gopls, Rust/rust-analyzer) and formatter-on-write.
 11. **Repo map / semantic index** for large repos (tree-sitter symbols plus ripgrep) offered to the agent as a tool.
 12. **Desktop/web client** reusing the same server and RPC.
+13. **Repeated-tool-call detector**: when the agent calls the same tool with the same input 3 times, add a warning to that tool result so the model notices it is looping. In D1.5, Sonnet re-read the same files every 3 requests without noticing.
 
 ---
 
