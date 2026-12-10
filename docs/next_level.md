@@ -281,7 +281,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | Day    | Theme                | Headline deliverable                                                                     | Fixes          |
 | ------ | -------------------- | ---------------------------------------------------------------------------------------- | -------------- |
 | D1 🔥 ✅ | Foundation         | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001                               | Stale docs     |
-| D1.5   | Eval baseline        | 5-task eval v0, results in `docs/results.md`, 429 check                                  | Unmeasured scorecard |
+| D1.5 ✅ | Eval baseline       | 5-task eval v0, results in `docs/results.md`, 429 check                                  | Unmeasured scorecard |
 | D2     | Agent loop           | `buildModelContext()`, per-model limits, prompt caching, retries, honest routing         | C1 C2 C3 C4 C9 |
 | D3     | Project context      | AGENTS.md discovery and environment block                                                | C10            |
 | D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
@@ -364,7 +364,16 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 
 ---
 
-### Day 1.5: Eval baseline v0
+### Day 1.5: Eval baseline v0 ✅ Complete
+
+> **Status: complete (2026-12-10).** Merged to `master` in PR #7 (`65af3e6`). Details in `docs/handoffs/day-01.5.md`.
+>
+> - All 6 "Must ship" items delivered: five tasks in `evals/tasks/`, `bun run eval` driving `createCodingAgent()` with the local tool runners and the shared `pruneAgentContext` step, rows appended to `docs/results.md`, `claude-haiku-4-5` as the fixed cheap model, and the 429 check.
+> - Acceptance met: all 5 tasks finished on Sonnet with the 1,024 cap and with the real output limit (128,000); both runs and their 429 data are in `docs/results.md`. CI green on PR #7; `bun run verify` passes (81 tests).
+> - Baseline at `74cc4fc`: Sonnet 4.6 passes 3/5 with either cap; Haiku 4.5 passes 2/5. `long-file` and `shapes-perimeter` fail on every model.
+> - 429 check: no 429s in any run, with about 10M input and 2M output tokens a minute to spare. The 1,024 cap protects nothing on this key, which rejects the uncached-input theory in C2 for this key.
+> - Found: C1 is the main failure (models re-read files after the context step drops tool results); a tool call cut off by the cap makes the agent loop up to 10 steps within one request; `bash` can leave the workspace (C7); there is no cached price for Anthropic models, so Sonnet's reported cost is overstated.
+> - Deviation: an extra commit fixed the runner, which had read only the last agent step (`74cc4fc`); results and the handoff landed as `docs(root): record eval baseline v0 and the day 1.5 handoff`.
 
 **Goal:** a measured "before" number. Without it, every later day's gain, and the §9 scorecard, stays an estimate.
 
