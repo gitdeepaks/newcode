@@ -486,7 +486,7 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 >   | Without | `src/reverseString.ts` | no |
 >
 > - Haiku eval at `680d056`: 5/5 at $0.12 (D2 mean 5/5 at $0.17). `/init`'s prompt on gpt-5.5 wrote an accurate `AGENTS.md` without inventing commands.
-> - **Still needs a human check:** typing `/init` in the TUI (no tmux on the dev machine). The command shares `useStartSession` with the home screen, and its prompt and mode were tested through a driver, but nobody has run it from the app.
+> - **Human check done (2026-12-11):** the user ran `/init` in the TUI on this repo. It improved `AGENTS.md` in place, without rewriting it: it added the install step (`bun install` runs Prisma generate), the missing `check:packages` and `db:studio` scripts, and the Biome formatting settings. Every claim was checked against `package.json` and `biome.json`.
 > - Found: connection errors (`ECONNRESET`, a 2-minute hang) aren't retried; moved into Day 4 as item 5.
 
 **Goal:** the agent follows each repo's conventions, as opencode and Claude Code do.
