@@ -27,6 +27,10 @@ const promptCommands = definePromptCommands([
     description: "Change active model",
   },
   {
+    name: "/init",
+    description: "Write AGENTS.md for this repo",
+  },
+  {
     name: "/login",
     description: "Sign in with Clerk",
   },

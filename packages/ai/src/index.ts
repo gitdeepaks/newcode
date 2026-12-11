@@ -8,6 +8,7 @@ export {
   describeChatError,
   parseChatError,
 } from "./chat-error";
+export { INIT_MODE, INIT_PROMPT } from "./init-prompt";
 export {
   getSystemInstructions,
   type SystemInstructionsOptions,

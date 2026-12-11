@@ -1,18 +1,15 @@
 import { useTerminalDimensions } from "@opentui/react";
 import { DEFAULT_MODE, getNextMode, type Mode } from "newcode-ai";
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
 import { PromptTextArea } from "../components/prompt-text-area";
-import { toast } from "../components/toast";
 
 import { usePromptCommand } from "../hooks/use-prompt-command";
+import { useStartSession } from "../hooks/use-start-session";
 import { type AuthSession, authConfigService } from "../lib/auth/auth-config";
 import { getValidAuthSession } from "../lib/auth/oauth";
-import { client } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
-import type { ChatLocationState } from "../routes/state";
 
 const MAX_CONTENT_WIDTH = 94;
 const HORIZONTAL_PADDING = 4;
@@ -25,7 +22,7 @@ type AuthStatus =
 
 export function HomeScreen() {
   const theme = useTheme();
-  const navigate = useNavigate();
+  const startSession = useStartSession();
   const handleCommand = usePromptCommand();
   const { modelId } = useModelSelection();
   const { width } = useTerminalDimensions();
@@ -94,22 +91,7 @@ export function HomeScreen() {
   const handleSubmitPrompt = async (prompt: string) => {
     setPending(true);
     try {
-      const res = await client.sessions.$post();
-      if (!res.ok) {
-        toast.error("Could not start a chat session", {
-          description: getSessionCreateFailureDescription(res.status),
-          duration: 8000,
-        });
-        return;
-      }
-      const { id } = await res.json();
-      const state: ChatLocationState = { prompt, mode };
-      navigate(`/sessions/${id}`, { state });
-    } catch (err) {
-      toast.error("Could not reach the server", {
-        description: `No chat session was created because the CLI could not contact the API: ${getErrorMessage(err)}`,
-        duration: 9000,
-      });
+      await startSession({ prompt, mode });
     } finally {
       setPending(false);
     }
@@ -162,26 +144,6 @@ export function HomeScreen() {
       </box>
     </box>
   );
-}
-
-function getSessionCreateFailureDescription(status: number) {
-  if (status === 401) {
-    return "The server rejected the request because you are not signed in. Run /login and try again.";
-  }
-
-  if (status === 403) {
-    return "The server rejected the request because your account does not have access to create sessions.";
-  }
-
-  if (status >= 500) {
-    return `The API returned ${status}, so the server failed while creating the session. Check the server logs and try again.`;
-  }
-
-  return `The API returned ${status}, so the session was not created. Check the request details and try again.`;
-}
-
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function getAuthStatusLabel(authStatus: AuthStatus) {
