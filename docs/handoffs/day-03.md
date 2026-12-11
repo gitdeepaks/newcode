@@ -72,10 +72,9 @@ relying on them.
 
 ## Not checked
 
-- `/init` from the TUI itself (no tmux on this machine). The command runs
-  the same `useStartSession` call as the home screen, and the prompt and
-  mode were tested through the driver. Someone needs to type `/init` in
-  the app once.
+- `/init` from the TUI itself (no tmux on this machine). Update
+  2026-12-11: the user ran it in the TUI on this repo; it improved
+  `AGENTS.md` in place with accurate commands and Biome settings.
 - No Sonnet eval today; Day 2's checkpoint stands.
 
 ## Findings
