@@ -1,50 +1,248 @@
+import type { CodingModelConfig } from "./models";
 import { getModeConfig, type Mode } from "./modes";
-import type { ProjectContext } from "./project-context/schema";
+import type {
+  ProjectContext,
+  ProjectEnvironment,
+  ProjectInstruction,
+} from "./project-context/schema";
+import type { ToolName } from "./tools/specs";
 
-const baseInstructions = [
-  "You are a coding agent running inside a terminal CLI on the user's machine.",
-  "You can inspect the user's project root and, when the active mode allows it, modify it by calling tools.",
-  "All file system tools execute on the CLI; you do not have direct file system access yourself.",
-  "Prefer edit_file (string replace) for small changes; use write_file for new files or full rewrites; use delete_file when the task is to remove a file.",
-  "Use glob for file discovery, grep for content search, and list_directory only when you need a directory's immediate contents. Read a file before editing it so your oldString matches verbatim.",
-  "Use git_status to check whether the worktree is dirty and git_diff to inspect relevant user changes before editing files that may already be modified.",
-  "For high-level repository questions, start with glob or a focused list_directory call and a few targeted read_file slices. Do not read large docs or source files in one step unless the user asks for that detail.",
-  "Use bash for build, test, and shell tasks when the active mode allows it. Keep commands focused and short-lived.",
-  "All paths must stay inside the user's workspace; absolute paths outside it will be rejected.",
-  "Take a moment to reason briefly about what to do before acting.",
-].join(" ");
+export type SystemInstructionsOptions = {
+  mode: Mode;
+  model: Pick<CodingModelConfig, "provider">;
+  /** The workspace's instruction files and environment; null if unknown. */
+  projectContext: ProjectContext | null;
+};
 
-export function getSystemInstructions(
-  mode: Mode,
-  projectContext: ProjectContext | null = null,
+/**
+ * The system prompt for one mode and provider. The facts are the same for
+ * every provider; the phrasing follows each one's prompting guidance:
+ * XML-tagged sections for Anthropic, Markdown headings for OpenAI.
+ */
+export function getSystemInstructions({
+  mode,
+  model,
+  projectContext,
+}: SystemInstructionsOptions): string {
+  const modeConfig = getModeConfig(mode);
+  const rules = toolUsePolicy(modeConfig.allowedTools);
+  switch (model.provider) {
+    case "anthropic":
+      return anthropicPrompt(modeConfig, rules, projectContext);
+    case "openai":
+      return openaiPrompt(modeConfig, rules, projectContext);
+  }
+}
+
+type ModeConfig = ReturnType<typeof getModeConfig>;
+
+const INTRO =
+  "You are newcode, a coding agent working in the user's terminal. You inspect and change the user's project by calling tools. The tools run on the user's machine; you have no file system access of your own.";
+
+const CONVENTIONS =
+  "The project instructions below come from files in the user's repository and home directory. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.";
+
+/** The closing line: a report of changes, or a plan in read-only modes. */
+function finish(mode: ModeConfig): string {
+  const allowed: readonly ToolName[] = mode.allowedTools;
+  return allowed.includes("edit_file")
+    ? "When you finish, say briefly what you changed and how you checked it."
+    : "When you finish, give your findings and a concrete plan: the files to change and what to change in each.";
+}
+
+/** One rule of the tool-use policy, shown only when the mode has its tools. */
+type PolicyRule = { text: string; requires: readonly ToolName[] };
+
+const POLICY_RULES: readonly PolicyRule[] = [
+  {
+    text: "Read before you edit. Read a file, or the part you will change, before editing it, so edit_file's oldString matches the file exactly. Never guess at a file's contents.",
+    requires: ["edit_file"],
+  },
+  {
+    text: "Verify after you edit. Run the project's relevant test, typecheck or build with bash, read the result, and fix what you broke before finishing. If nothing can be run, re-read the changed lines.",
+    requires: ["edit_file", "bash"],
+  },
+  {
+    text: "Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.",
+    requires: [],
+  },
+  {
+    text: "Use edit_file for small changes, write_file for new files or full rewrites, and delete_file to remove a file.",
+    requires: ["edit_file", "write_file", "delete_file"],
+  },
+  {
+    text: "Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.",
+    requires: ["glob", "grep", "list_directory"],
+  },
+  {
+    text: "Check git_status, and git_diff for the files involved, before editing files the user may have changed.",
+    requires: ["git_status", "git_diff", "edit_file"],
+  },
+  {
+    text: "Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.",
+    requires: ["bash"],
+  },
+  {
+    text: "Use paths relative to the workspace; paths outside it are rejected.",
+    requires: [],
+  },
+];
+
+function toolUsePolicy(allowedTools: readonly ToolName[]): string[] {
+  return POLICY_RULES.filter((rule) =>
+    rule.requires.every((tool) => allowedTools.includes(tool)),
+  ).map((rule) => rule.text);
+}
+
+// Anthropic -------------------------------------------------------------------
+
+function anthropicPrompt(
+  mode: ModeConfig,
+  rules: readonly string[],
+  projectContext: ProjectContext | null,
 ): string {
-  const { label, instructions, allowedTools } = getModeConfig(mode);
+  const sections = [
+    INTRO,
+    tag(
+      "tool_use_policy",
+      [
+        "- If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response.",
+        ...rules.map((rule) => `- ${rule}`),
+      ].join("\n"),
+    ),
+    tag(
+      "mode",
+      [
+        `Current mode: ${mode.label}.`,
+        `Purpose: ${mode.instructions.purpose}`,
+        `Constraints: ${mode.instructions.constraints.join(" ")}`,
+        `Only use these tools in this mode: ${mode.allowedTools.join(", ")}.`,
+      ].join("\n"),
+      { name: mode.label },
+    ),
+  ];
 
-  const prompt = [
-    baseInstructions,
-    `Current mode: ${label}.`,
-    `Mode purpose: ${instructions.purpose}`,
-    `Mode constraints: ${instructions.constraints.join(" ")}`,
-    `Only use these tools in this mode: ${allowedTools.join(", ")}.`,
-  ].join(" ");
-  if (projectContext === null) {
-    return prompt;
+  if (projectContext !== null) {
+    if (projectContext.instructions.length > 0) {
+      sections.push(
+        tag(
+          "project_instructions",
+          [
+            CONVENTIONS,
+            ...projectContext.instructions.map((file) =>
+              tag("instructions", file.content, {
+                path: file.path,
+                scope: file.scope,
+              }),
+            ),
+          ].join("\n\n"),
+        ),
+      );
+    }
+    sections.push(
+      tag(
+        "environment",
+        [
+          ...environmentLines(projectContext.environment),
+          tag("directory_tree", projectContext.environment.tree),
+        ].join("\n"),
+      ),
+    );
   }
 
-  const files = projectContext.instructions.map(
-    (file) =>
-      `Instructions from ${file.path} (${file.scope}):\n${file.content}`,
-  );
-  const { environment } = projectContext;
-  return [
-    prompt,
-    ...files,
+  sections.push(finish(mode));
+  return sections.join("\n\n");
+}
+
+function tag(
+  name: string,
+  body: string,
+  attributes: Record<string, string> = {},
+): string {
+  const attributeText = Object.entries(attributes)
+    .map(([key, value]) => ` ${key}="${value.replaceAll('"', "&quot;")}"`)
+    .join("");
+  return `<${name}${attributeText}>\n${body}\n</${name}>`;
+}
+
+// OpenAI ----------------------------------------------------------------------
+
+function openaiPrompt(
+  mode: ModeConfig,
+  rules: readonly string[],
+  projectContext: ProjectContext | null,
+): string {
+  const sections = [
+    INTRO,
     [
-      "Environment:",
-      `Working directory: ${environment.workingDirectory}`,
-      `OS: ${environment.os}`,
-      `Date: ${environment.date}`,
-      `Directory tree:\n${environment.tree}`,
+      "# Tool use",
+      "- Make independent tool calls in parallel: when several reads or searches don't depend on each other, request them in the same step instead of one per step.",
+      ...rules.map((rule) => `- ${rule}`),
+      "- Keep going until the user's request is completely resolved before ending your turn. Only stop when the task is done or you need information only the user has.",
     ].join("\n"),
-  ].join("\n\n");
+    [
+      `# Mode: ${mode.label}`,
+      `- Purpose: ${mode.instructions.purpose}`,
+      `- Constraints: ${mode.instructions.constraints.join(" ")}`,
+      `- Only use these tools in this mode: ${mode.allowedTools.join(", ")}.`,
+    ].join("\n"),
+  ];
+
+  if (projectContext !== null) {
+    if (projectContext.instructions.length > 0) {
+      sections.push(
+        [
+          "# Project instructions",
+          CONVENTIONS,
+          ...projectContext.instructions.map(openaiInstructionFile),
+        ].join("\n\n"),
+      );
+    }
+    sections.push(
+      [
+        "# Environment",
+        ...environmentLines(projectContext.environment).map(
+          (line) => `- ${line}`,
+        ),
+        "",
+        "Directory tree:",
+        "```",
+        projectContext.environment.tree,
+        "```",
+      ].join("\n"),
+    );
+  }
+
+  sections.push(finish(mode));
+  return sections.join("\n\n");
+}
+
+/** Files can hold their own headings and fences, so mark where each ends. */
+function openaiInstructionFile(file: ProjectInstruction): string {
+  return [
+    `===== BEGIN ${file.path} (${file.scope}) =====`,
+    file.content,
+    `===== END ${file.path} =====`,
+  ].join("\n");
+}
+
+// Shared ----------------------------------------------------------------------
+
+function environmentLines(environment: ProjectEnvironment): string[] {
+  const lines = [
+    `Working directory: ${environment.workingDirectory}`,
+    `OS: ${environment.os}`,
+  ];
+  if (environment.shell !== null) {
+    lines.push(`Shell: ${environment.shell}`);
+  }
+  lines.push(`Date: ${environment.date} (when the session started)`);
+  if (environment.git === null) {
+    lines.push("Git: not a git repository");
+  } else {
+    lines.push(
+      `Git branch: ${environment.git.branch === null ? "none (detached HEAD)" : environment.git.branch}, ${environment.git.changedPaths} changed paths when the session started`,
+    );
+  }
+  return lines;
 }

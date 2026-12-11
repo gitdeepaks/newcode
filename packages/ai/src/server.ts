@@ -114,10 +114,11 @@ export function createCodingAgent(
 ) {
   const modelConfig = getCodingModel(modelId);
 
-  const instructions = getSystemInstructions(
+  const instructions = getSystemInstructions({
     mode,
-    options.projectContext ?? null,
-  );
+    model: modelConfig,
+    projectContext: options.projectContext ?? null,
+  });
   const { promptCache } = modelConfig.capabilities;
 
   return new ToolLoopAgent({

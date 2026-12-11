@@ -8,7 +8,10 @@ export {
   describeChatError,
   parseChatError,
 } from "./chat-error";
-export { getSystemInstructions } from "./instructions";
+export {
+  getSystemInstructions,
+  type SystemInstructionsOptions,
+} from "./instructions";
 export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {
   type AnthropicReasoningEffort,
