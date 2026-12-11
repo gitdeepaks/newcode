@@ -1,4 +1,5 @@
 import { getModeConfig, type Mode } from "./modes";
+import type { ProjectContext } from "./project-context/schema";
 
 const baseInstructions = [
   "You are a coding agent running inside a terminal CLI on the user's machine.",
@@ -13,14 +14,37 @@ const baseInstructions = [
   "Take a moment to reason briefly about what to do before acting.",
 ].join(" ");
 
-export function getSystemInstructions(mode: Mode): string {
+export function getSystemInstructions(
+  mode: Mode,
+  projectContext: ProjectContext | null = null,
+): string {
   const { label, instructions, allowedTools } = getModeConfig(mode);
 
-  return [
+  const prompt = [
     baseInstructions,
     `Current mode: ${label}.`,
     `Mode purpose: ${instructions.purpose}`,
     `Mode constraints: ${instructions.constraints.join(" ")}`,
     `Only use these tools in this mode: ${allowedTools.join(", ")}.`,
   ].join(" ");
+  if (projectContext === null) {
+    return prompt;
+  }
+
+  const files = projectContext.instructions.map(
+    (file) =>
+      `Instructions from ${file.path} (${file.scope}):\n${file.content}`,
+  );
+  const { environment } = projectContext;
+  return [
+    prompt,
+    ...files,
+    [
+      "Environment:",
+      `Working directory: ${environment.workingDirectory}`,
+      `OS: ${environment.os}`,
+      `Date: ${environment.date}`,
+      `Directory tree:\n${environment.tree}`,
+    ].join("\n"),
+  ].join("\n\n");
 }

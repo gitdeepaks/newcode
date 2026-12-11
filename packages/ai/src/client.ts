@@ -12,6 +12,10 @@ import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
 import { isToolName, type ToolName, type toolSpecs } from "./tools/specs";
 
 export {
+  type DiscoverProjectContextOptions,
+  discoverProjectContext,
+} from "./project-context/discover";
+export {
   bash,
   deleteFile,
   editFile,

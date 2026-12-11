@@ -194,6 +194,24 @@ describe("bash", () => {
   });
 });
 
+describe("git_status", () => {
+  test("names the branch of a repository without commits", async () => {
+    const init = Bun.spawn(["git", "init", "-q", "-b", "main"], {
+      cwd: workspace,
+    });
+    expect(await init.exited).toBe(0);
+    await writeWorkspaceFile("a.txt", "a");
+
+    const output = await buildMode()("git_status", {});
+
+    expect(output).toMatchObject({
+      branch: "main",
+      clean: false,
+      untracked: ["a.txt"],
+    });
+  });
+});
+
 describe("workspace sandbox", () => {
   test("rejects a relative path that escapes the workspace", async () => {
     const attempt = buildMode()("read_file", { path: "../outside.txt" });

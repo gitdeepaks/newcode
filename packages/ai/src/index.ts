@@ -28,5 +28,14 @@ export {
   openaiReasoningEffortSchema,
 } from "./models";
 export * from "./modes";
+export {
+  ENVIRONMENT_TREE_MAX_CHARS,
+  INSTRUCTION_FILE_MAX_CHARS,
+  PROJECT_INSTRUCTIONS_MAX_CHARS,
+  type ProjectContext,
+  type ProjectEnvironment,
+  type ProjectInstruction,
+  projectContextSchema,
+} from "./project-context/schema";
 export { allCodingTools, getCodingToolsForMode } from "./tools/registry";
 export * from "./tools/specs";

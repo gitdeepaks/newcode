@@ -25,6 +25,7 @@ import {
   getCodingModel,
 } from "./models";
 import { DEFAULT_MODE, type Mode } from "./modes";
+import type { ProjectContext } from "./project-context/schema";
 import { cachedSystemPrompt, withLastMessageCached } from "./prompt-cache";
 import {
   createRetryingFetch,
@@ -102,6 +103,8 @@ export type CodingAgentOptions = {
    */
   fetch?: typeof globalThis.fetch;
   clock?: RetryClock;
+  /** The workspace's instruction files and environment, from the CLI. */
+  projectContext?: ProjectContext | null;
 };
 
 export function createCodingAgent(
@@ -111,7 +114,10 @@ export function createCodingAgent(
 ) {
   const modelConfig = getCodingModel(modelId);
 
-  const instructions = getSystemInstructions(mode);
+  const instructions = getSystemInstructions(
+    mode,
+    options.projectContext ?? null,
+  );
   const { promptCache } = modelConfig.capabilities;
 
   return new ToolLoopAgent({

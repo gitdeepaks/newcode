@@ -16,6 +16,7 @@ import {
 } from "newcode-ai";
 import {
   createOnToolCall,
+  discoverProjectContext,
   validateCodingAgentMessages,
 } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
@@ -92,20 +93,23 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     setMode(routeState.mode);
   }, [routeState.mode, sessionId]);
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport<CodingAgentUIMessage>({
-        api: client.chat[":sessionId"]
-          .$url({ param: { sessionId } })
-          .toString(),
-        // `useChat` keeps one Chat instance for a stable id, so transport
-        // changes alone do not replace the underlying transport. Resolve the
-        // body lazily so each request sees the latest mode and model.
-        body: () => ({ mode: modeRef.current, modelId: modelIdRef.current }),
-        headers: getAuthHeaders,
+  const transport = useMemo(() => {
+    // Discovered once per session: the system prompt, and so the prompt
+    // cache, stay the same across the session's requests.
+    const projectContext = discoverProjectContext({ workspaceRoot });
+    return new DefaultChatTransport<CodingAgentUIMessage>({
+      api: client.chat[":sessionId"].$url({ param: { sessionId } }).toString(),
+      // `useChat` keeps one Chat instance for a stable id, so transport
+      // changes alone do not replace the underlying transport. Resolve the
+      // body lazily so each request sees the latest mode and model.
+      body: async () => ({
+        mode: modeRef.current,
+        modelId: modelIdRef.current,
+        projectContext: await projectContext,
       }),
-    [sessionId],
-  );
+      headers: getAuthHeaders,
+    });
+  }, [sessionId]);
 
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them

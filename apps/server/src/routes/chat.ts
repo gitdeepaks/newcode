@@ -20,6 +20,7 @@ import {
   isEmptyMessage,
   modeSchema,
   parseChatError,
+  projectContextSchema,
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
@@ -41,6 +42,8 @@ const chatRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
   mode: modeSchema,
   modelId: codingModelIdSchema,
+  // CLIs from before Day 3 send none.
+  projectContext: projectContextSchema.nullable().default(null),
 });
 const placeholderRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
@@ -56,7 +59,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
     zValidator("json", chatRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages, mode, modelId } = c.req.valid("json");
+      const { messages, mode, modelId, projectContext } = c.req.valid("json");
       const userId = c.get("userId");
       const model = getCodingModel(modelId);
       const missingApiKey = getMissingProviderApiKey(model.provider);
@@ -104,7 +107,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         );
       }
 
-      const agent = createCodingAgent(mode, modelId);
+      const agent = createCodingAgent(mode, modelId, { projectContext });
 
       // Persist only the tail of the messages array — the rest is prior history
       // already written on previous turns. Upsert keyed by UIMessage.id so a
