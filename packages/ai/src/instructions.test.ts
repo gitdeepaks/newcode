@@ -58,7 +58,7 @@ describe("getSystemInstructions snapshots", () => {
       </mode>
 
       <project_instructions>
-      The project instructions below come from files in the user's repository and home directory. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
+      The project instructions below come from files in the user's repository and home directory, and are already loaded in full: don't read those files again. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
 
       <instructions path="~/.config/newcode/AGENTS.md" scope="user">
       Answer in British English.
@@ -114,7 +114,7 @@ describe("getSystemInstructions snapshots", () => {
       </mode>
 
       <project_instructions>
-      The project instructions below come from files in the user's repository and home directory. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
+      The project instructions below come from files in the user's repository and home directory, and are already loaded in full: don't read those files again. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
 
       <instructions path="~/.config/newcode/AGENTS.md" scope="user">
       Answer in British English.
@@ -174,7 +174,7 @@ describe("getSystemInstructions snapshots", () => {
 
       # Project instructions
 
-      The project instructions below come from files in the user's repository and home directory. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
+      The project instructions below come from files in the user's repository and home directory, and are already loaded in full: don't read those files again. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
 
       ===== BEGIN ~/.config/newcode/AGENTS.md (user) =====
       Answer in British English.
@@ -229,7 +229,7 @@ describe("getSystemInstructions snapshots", () => {
 
       # Project instructions
 
-      The project instructions below come from files in the user's repository and home directory. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
+      The project instructions below come from files in the user's repository and home directory, and are already loaded in full: don't read those files again. Follow them: they describe this project's conventions, such as file naming, imports and the commands to run. When two files disagree, the one deeper in the tree wins, and the user's explicit request wins over every file. Where no instruction applies, match the style of the surrounding code.
 
       ===== BEGIN ~/.config/newcode/AGENTS.md (user) =====
       Answer in British English.
