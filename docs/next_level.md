@@ -283,7 +283,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D1 🔥 ✅ | Foundation         | `bun test`, Biome, PR CI, strict TS, GLOSSARY.md, ADR-0001                               | Stale docs     |
 | D1.5 ✅ | Eval baseline       | 5-task eval v0, results in `docs/results.md`, 429 check                                  | Unmeasured scorecard |
 | D2 ✅   | Agent loop           | `buildModelContext()`, per-model limits, prompt caching, retries, honest routing         | C1 C2 C3 C4 C9 |
-| D3     | Project context      | AGENTS.md discovery and environment block                                                | C10            |
+| D3 ✅   | Project context      | AGENTS.md discovery and environment block                                                | C10            |
 | D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
 | D5     | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
 | D6 🔥  | Permissions          | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
@@ -472,7 +472,22 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 
 ---
 
-### Day 3: Project context
+### Day 3: Project context ✅ Complete
+
+> **Status: complete (2026-12-11).** Merged to `master` in PR #13 (`a3f32ff`). Details in `docs/handoffs/day-03.md`.
+>
+> - All 4 "Must ship" items delivered: `discoverProjectContext` in the CLI (AGENTS.md/CLAUDE.md and `.newcode/instructions.md` from the git root down, the user's own file, an environment block, size caps); `projectContext` in the chat body with a shared Zod schema; provider-aware `getSystemInstructions({ mode, model, projectContext })` with an explicit tool-use policy and hand-reviewed inline snapshots; and `/init`. Also fixed `git_status` naming the branch "No commits yet on main", and the agent re-reading `AGENTS.md` that was already in its prompt. CI green; `bun run verify` passes (165 tests).
+> - Acceptance met: in a worktree of this repo, Sonnet added `format-bytes.ts` with extensionless imports and ran `biome check` as `AGENTS.md` asks. A control run without project context also used kebab-case, copied from nearby files, so this task can't show the instructions caused it.
+> - Control test (Haiku): a tiny repo whose `AGENTS.md` asks for snake_case filenames and a license header line, the same prompt with and without project context:
+>
+>   | Run | New file | `// SPDX-License-Identifier: MIT` header |
+>   | --- | --- | --- |
+>   | With project context | `src/reverse_string.ts` | yes |
+>   | Without | `src/reverseString.ts` | no |
+>
+> - Haiku eval at `680d056`: 5/5 at $0.12 (D2 mean 5/5 at $0.17). `/init`'s prompt on gpt-5.5 wrote an accurate `AGENTS.md` without inventing commands.
+> - **Still needs a human check:** typing `/init` in the TUI (no tmux on the dev machine). The command shares `useStartSession` with the home screen, and its prompt and mode were tested through a driver, but nobody has run it from the app.
+> - Found: connection errors (`ECONNRESET`, a 2-minute hang) aren't retried; moved into Day 4 as item 5.
 
 **Goal:** the agent follows each repo's conventions, as opencode and Claude Code do.
 
