@@ -431,7 +431,7 @@ Each day has the same shape: **Goal → Must ship → Not today → Seams and te
 >   | Haiku 4.5 | 2/5 | 5/5 (15/15) | $0.62 | $0.17 | 100% → 24% |
 >
 >   `long-file` and `shapes-perimeter`, the C1 loops, now pass on both models. No 429s and no `length` stops in any run.
-> - **Still needs a human check:** the CLI's new per-kind toast (`describeChatError`) was not looked at in the TUI (no tmux on the dev machine). It is typed and unit-tested, and the same JSON reached the CLI's chat end to end (a bad provider key gave `502 {"kind":"auth",…}`), but nobody has seen it rendered. Real 429, 529 and context-overflow errors were tested only against the fake provider.
+> - **Human check done (2026-12-11):** the user confirmed the CLI's new per-kind toast (`describeChatError`) renders correctly in the TUI. Real 429, 529 and context-overflow errors were tested only against the fake provider.
 > - Open question answered: a turn that fails before streaming should cost 0 credits. Today it still costs 1; the fix is Day 5 item 7.
 
 **Goal:** the agent remembers the task and can produce real output.
@@ -805,6 +805,7 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 11. **Repo map / semantic index** for large repos (tree-sitter symbols plus ripgrep) offered to the agent as a tool.
 12. **Desktop/web client** reusing the same server and RPC.
 13. **Repeated-tool-call detector**: when the agent calls the same tool with the same input 3 times, add a warning to that tool result so the model notices it is looping. In D1.5, Sonnet re-read the same files every 3 requests without noticing.
+14. **Network-error retries and a request timeout** (finishes C3; small, fold into any day): D2's retry policy acts on HTTP statuses only, so a `fetch` that throws (`ECONNRESET`) or a connection that hangs is neither retried nor timed out. In a D3 eval run a Haiku request hung for 2 minutes, then failed with `ECONNRESET`. Retry connection errors before the first chunk under the same backoff and 10 s budget, and time out a request that sends no first byte within a set limit.
 
 ---
 
