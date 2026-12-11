@@ -5,7 +5,11 @@ import {
   type ToolResultPart,
 } from "ai";
 import { type CodingModelId, getCodingModel } from "newcode-ai";
-import { createRunTool, type RunTool } from "newcode-ai/client";
+import {
+  createRunTool,
+  discoverProjectContext,
+  type RunTool,
+} from "newcode-ai/client";
 import { buildModelContext, createCodingAgent } from "newcode-ai/server";
 import { z } from "zod";
 import { errorMessage } from "./result";
@@ -130,7 +134,16 @@ export async function runAgent({
   modelId: CodingModelId;
   maxOutputTokens: number;
 }): Promise<AgentRun> {
-  const agent = createCodingAgent(task.mode, modelId, { maxOutputTokens });
+  // As the CLI sends it, minus the user's own files: results shouldn't
+  // depend on whose machine runs the eval.
+  const projectContext = await discoverProjectContext({
+    workspaceRoot: workDir,
+    homeDir: null,
+  });
+  const agent = createCodingAgent(task.mode, modelId, {
+    maxOutputTokens,
+    projectContext,
+  });
   const model = getCodingModel(modelId);
   const runTool = createRunTool({ workspaceRoot: workDir, mode: task.mode });
   const signal = AbortSignal.timeout(task.timeoutMs);

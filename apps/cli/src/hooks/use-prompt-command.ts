@@ -1,5 +1,5 @@
 import { useRenderer } from "@opentui/react";
-import { DEFAULT_MODE } from "newcode-ai";
+import { DEFAULT_MODE, INIT_MODE, INIT_PROMPT } from "newcode-ai";
 import open from "open";
 import { createElement } from "react";
 import { useNavigate } from "react-router";
@@ -15,12 +15,14 @@ import { client } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import type { ChatLocationState } from "../routes/state";
+import { useStartSession } from "./use-start-session";
 
 export function usePromptCommand() {
   const navigate = useNavigate();
   const renderer = useRenderer();
   const { closeDialog, openDialog } = useDialog();
   const { modelId, setModelId } = useModelSelection();
+  const startSession = useStartSession();
 
   async function login() {
     try {
@@ -140,6 +142,10 @@ export function usePromptCommand() {
         return;
       case "/new":
         navigate("/", { replace: true });
+        return;
+      case "/init":
+        // A fresh session, so the request isn't mixed into another task.
+        void startSession({ prompt: INIT_PROMPT, mode: INIT_MODE });
         return;
       case "/sessions":
         openDialog({

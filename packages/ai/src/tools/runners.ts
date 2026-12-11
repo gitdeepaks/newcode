@@ -420,7 +420,11 @@ async function getGitBranch(workspaceRoot: string): Promise<string> {
 
 function parseGitStatusBranch(line: string | undefined): string {
   if (!line?.startsWith("## ")) return "";
-  const branchText = line.slice(3);
+  // A repository without commits says "No commits yet on main" (older git:
+  // "Initial commit on main").
+  const branchText = line
+    .slice(3)
+    .replace(/^(No commits yet|Initial commit) on /, "");
   const upstreamIndex = branchText.indexOf("...");
   if (upstreamIndex !== -1) return branchText.slice(0, upstreamIndex);
   const detachedPrefix = "HEAD (no branch)";

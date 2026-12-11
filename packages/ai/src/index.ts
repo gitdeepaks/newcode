@@ -8,7 +8,11 @@ export {
   describeChatError,
   parseChatError,
 } from "./chat-error";
-export { getSystemInstructions } from "./instructions";
+export { INIT_MODE, INIT_PROMPT } from "./init-prompt";
+export {
+  getSystemInstructions,
+  type SystemInstructionsOptions,
+} from "./instructions";
 export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {
   type AnthropicReasoningEffort,
@@ -28,5 +32,14 @@ export {
   openaiReasoningEffortSchema,
 } from "./models";
 export * from "./modes";
+export {
+  ENVIRONMENT_TREE_MAX_CHARS,
+  INSTRUCTION_FILE_MAX_CHARS,
+  PROJECT_INSTRUCTIONS_MAX_CHARS,
+  type ProjectContext,
+  type ProjectEnvironment,
+  type ProjectInstruction,
+  projectContextSchema,
+} from "./project-context/schema";
 export { allCodingTools, getCodingToolsForMode } from "./tools/registry";
 export * from "./tools/specs";

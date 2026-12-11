@@ -28,6 +28,10 @@ _Avoid_: iteration, round, round-trip
 The messages actually sent to the model for one **Step**: the system prompt, the first user **Message** and the current **Turn** in full, with older **Tool Call** outputs replaced by `[output pruned]` once the history passes the model's token budget. Built by `buildModelContext`; the stored **Session** history is never changed.
 _Avoid_: context window (that is the model's limit), history
 
+**Project Context**:
+What the CLI tells the model about the **Workspace** at the start of a **Session**: the instruction files that apply (`AGENTS.md` or `CLAUDE.md` from the git root down to the **Workspace**, `.newcode/instructions.md`, and the user's own file) and an environment block (directory, OS, shell, date, git branch, directory tree). Collected by `discoverProjectContext`, sent with every chat request, and rendered into the system prompt.
+_Avoid_: rules, memory, system prompt (the prompt includes it)
+
 **Chat Error**:
 Why a **Turn** failed, as one of `rate_limited`, `overloaded`, `context_overflow`, `auth` or `unknown`. The server sends it as JSON (with an HTTP status before the stream starts, as the stream's error text after); the CLI shows it as a toast saying what to do next.
 _Avoid_: API error, stream error

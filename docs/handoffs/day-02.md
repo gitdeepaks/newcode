@@ -75,9 +75,9 @@ relying on them.
 
 ## Not checked
 
-- The OpenTUI screen itself was not driven (no tmux on this machine); the
-  toast change is a small swap from a string to `describeChatError`, typed
-  and unit-tested, but nobody has seen it rendered.
+- The OpenTUI screen itself was not driven (no tmux on this machine).
+  Update 2026-12-11: the user confirmed the per-kind toast renders
+  correctly in the TUI.
 - A real 429, 529 or context overflow; these are covered only by the fake
   provider.
 
