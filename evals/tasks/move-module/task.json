@@ -1,0 +1,12 @@
+{
+  "id": "move-module",
+  "title": "Move, rename and re-shape a module used in 24 files",
+  "prompt": "Move `src/utils/money.ts` to `src/pricing/format-price.ts` and change its API: rename `formatMoney` to `formatPrice` and make it take one options object, `formatPrice({ cents, currency, showSymbol })`, with `showSymbol` still optional and true by default; rename `parseMoney` to `parsePrice`, which still takes just the text, `parsePrice(text)`. `src/utils/index.ts` must keep exporting both functions, under their new names. Update every import, call and test in the repo to the new path and API, and delete the old file. Don't leave aliases or wrappers for the old names. Rename `test/money.test.ts` to `test/format-price.test.ts`. No label's text may change, and `bun test` must pass.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["D4"],
+  "timeoutMs": 1200000,
+  "maxRequests": 80,
+  "contextBudgetTokens": 20000,
+  "solutionDeletes": ["src/utils/money.ts", "test/money.test.ts"]
+}

@@ -44,6 +44,23 @@ describe("loadTask", () => {
     });
   });
 
+  test("reads a lone prompt as one turn, and a list as it is", async () => {
+    const { prompt, ...rest } = validConfig;
+    const single = await loadTask(await taskDir(validConfig));
+    const several = await loadTask(
+      await taskDir({ ...rest, turns: ["First.", "Then this."] }),
+    );
+
+    expect(single.ok && single.value.turns).toEqual([prompt]);
+    expect(several.ok && several.value.turns).toEqual(["First.", "Then this."]);
+  });
+
+  test("rejects a task with both a prompt and turns", async () => {
+    const dir = await taskDir({ ...validConfig, turns: ["Again."] });
+
+    expect((await loadTask(dir)).ok).toBe(false);
+  });
+
   test("finds the optional checks and solution directories", async () => {
     const dir = await taskDir(validConfig, {
       "fixture/README.md": "demo\n",

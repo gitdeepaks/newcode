@@ -13,6 +13,7 @@
       "!**/release",
       "!.claude/skills",
       "!skills-lock.json",
+      "!evals/tasks/whitespace-edit/*/src",
       "!**/*.md"
     ]
   },

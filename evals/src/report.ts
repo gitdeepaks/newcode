@@ -1,4 +1,8 @@
-import type { CodingModelConfig, CodingModelId } from "newcode-ai";
+import {
+  type CodingModelConfig,
+  type CodingModelId,
+  usageCostUsd,
+} from "newcode-ai";
 import type { TaskResult } from "./evaluate";
 import type { RequestRecord } from "./run-agent";
 
@@ -70,26 +74,17 @@ function addKnown(total: number, value: number | null): number {
   return value === null ? total : total + value;
 }
 
-/**
- * Provider cost in USD from the registry's per-million-token prices: uncached
- * input, cache reads and cache writes each at their own price, plus output.
- * A model with no price for cache reads or writes is charged its full input
- * price for them.
- */
+/** Provider cost in USD, priced the way the product prices a session. */
 export function costUsd(
   pricing: CodingModelConfig["pricing"],
   usage: UsageTotals,
 ): number {
-  const input = pricing.inputUsdPerMillionTokens;
-  const cacheRead = pricing.cachedInputUsdPerMillionTokens ?? input;
-  const cacheWrite = pricing.cacheWriteUsdPerMillionTokens ?? input;
-  return (
-    (usage.uncachedInputTokens * input +
-      usage.cacheReadTokens * cacheRead +
-      usage.cacheWriteTokens * cacheWrite +
-      usage.outputTokens * pricing.outputUsdPerMillionTokens) /
-    1_000_000
-  );
+  return usageCostUsd(pricing, {
+    inputTokens: usage.inputTokens,
+    cachedInputTokens: usage.cacheReadTokens,
+    cacheWriteTokens: usage.cacheWriteTokens,
+    outputTokens: usage.outputTokens,
+  });
 }
 
 export function summarizeModelRun(run: ModelRun): ModelRunSummary {
@@ -99,13 +94,23 @@ export function summarizeModelRun(run: ModelRun): ModelRunSummary {
     passed: run.tasks.filter((task) => task.passed).length,
     total: run.tasks.length,
     usage,
-    costUsd: costUsd(run.pricing, usage),
+    costUsd: costUsd(run.pricing, usage) + compactionCostUsd(run.tasks),
     wallTimeMs: run.tasks.reduce((sum, task) => sum + task.wallTimeMs, 0),
     rateLimited: requests.filter((record) => record.outcome === "rate_limited")
       .length,
     lengthStops: requests.filter((record) => record.finishReason === "length")
       .length,
   };
+}
+
+function compactionCostUsd(tasks: readonly TaskResult[]): number {
+  return tasks
+    .flatMap((task) => task.compactions)
+    .reduce(
+      (total, { result }) =>
+        result === null ? total : total + result.usage.costUsd,
+      0,
+    );
 }
 
 export const RESULTS_HEADER = `# Eval results
@@ -155,8 +160,8 @@ function formatModelDetails(run: ModelRun): string[] {
   const lines: string[] = [
     `<details><summary>${run.modelId}, max output ${formatCount(run.maxOutputTokens)}: tasks and per-request data</summary>`,
     "",
-    "| Task | Passed | Requests (model calls) | Tool calls (failed) | 429s | Wall time | Error |",
-    "| ---- | ------ | ---------------------- | ------------------- | ---- | --------- | ----- |",
+    "| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |",
+    "| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |",
   ];
   for (const task of run.tasks) {
     const rateLimited = task.requests.filter(
@@ -167,8 +172,11 @@ function formatModelDetails(run: ModelRun): string[] {
     const failedToolCalls = task.toolCalls.filter(
       (call) => call.error !== null,
     ).length;
+    const failedCompactions = task.compactions.filter(
+      ({ result }) => result === null,
+    ).length;
     lines.push(
-      `| ${task.taskId} | ${task.passed ? "yes" : "no"} | ${requestCount(task.requests)} (${task.requests.length}) | ${task.toolCalls.length} (${failedToolCalls}) | ${rateLimited} | ${formatDuration(task.wallTimeMs)} | ${escapeCell(error)} |`,
+      `| ${task.taskId} | ${task.passed ? "yes" : "no"} | ${requestCount(task.requests)} (${task.requests.length}) | ${task.toolCalls.length} (${failedToolCalls}) | ${task.compactions.length} (${failedCompactions}) | ${rateLimited} | ${formatDuration(task.wallTimeMs)} | ${escapeCell(error)} |`,
     );
   }
 

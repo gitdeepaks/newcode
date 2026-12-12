@@ -9,7 +9,8 @@ function task(overrides: Partial<EvalTask> = {}): EvalTask {
   return {
     id: "demo",
     title: "Demo",
-    prompt: "Do the thing.",
+    turns: ["Do the thing."],
+    solutionDeletes: [],
     mode: "build",
     testCommand: ["bun", "test"],
     targets: [],
