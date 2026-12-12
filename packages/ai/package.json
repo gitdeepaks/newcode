@@ -10,6 +10,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.120",
     "@ai-sdk/openai": "^4.0.134",
+    "@vscode/ripgrep": "^1.18.0",
     "ai": "^7.1.5",
     "zod": "^4.4.3"
   },

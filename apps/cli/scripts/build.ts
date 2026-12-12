@@ -2,7 +2,8 @@ const result = await Bun.build({
   entrypoints: ["src/index.tsx"],
   outdir: "dist",
   target: "bun",
-  external: ["@opentui/*", "react", "react-reconciler"],
+  // @vscode/ripgrep finds its binary next to its own files.
+  external: ["@opentui/*", "@vscode/ripgrep", "react", "react-reconciler"],
   define: {
     BUILD_SERVER_URL:
       process.env.SERVER_URL === undefined

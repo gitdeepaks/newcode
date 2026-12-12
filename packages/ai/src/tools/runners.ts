@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { resolveWithinWorkspace } from "../workspace";
+import { ripgrepPath } from "./ripgrep";
 import type {
   BashInput,
   BashOutput,
@@ -231,7 +232,7 @@ async function globWithRipgrep(
   pattern: string,
 ): Promise<GlobOutput> {
   const args = ["--files", "--glob", pattern, "--", target];
-  const proc = Bun.spawn(["rg", ...args], {
+  const proc = Bun.spawn([await ripgrepPath(), ...args], {
     cwd: workspaceRoot,
     stdout: "pipe",
     stderr: "pipe",
@@ -318,6 +319,8 @@ export async function grep(
   const args = [
     "--line-number",
     "--no-heading",
+    // Left out by default when the target is a single file.
+    "--with-filename",
     "--color=never",
     "--max-count=50",
   ];
@@ -325,7 +328,7 @@ export async function grep(
   if (input.glob) args.push("--glob", input.glob);
   args.push("--", input.pattern, target);
 
-  const proc = Bun.spawn(["rg", ...args], {
+  const proc = Bun.spawn([await ripgrepPath(), ...args], {
     cwd: workspaceRoot,
     stdout: "pipe",
     stderr: "pipe",
