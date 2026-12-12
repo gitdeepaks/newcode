@@ -23,6 +23,7 @@
     "@newcode/shared": "workspace:*",
     "@opentui/core": "^0.2.1",
     "@opentui/react": "^0.2.1",
+    "@vscode/ripgrep": "^1.18.0",
     "ai": "^7.1.5",
     "date-fns": "^4.1.0",
     "hono": "^4.12.17",

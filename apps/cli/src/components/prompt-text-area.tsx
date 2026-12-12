@@ -103,7 +103,7 @@ export function PromptTextArea({
     return false;
   };
 
-  const { isActiveLayer } = useTuiLayer({ onKey: handleKey });
+  const { isFocused } = useTuiLayer({ onKey: handleKey, takesFocus: true });
 
   function handleSubmit() {
     if (disabled) {
@@ -242,7 +242,7 @@ export function PromptTextArea({
           onSubmit={handleSubmit}
           placeholder={placeholder}
           height={2}
-          focused={isActiveLayer && !disabled}
+          focused={isFocused && !disabled}
           keyBindings={[
             { name: "return", action: "submit" },
             { name: "return", shift: true, action: "newline" },

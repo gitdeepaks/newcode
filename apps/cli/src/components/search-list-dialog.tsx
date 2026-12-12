@@ -89,7 +89,8 @@ export function SearchListDialog<TId extends string = string>({
     onActiveOptionChange?.(option);
   }, [activeOptionIndex, onActiveOptionChange, visibleOptions]);
 
-  const { isActiveLayer } = useTuiLayer({
+  const { isFocused } = useTuiLayer({
+    takesFocus: true,
     onKey: useCallback(
       ((key) => {
         if (visibleOptions.length === 0) {
@@ -131,7 +132,7 @@ export function SearchListDialog<TId extends string = string>({
           ref={inputRef}
           onInput={(value) => updateSearch(value)}
           placeholder={placeholder}
-          focused={isActiveLayer}
+          focused={isFocused}
           backgroundColor={dialogColors.background}
           focusedBackgroundColor={dialogColors.background}
           textColor={theme.text}
