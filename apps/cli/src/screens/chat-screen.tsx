@@ -70,8 +70,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const [messageModes, setMessageModes] = useState(
     () => new Map<string, Mode>(),
   );
+  // Null: a model no longer in the registry, so its reply has no label.
   const [messageModels, setMessageModels] = useState(
-    () => new Map<string, CodingModelId>(),
+    () => new Map<string, CodingModelId | null>(),
   );
   const [messageDurations, setMessageDurations] = useState(
     () => new Map<string, number>(),
@@ -293,11 +294,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       );
       setMessageModels(
         new Map(
-          messages.flatMap((message, index) => {
-            const parsedModel = codingModelIdSchema.safeParse(
+          messages.map((message, index) => {
+            const model = codingModelIdSchema.safeParse(
               data.messages[index]?.model,
             );
-            return parsedModel.success ? [[message.id, parsedModel.data]] : [];
+            return [message.id, model.success ? model.data : null];
           }),
         ),
       );
@@ -558,7 +559,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                   message={message}
                   width={contentWidth}
                   mode={messageModes.get(message.id) ?? mode}
-                  modelId={messageModels.get(message.id)}
+                  modelId={messageModels.get(message.id) ?? undefined}
                   durationMs={messageDurations.get(message.id)}
                   streaming={
                     isStreaming && message === messages[messages.length - 1]

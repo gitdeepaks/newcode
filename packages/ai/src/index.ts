@@ -36,6 +36,7 @@ export {
   getCodingModel,
   type OpenAIReasoningEffort,
   openaiReasoningEffortSchema,
+  savedCodingModelIdSchema,
 } from "./models";
 export * from "./modes";
 export {

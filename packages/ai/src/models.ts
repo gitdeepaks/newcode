@@ -15,6 +15,26 @@ export const codingModelIds = [
 export const codingModelProviderSchema = z.enum(codingModelProviders);
 export const codingModelIdSchema = z.enum(codingModelIds);
 
+/** Models that left the registry, and who takes over: same provider, same role. */
+const RETIRED_MODEL_SUCCESSORS = new Map<string, CodingModelId>([
+  ["gpt-5.5", "gpt-6.2-sol"],
+  ["gpt-5.5-pro", "gpt-6.3-astra"],
+  ["gpt-5.4", "gpt-6.2-sol"],
+  ["gpt-5.4-pro", "gpt-6.3-astra"],
+  ["gpt-5.1", "gpt-6.2-sol"],
+  ["claude-sonnet-4-6", "claude-sonnet-5-5"],
+  ["claude-haiku-4-5", "claude-haiku-5-5"],
+]);
+
+/**
+ * A model id the user saved earlier. A retired one becomes its successor, so
+ * an update never moves someone to a provider they didn't choose.
+ */
+export const savedCodingModelIdSchema = z
+  .string()
+  .transform((id) => RETIRED_MODEL_SUCCESSORS.get(id) ?? id)
+  .pipe(codingModelIdSchema);
+
 /** Anthropic's `effort` levels. Not every model accepts every level. */
 export const anthropicReasoningEffortSchema = z.enum([
   "low",
