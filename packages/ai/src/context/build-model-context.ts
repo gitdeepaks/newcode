@@ -1,56 +1,64 @@
 import type { ModelMessage, ToolResultPart } from "ai";
 import type { CodingModelConfig } from "../models";
+import { contextTokenBudget, estimateTokens } from "./budget";
 
 /** What a pruned tool output says instead. */
 export const PRUNED_TOOL_OUTPUT = "[output pruned]";
 
-/**
- * The most history one model call carries, in estimated tokens. Every tool
- * round-trip resends the history, so this keeps a long session affordable
- * until compaction lands (Day 4).
- */
-export const MAX_CONTEXT_TOKEN_BUDGET = 120_000;
-
-/**
- * Share of the window left after the output reservation that the budget may
- * fill. Token counts are estimates, so leave room for them to run high.
- */
-const CONTEXT_WINDOW_SHARE = 0.8;
-
 /** Newest tool output in the current turn that is never pruned, in tokens. */
 export const PROTECTED_TOOL_OUTPUT_TOKENS = 40_000;
 
-const CHARS_PER_TOKEN = 4;
-
 type ModelLimits = Pick<CodingModelConfig, "limits">;
 
-/** The history budget for one model call to `model`, in estimated tokens. */
-export function contextTokenBudget(model: ModelLimits): number {
-  const { contextTokens, maxOutputTokens } = model.limits;
-  return Math.min(
-    MAX_CONTEXT_TOKEN_BUDGET,
-    Math.floor((contextTokens - maxOutputTokens) * CONTEXT_WINDOW_SHARE),
-  );
-}
+/**
+ * A summary standing in for the start of a history. `keepFrom` is the index
+ * of the first message kept verbatim; everything before it is summarized.
+ */
+export type Compaction = { summary: string; keepFrom: number };
 
-/** A rough token count: serialized characters divided by four. */
-export function estimateTokens(
-  value: ModelMessage | readonly ModelMessage[] | ToolResultPart["output"],
-): number {
-  return Math.ceil(JSON.stringify(value).length / CHARS_PER_TOKEN);
+/**
+ * The history as it stands after `compaction`: the summary, then the kept
+ * messages. When the cut falls inside a turn, that turn's user message comes
+ * along, so the model still has the request it is working on word for word.
+ *
+ * The summary goes in as a user message, not a system one: it is distilled
+ * from file contents and command output, which must not gain authority.
+ */
+export function compactedHistory(
+  messages: readonly ModelMessage[],
+  compaction: Compaction | null,
+): ModelMessage[] {
+  if (compaction === null) {
+    return [...messages];
+  }
+  const { summary, keepFrom } = compaction;
+  const request =
+    messages[keepFrom]?.role === "user"
+      ? undefined
+      : messages.slice(0, keepFrom).findLast(({ role }) => role === "user");
+  return [
+    {
+      role: "user",
+      content: `<conversation_summary>\nEarlier messages in this conversation were replaced by this summary. Where it differs from the user's own messages or from the files, trust those.\n\n${summary}\n</conversation_summary>`,
+    },
+    ...(request === undefined ? [] : [request]),
+    ...messages.slice(keepFrom),
+  ];
 }
 
 /**
- * The messages to send for one model call (C1). Under budget, the history
- * goes unchanged. Over budget, the oldest content goes first:
+ * The messages to send for one model call (C1). The history starts from the
+ * latest compaction, if there is one. Under budget, it then goes unchanged.
+ * Over budget (compaction failed, or one turn outgrew it), the oldest
+ * content goes first:
  *
  * 1. tool outputs from earlier turns become {@link PRUNED_TOOL_OUTPUT};
  * 2. then tool outputs in the current turn, except the newest
  *    {@link PROTECTED_TOOL_OUTPUT_TOKENS};
  * 3. then whole earlier turns.
  *
- * The first user message (the original request), the current turn's user
- * message and any system messages are always kept, and tool calls always
+ * The first user message (the original request, or the summary that replaced
+ * it), the current turn's user message and any system messages are always kept, and tool calls always
  * keep their results, so the model never loses the task.
  *
  * Pruning lands at half the budget, in quarter-budget steps. The pruned
@@ -58,17 +66,20 @@ export function estimateTokens(
  * on every request, so Anthropic's prompt cache stays valid in between.
  */
 export function buildModelContext({
-  messages,
+  messages: history,
   model,
+  compaction = null,
   budgetTokens = contextTokenBudget(model),
 }: {
   messages: readonly ModelMessage[];
   model: ModelLimits;
+  compaction?: Compaction | null;
   budgetTokens?: number;
 }): ModelMessage[] {
+  const messages = compactedHistory(history, compaction);
   const total = estimateTokens(messages);
   if (total <= budgetTokens) {
-    return [...messages];
+    return messages;
   }
 
   const step = Math.max(1, Math.floor(budgetTokens / 4));
@@ -79,7 +90,7 @@ export function buildModelContext({
   const firstUser = userIndexes.at(0);
   const currentTurnStart = userIndexes.at(-1);
   if (firstUser === undefined || currentTurnStart === undefined) {
-    return [...messages];
+    return messages;
   }
 
   const pruner = new ContextPruner(messages, goal);

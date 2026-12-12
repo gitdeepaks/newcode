@@ -109,10 +109,10 @@ describe("getCodingProviderOptions", () => {
 
   test("OpenAI models send their reasoning effort", () => {
     expect(getCodingProviderOptions(getCodingModel("gpt-5.5"))).toEqual({
-      openai: { reasoningEffort: "medium" },
+      openai: { forceReasoning: true, reasoningEffort: "medium" },
     });
     expect(getCodingProviderOptions(getCodingModel("gpt-5.5-pro"))).toEqual({
-      openai: { reasoningEffort: "high" },
+      openai: { forceReasoning: true, reasoningEffort: "high" },
     });
   });
 });

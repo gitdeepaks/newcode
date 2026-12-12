@@ -8,11 +8,17 @@ export {
   describeChatError,
   parseChatError,
 } from "./chat-error";
+export { contextTokenBudget, shouldCompact } from "./context/budget";
 export { INIT_MODE, INIT_PROMPT } from "./init-prompt";
 export {
   getSystemInstructions,
   type SystemInstructionsOptions,
 } from "./instructions";
+export {
+  type HistoryAnchor,
+  type MessageMetadata,
+  messageMetadataSchema,
+} from "./message-metadata";
 export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {
   type AnthropicReasoningEffort,
@@ -43,3 +49,11 @@ export {
 } from "./project-context/schema";
 export { allCodingTools, getCodingToolsForMode } from "./tools/registry";
 export * from "./tools/specs";
+export {
+  addUsage,
+  NO_USAGE,
+  type TokenUsage,
+  tokenUsageSchema,
+  toTokenUsage,
+  usageCostUsd,
+} from "./usage";

@@ -5,6 +5,7 @@ import type {
   UIMessage,
 } from "ai";
 import { validateUIMessages } from "ai";
+import { messageMetadataSchema } from "./message-metadata";
 import type { Mode } from "./modes";
 import type { CodingAgentUIMessage } from "./server";
 import type { ToolOutput } from "./tools/definition";
@@ -84,6 +85,7 @@ export async function validateCodingAgentMessages(
 
   return validateUIMessages<CodingAgentUIMessage>({
     messages,
+    metadataSchema: messageMetadataSchema.optional(),
     tools: allCodingTools,
   });
 }
