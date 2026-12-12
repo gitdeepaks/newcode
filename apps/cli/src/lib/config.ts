@@ -6,7 +6,8 @@ import { z } from "zod";
 import { type ThemeName, themeNames } from "./theme-names";
 
 const configSchema = z.object({
-  modelId: codingModelIdSchema.optional(),
+  // A model can leave the registry; that must not cost the other settings.
+  modelId: codingModelIdSchema.optional().catch(undefined),
   themeName: z.enum(themeNames).optional(),
 });
 

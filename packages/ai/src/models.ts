@@ -10,7 +10,7 @@ export const codingModelIds = [
   "claude-sonnet-4-6",
   "claude-haiku-4-5",
   "gpt-5.1",
-  "gpt-5-nano",
+  "gpt-6-luna",
 ] as const;
 
 export const codingModelProviderSchema = z.enum(codingModelProviders);
@@ -98,7 +98,8 @@ export type OpenAIReasoningEffort = z.infer<typeof openaiReasoningEffortSchema>;
 
 // Limits and prices: OpenAI's model and pricing pages
 // (developers.openai.com/api/docs/models/<id>, /api/docs/pricing; standard
-// tier, input up to 272k tokens) and Anthropic's Models API, read 2026-12-10.
+// tier, input up to 272k tokens) and Anthropic's Models API, read 2026-12-10
+// (gpt-6-luna: 2026-12-12).
 export const availableCodingModels = [
   {
     id: "gpt-5.5",
@@ -247,20 +248,22 @@ export const availableCodingModels = [
     },
   },
   {
-    id: "gpt-5-nano",
-    apiModelId: "gpt-5-nano",
+    // Replaced gpt-5-nano, which OpenAI shut down on 2026-12-11.
+    id: "gpt-6-luna",
+    apiModelId: "gpt-6-luna",
     provider: "openai",
-    label: "GPT-5 Nano",
+    label: "GPT-6 Luna",
     description: "Lowest-cost OpenAI model for quick lightweight turns.",
-    // 400k window with at most 272k input tokens.
-    limits: { contextTokens: 400_000, maxOutputTokens: 128_000 },
+    // At most 922k input tokens.
+    limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: false },
     // The API default, made explicit.
     defaultReasoningEffort: "medium",
     pricing: {
-      inputUsdPerMillionTokens: 0.05,
-      cachedInputUsdPerMillionTokens: 0.005,
-      outputUsdPerMillionTokens: 0.4,
+      inputUsdPerMillionTokens: 0.1,
+      cachedInputUsdPerMillionTokens: 0.01,
+      cacheWriteUsdPerMillionTokens: 0.125,
+      outputUsdPerMillionTokens: 0.5,
     },
     creditCost: {
       minimumCredits: 1,
