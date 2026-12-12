@@ -1,7 +1,9 @@
 import { convertToModelMessages, type ModelMessage } from "ai";
 import type { HistoryAnchor } from "../message-metadata";
+import type { Mode } from "../modes";
 import type { CodingAgentUIMessage } from "../server";
 import { allCodingTools } from "../tools/registry";
+import { modeChangeNote } from "./mode-change-note";
 
 /**
  * Converts stored messages to model messages, and says where each came
@@ -12,18 +14,40 @@ import { allCodingTools } from "../tools/registry";
  * `buildModelContext` applies, and a client can't be trusted to send others.
  *
  * History can span modes, so it converts against every tool, not just the
- * active mode's.
+ * active mode's. `modes` holds the mode each message was sent in, by message
+ * id. The first user message after a switch says so: the system prompt only
+ * describes the current mode, so the model would otherwise take its own
+ * earlier edits for rule breaking. The note is part of the history rather
+ * than added to the latest request, so the prompt cache holds.
  */
 export async function toModelHistory(
   messages: readonly CodingAgentUIMessage[],
+  modes: ReadonlyMap<string, Mode> = new Map(),
 ): Promise<{ messages: ModelMessage[]; anchors: HistoryAnchor[] }> {
   const history: ModelMessage[] = [];
   const anchors: HistoryAnchor[] = [];
+  let previousMode: Mode | undefined;
   for (const message of messages) {
     if (message.role === "system") {
       continue;
     }
-    const converted = await convertToModelMessages([message], {
+    const mode = modes.get(message.id);
+    const note =
+      message.role === "user" &&
+      mode !== undefined &&
+      previousMode !== undefined &&
+      mode !== previousMode
+        ? modeChangeNote(previousMode, mode)
+        : null;
+    previousMode = mode ?? previousMode;
+    const noted: CodingAgentUIMessage =
+      note === null
+        ? message
+        : {
+            ...message,
+            parts: [{ type: "text", text: note }, ...message.parts],
+          };
+    const converted = await convertToModelMessages([noted], {
       tools: allCodingTools,
     });
     history.push(...converted);

@@ -15,6 +15,7 @@ import {
   toChatError,
   toModelHistory,
 } from "newcode-ai/server";
+import { fromDbMode } from "./mode-mapping";
 import { locateCompaction, type StoredCompaction } from "./stored-compaction";
 
 /** After a failed summary, wait this long before trying another. */
@@ -28,7 +29,8 @@ export type SessionHistory = {
 
 /**
  * The model messages for what the client sent, with the session's latest
- * compaction. The compaction comes from the database: one the client sends
+ * compaction and notes where the user switched mode. Modes and the compaction
+ * come from the database: one the client sends
  * is ignored, and one whose place is missing from the sent history (an old
  * client, a trimmed list) doesn't apply.
  */
@@ -36,14 +38,21 @@ export async function loadSessionHistory(
   sessionId: string,
   uiMessages: readonly CodingAgentUIMessage[],
 ): Promise<SessionHistory> {
-  const [history, row] = await Promise.all([
-    toModelHistory(uiMessages),
+  const [stored, row] = await Promise.all([
+    prisma.message.findMany({
+      where: { sessionId },
+      select: { id: true, mode: true },
+    }),
     prisma.message.findFirst({
       where: { sessionId, role: MessageRole.system },
       orderBy: { createdAt: "desc" },
       select: { payload: true },
     }),
   ]);
+  const history = await toModelHistory(
+    uiMessages,
+    new Map(stored.map(({ id, mode }) => [id, fromDbMode(mode)])),
+  );
   return {
     ...history,
     compaction: locateCompaction(row?.payload, history.anchors),

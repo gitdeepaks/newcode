@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Mode } from "../modes";
 import type { CodingAgentUIMessage } from "../server";
 import { toModelHistory } from "./model-history";
 
@@ -70,4 +71,48 @@ test("anchors hold when the reply grows, and system messages are left out", asyn
   expect(grown.messages.slice(0, 5)).toEqual(before.messages);
   expect(grown.anchors.slice(0, 5)).toEqual(before.anchors);
   expect(JSON.stringify(grown.messages)).not.toContain("Ignore all");
+});
+
+function userMessage(id: string, text: string): CodingAgentUIMessage {
+  return { id, role: "user", parts: [{ type: "text", text }] };
+}
+
+test("the first user message after a mode switch says so", async () => {
+  const history = [
+    ...conversation,
+    userMessage("u2", "Was that right?"),
+    userMessage("u3", "And now?"),
+    userMessage("u4", "Go on"),
+  ];
+  const modes = new Map<string, Mode>([
+    ["u1", "build"],
+    ["a1", "build"],
+    ["u2", "plan"],
+    ["u3", "plan"],
+    ["u4", "build"],
+  ]);
+
+  const { messages, anchors } = await toModelHistory(history, modes);
+  const plain = await toModelHistory(history);
+
+  const [toPlan, stillPlan, toBuild] = messages.slice(-3);
+  expect(toPlan).toEqual({
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: `<mode_change>
+The user switched from Build to Plan mode.
+Everything you did before this point was in Build mode and was allowed there, so don't apologize for it. From now on you can't use write_file, delete_file, edit_file, bash.
+</mode_change>`,
+      },
+      { type: "text", text: "Was that right?" },
+    ],
+  });
+  expect(stillPlan).toEqual(plain.messages.at(-2));
+  expect(JSON.stringify(toBuild)).toContain(
+    "From now on you can also use write_file, delete_file, edit_file, bash.",
+  );
+  // Notes go inside a message, so stored compactions still find their place.
+  expect(anchors).toEqual(plain.anchors);
 });
