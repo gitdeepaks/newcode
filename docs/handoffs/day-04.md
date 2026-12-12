@@ -5,7 +5,7 @@ commit `3bdd397` (plus docs commits); re-check them before relying on them.
 
 ## State
 
-- All "Must ship" items are built; PR to `master` open.
+- All "Must ship" items are built; merged to `master` in PR #17 (`840cb30`).
   1. **Usage**: `Message.usage` and `Session.totalCostUsd`, priced from the
      model registry. This starts migration history (`0_init`, then
      `20261212000000_token_usage`), applied with `bun run db:deploy`.
@@ -116,6 +116,18 @@ agent never opened it again.
 4. **Add a typecheck script to the `move-module` fixture**, so the agent's own
    verification can catch a syntax error.
 
+## Day 5 backlog
+
+Added 2026-12-12, on top of the four decisions above:
+
+1. **Railway pre-deploy command `bun run db:deploy`**, so migrations always
+   run before new server code goes live. Railway's server uses the same Neon
+   database as the local `.env`, so Day 4's migrations are already applied.
+2. **Remove `db:push`** from the README, `AGENTS.md` and the root scripts.
+   Migrations are now the only way to change the schema.
+3. **Context meter after a compaction**: mark the estimate as approximate
+   (e.g. `~15.7k`) until the next reply reports real usage.
+
 ## Findings
 
 - On a fresh screen the composer isn't focused until it is clicked, under the
@@ -134,5 +146,5 @@ agent never opened it again.
 
 ## Next
 
-- Merge the PR, then mark Day 4 complete in `docs/next_level.md`.
-- Day 5 (honest billing), with the four decisions above.
+- Work is paused as of 2026-12-12.
+- Then Day 5 (honest billing), with the four decisions and the backlog above.

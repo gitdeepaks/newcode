@@ -284,7 +284,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D1.5 ✅ | Eval baseline       | 5-task eval v0, results in `docs/results.md`, 429 check                                  | Unmeasured scorecard |
 | D2 ✅   | Agent loop           | `buildModelContext()`, per-model limits, prompt caching, retries, honest routing         | C1 C2 C3 C4 C9 |
 | D3 ✅   | Project context      | AGENTS.md discovery and environment block                                                | C10            |
-| D4 🔥  | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
+| D4 🔥 ✅ | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
 | D5     | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
 | D6 🔥  | Permissions          | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
 | D7 🔥  | Checkpoints          | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite                    | C7             |
@@ -506,7 +506,16 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 
 ---
 
-### Day 4: Context economy: tokens, meter and compaction 🔥
+### Day 4: Context economy: tokens, meter and compaction 🔥 ✅ Complete
+
+> **Status: complete (2026-12-12).** Merged to `master` in PR #17 (`840cb30`). Details in `docs/handoffs/day-04.md`.
+>
+> - All "Must ship" items delivered: `Message.usage` and `Session.totalCostUsd`, with Prisma migrations from now on; the context and cost meter from typed message metadata; automatic compaction and `/compact` (ADR-0013); retries for connection errors, and first-byte and idle timeouts as a `timeout` chat error; and three harder eval tasks, with `turns` in `task.json`. Also fixed: `gpt-5-nano`, which OpenAI shut down on 2026-12-11, replaced by `gpt-6-luna`; and `Bun.serve`'s 10 s idle timeout cutting off quiet turns. CI green; `bun run verify` passes (217 tests).
+> - Differs from the plan: compaction triggers at a context budget (108,800 tokens on Haiku, 120,000 on the larger models), not at 80% of `contextTokens`, and the meter's percentage is of that budget.
+> - Acceptance met: the 200-step synthetic session keeps working, and the meter shows the provider's own count. The exception is right after a compaction, when it shows an estimate until the next reply.
+> - Tested with nothing stubbed (real sign-in, Polar's sandbox, Neon after a reset, live Haiku): chat with a tool call, the meter, `/compact`, automatic compaction and reopening a session. The long histories were written to the database by the test.
+> - Evals at `3bdd397`: Sonnet 8/8 at $1.12; Haiku 7/8 at $0.60. Haiku's `move-module` failure is not a valid baseline: the eval runner applied two edits to one file at once and tore it.
+> - For Day 5: four decisions on that race, and three follow-ups, in the handoff.
 
 **Goal:** sessions never die from context overflow, and users can see the budget.
 
