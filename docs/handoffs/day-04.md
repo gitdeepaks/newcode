@@ -1,11 +1,11 @@
 # Day 4 handoff: context economy
 
 Written 2026-12-12 on `sprint/d4-context-economy`. Claims below were true at
-commit `3bdd397` (plus this docs commit); re-check them before relying on them.
+commit `3bdd397` (plus docs commits); re-check them before relying on them.
 
 ## State
 
-- All "Must ship" items are built and committed; no PR yet.
+- All "Must ship" items are built; PR to `master` open.
   1. **Usage**: `Message.usage` and `Session.totalCostUsd`, priced from the
      model registry. This starts migration history (`0_init`, then
      `20261212000000_token_usage`), applied with `bun run db:deploy`.
@@ -29,17 +29,28 @@ commit `3bdd397` (plus this docs commit); re-check them before relying on them.
 
 - `bun run verify` passes (217 tests), including the 200-step synthetic
   session.
-- The real chat screen and server routes with live Haiku calls, on an
-  **in-memory stand-in for the database**: a tool round trip, the meter,
-  automatic compaction, `/compact`, and the turn after each. The session cost
-  equalled the sum of its messages' costs.
+- **Migrations**: the Neon development database was reset (it held only test
+  data) and both migrations ran from scratch. Baselining an existing
+  `db:push` database with `migrate resolve` (README) is untested.
+- **The whole flow, nothing stubbed**: the real CLI screens under OpenTUI's
+  headless renderer, a server process, real sign-in, Polar's sandbox, Neon
+  and live Haiku calls.
+  - A prompt from the home screen, with a tool round trip. The meter showed
+    the token count the provider reported.
+  - `/compact`, and automatic compaction over the budget. The next turn still
+    knew facts given before the summary. Both used histories written to the
+    database by the test, not grown by chatting.
+  - `Session.totalCostUsd` equalled the sum of its messages' costs, and the
+    meter read the same after reopening the session.
 - Evals (`docs/results.md`): Sonnet 8/8, $1.12. Haiku 7/8, $0.60; the failure
   is explained below and is **not a valid baseline**.
 
 ## Not checked
 
-- Anything against a real database: the migrations, the chat flow, the meter
-  and `/compact`. Planned on the Neon development database after a reset.
+- The meter in a real terminal, by eye: the checks read the rendered screen
+  as text.
+- That Polar's dashboard shows the test's usage events. The app logged no
+  ingestion error.
 
 ## Why Haiku failed `move-module`
 
@@ -92,22 +103,30 @@ agent never opened it again.
   edits to one file, and 4 of those 9 failed. `move-module` on Haiku had 25
   such steps in the recorded run. Sonnet's checkpoint had none, so it stands.
 
-**Not fixed today, on purpose.** To decide:
+**Not fixed today, on purpose.** Decided 2026-12-12, for Day 5:
 
-1. Run tool calls one at a time in the eval runner, as the CLI does, then
-   rerun `move-module` on Haiku for a real baseline.
-2. Make `edit_file` and `write_file` safe by themselves: one write at a time
-   per file, and an atomic rename. Fits D8's edit engine, and is needed before
-   anything runs tools in parallel.
-3. Whether a turn that changed files should have to run a check before it
-   ends.
-4. Whether `move-module` should have a typecheck script. Without one the
-   agent's own check cannot see a broken module.
+1. **The eval runner must execute tools exactly as the CLI does**, one at a
+   time. Otherwise the eval measures a different system. Then rerun
+   `move-module` on Haiku for a real baseline.
+2. **Make `edit_file` writes atomic** (write to a temp file, then rename) **and
+   serialize writes per path**, so concurrent edits can't tear a file or lose
+   an update.
+3. **Add a test proving the CLI runs tool calls one at a time**, instead of
+   relying on reading the code.
+4. **Add a typecheck script to the `move-module` fixture**, so the agent's own
+   verification can catch a syntax error.
 
 ## Findings
 
 - On a fresh screen the composer isn't focused until it is clicked, under the
   headless renderer. Same on `master`; noted in `day-01.md`.
+- Right after a compaction the meter shows an estimate (characters / 4,
+  without the system prompt and tools) until the next reply brings the
+  provider's count. On ordinary text it was about 12% low on Haiku; on the
+  test's repetitive `file 3 file 3…` data it was less than half the real
+  number (15.7k shown, 35.2k reported one turn later).
+- One suggestion request failed with "Request blocked." from the provider.
+  It didn't recur in 12 tries. The CLI just shows no suggestion.
 - Tokens of a step the user aborts are unknown, so they aren't counted.
 - Compaction calls count toward the session's cost but aren't charged as
   Credits. Day 5 (per-token billing) should cover them.
@@ -115,6 +134,5 @@ agent never opened it again.
 
 ## Next
 
-- Reset the Neon development database, deploy the migrations, and test the
-  chat flow, the meter and `/compact` against it. Then open the PR.
-- Day 5 (honest billing).
+- Merge the PR, then mark Day 4 complete in `docs/next_level.md`.
+- Day 5 (honest billing), with the four decisions above.
