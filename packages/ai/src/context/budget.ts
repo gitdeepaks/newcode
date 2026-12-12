@@ -9,23 +9,26 @@ import type { CodingModelConfig } from "../models";
 export const MAX_CONTEXT_TOKEN_BUDGET = 120_000;
 
 /**
- * Share of the window left after the output reservation that the budget may
- * fill. Token counts are partly estimates, so leave room for them to run
- * high.
+ * Share of a hard limit that the budget may fill: the window left after the
+ * output reservation, or the input size where a model's price goes up. Token
+ * counts are partly estimates, so leave room for them to run high.
  */
-const CONTEXT_WINDOW_SHARE = 0.8;
+const LIMIT_SHARE = 0.8;
 
 const CHARS_PER_TOKEN = 4;
 
-type ModelLimits = Pick<CodingModelConfig, "limits">;
+/** What decides how much history a model may be sent. */
+export type ModelLimits = Pick<CodingModelConfig, "limits" | "pricing">;
 
 /** The history budget for one model call to `model`, in tokens. */
 export function contextTokenBudget(model: ModelLimits): number {
   const { contextTokens, maxOutputTokens } = model.limits;
-  return Math.min(
-    MAX_CONTEXT_TOKEN_BUDGET,
-    Math.floor((contextTokens - maxOutputTokens) * CONTEXT_WINDOW_SHARE),
+  const { longPrompt } = model.pricing;
+  const limit = Math.min(
+    contextTokens - maxOutputTokens,
+    longPrompt === undefined ? Infinity : longPrompt.aboveInputTokens,
   );
+  return Math.min(MAX_CONTEXT_TOKEN_BUDGET, Math.floor(limit * LIMIT_SHARE));
 }
 
 /** Whether a conversation has outgrown the model's budget. */

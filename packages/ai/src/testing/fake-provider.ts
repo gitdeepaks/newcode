@@ -41,7 +41,7 @@ export function anthropicMessage(text = "ok"): Response {
     id: "msg_test",
     type: "message",
     role: "assistant",
-    model: "claude-sonnet-4-6",
+    model: "claude-sonnet-5-5",
     content: [{ type: "text", text }],
     stop_reason: "end_turn",
     stop_sequence: null,

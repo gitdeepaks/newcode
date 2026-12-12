@@ -187,9 +187,16 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     transport,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     onToolCall,
-    // A compaction the server made before this reply. One already in the
-    // conversation came from /compact or from a reload, so it isn't news.
-    onFinish: ({ message, messages }) => {
+    onFinish: ({ message, messages, finishReason }) => {
+      if (finishReason === "content-filter") {
+        toast.error("The model declined this request", {
+          description:
+            "The provider's safety filter stopped the reply. Rephrase your message, or switch models with /model.",
+          duration: 9000,
+        });
+      }
+      // A compaction the server made before this reply. One already in the
+      // conversation came from /compact or from a reload, so it isn't news.
       const compactionId = message.metadata?.compactionId ?? null;
       if (
         compactionId === null ||

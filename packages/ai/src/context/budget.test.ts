@@ -7,23 +7,33 @@ import {
   shouldCompact,
 } from "./budget";
 
-const HAIKU = getCodingModel("claude-haiku-4-5");
-const SONNET = getCodingModel("claude-sonnet-4-6");
+const HAIKU = getCodingModel("claude-haiku-5-5");
+const SONNET = getCodingModel("claude-sonnet-5-5");
 
 describe("contextTokenBudget", () => {
-  test("caps at 120k, or 80% of what the window leaves after output", () => {
+  test("caps at 120k, or 80% of the input size where the price goes up", () => {
     // Sonnet: (1,000,000 − 128,000) × 0.8 = 697,600 → capped at 120,000.
     expect(contextTokenBudget(SONNET)).toBe(120_000);
-    // Haiku: (200,000 − 64,000) × 0.8 = 108,800.
-    expect(contextTokenBudget(HAIKU)).toBe(108_800);
+    // Haiku: its price rises past 100,000 × 0.8 = 80,000.
+    expect(contextTokenBudget(HAIKU)).toBe(80_000);
+  });
+
+  test("a small window leaves room for the reply", () => {
+    // (200,000 − 64,000) × 0.8 = 108,800.
+    expect(
+      contextTokenBudget({
+        limits: { contextTokens: 200_000, maxOutputTokens: 64_000 },
+        pricing: SONNET.pricing,
+      }),
+    ).toBe(108_800);
   });
 });
 
 describe("shouldCompact", () => {
   test.each([
-    { name: "Haiku just under", model: HAIKU, tokens: 108_799, want: false },
-    { name: "Haiku at budget", model: HAIKU, tokens: 108_800, want: true },
-    { name: "Sonnet, same count", model: SONNET, tokens: 108_800, want: false },
+    { name: "Haiku just under", model: HAIKU, tokens: 79_999, want: false },
+    { name: "Haiku at budget", model: HAIKU, tokens: 80_000, want: true },
+    { name: "Sonnet, same count", model: SONNET, tokens: 80_000, want: false },
     { name: "Sonnet at its cap", model: SONNET, tokens: 120_000, want: true },
   ])("$name → $want", ({ model, tokens, want }) => {
     expect(shouldCompact({ contextTokens: tokens }, model)).toBe(want);

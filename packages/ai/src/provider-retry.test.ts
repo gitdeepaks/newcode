@@ -60,7 +60,7 @@ type Outcome = { ok: true } | Partial<ChatError>;
 async function runScript(responses: ReadonlyArray<ScriptedResponse>) {
   const provider = scriptedFetch(responses);
   const waits: number[] = [];
-  const agent = createCodingAgent("build", "claude-sonnet-4-6", {
+  const agent = createCodingAgent("build", "claude-sonnet-5-5", {
     fetch: provider.fetch,
     clock: {
       sleep: async (ms) => {

@@ -12,11 +12,11 @@ const CONTEXT_OVERFLOW =
 /** Maps a provider failure to the ChatError the CLI shows. */
 export function toChatError(error: unknown): ChatError {
   const message = error instanceof Error ? error.message : String(error);
-  if (error instanceof ProviderTimeoutError) {
+  if (hasCause(error, ProviderTimeoutError)) {
     return { kind: "timeout", message };
   }
   // Retries are spent, or the connection broke mid-reply.
-  if (error instanceof ProviderConnectionError) {
+  if (hasCause(error, ProviderConnectionError)) {
     return { kind: "overloaded", message };
   }
   if (!APICallError.isInstance(error)) {
@@ -41,4 +41,15 @@ export function toChatError(error: unknown): ChatError {
     return { kind: "overloaded", message };
   }
   return { kind: "unknown", message };
+}
+
+/** Whether an error is of `type` or wraps one, as the SDK does with ours. */
+function hasCause(
+  error: unknown,
+  type: typeof ProviderTimeoutError | typeof ProviderConnectionError,
+): boolean {
+  if (error instanceof type) {
+    return true;
+  }
+  return error instanceof Error && hasCause(error.cause, type);
 }

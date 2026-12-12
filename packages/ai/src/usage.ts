@@ -34,21 +34,32 @@ export const NO_USAGE: TokenUsage = {
  * input, cache reads and cache writes each at their own price, plus output.
  * A model with no price for cache reads or writes is charged its full input
  * price for them.
+ *
+ * `usage` must be one model call: a long prompt is priced per request, so
+ * summed tokens would land in the wrong price band.
  */
 export function usageCostUsd(
   pricing: CodingModelConfig["pricing"],
   usage: Omit<TokenUsage, "costUsd" | "reasoningTokens">,
 ): number {
+  const { longPrompt } = pricing;
+  const isLong =
+    longPrompt !== undefined && usage.inputTokens > longPrompt.aboveInputTokens;
+  const inputMultiplier = isLong ? longPrompt.inputMultiplier : 1;
+  const outputMultiplier = isLong ? longPrompt.outputMultiplier : 1;
   const input = pricing.inputUsdPerMillionTokens;
   const cacheRead = pricing.cachedInputUsdPerMillionTokens ?? input;
   const cacheWrite = pricing.cacheWriteUsdPerMillionTokens ?? input;
   const uncachedTokens =
     usage.inputTokens - usage.cachedInputTokens - usage.cacheWriteTokens;
   return (
-    (uncachedTokens * input +
+    ((uncachedTokens * input +
       usage.cachedInputTokens * cacheRead +
-      usage.cacheWriteTokens * cacheWrite +
-      usage.outputTokens * pricing.outputUsdPerMillionTokens) /
+      usage.cacheWriteTokens * cacheWrite) *
+      inputMultiplier +
+      usage.outputTokens *
+        pricing.outputUsdPerMillionTokens *
+        outputMultiplier) /
     1_000_000
   );
 }

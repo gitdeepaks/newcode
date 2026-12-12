@@ -3,14 +3,14 @@ import { contextMeterView } from "./context-meter";
 
 describe("contextMeterView", () => {
   test("shows the share of the model's budget, tokens and session cost", () => {
-    // Haiku's budget is 108,800: 45,700 is 42.0% of it.
+    // Haiku's budget is 80,000: 45,700 is 57.1% of it.
     expect(
       contextMeterView(
         { contextTokens: 45_700, sessionCostUsd: 0.0712 },
-        "claude-haiku-4-5",
+        "claude-haiku-5-5",
       ),
     ).toEqual({
-      context: "ctx 42%",
+      context: "ctx 57%",
       tokens: "45.7k tok",
       cost: "$0.07",
       nearlyFull: false,
@@ -22,7 +22,7 @@ describe("contextMeterView", () => {
     expect(
       contextMeterView(
         { contextTokens: 45_700, sessionCostUsd: 0 },
-        "claude-sonnet-4-6",
+        "claude-sonnet-5-5",
       ),
     ).toMatchObject({ context: "ctx 38%", cost: "$0.00" });
   });
@@ -31,7 +31,7 @@ describe("contextMeterView", () => {
     expect(
       contextMeterView(
         { contextTokens: 96_000, sessionCostUsd: 0.0004 },
-        "claude-sonnet-4-6",
+        "claude-sonnet-5-5",
       ),
     ).toMatchObject({ context: "ctx 80%", cost: "<$0.01", nearlyFull: true });
   });
@@ -40,7 +40,7 @@ describe("contextMeterView", () => {
     expect(
       contextMeterView(
         { contextTokens: 950, sessionCostUsd: 0 },
-        "claude-sonnet-4-6",
+        "claude-sonnet-5-5",
       ).tokens,
     ).toBe("950 tok");
   });

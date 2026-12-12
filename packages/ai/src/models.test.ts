@@ -12,8 +12,7 @@ describe("availableCodingModels", () => {
   test.each(availableCodingModels)(
     "$id calls its own model, not an alias (C4)",
     (model) => {
-      // A dated snapshot of the same model (`claude-haiku-4-5-20251001`) is
-      // fine; a different model (`gpt-5.5` → `gpt-5.1`) is not.
+      // A dated snapshot of the same model is fine; a different model is not.
       expect(model.apiModelId.startsWith(model.id)).toBe(true);
     },
   );

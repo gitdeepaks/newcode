@@ -32,7 +32,7 @@ const contentBlockSchema = z.looseObject({
 const anthropicRequestSchema = z.looseObject({
   model: z.string(),
   max_tokens: z.number(),
-  thinking: z.object({ type: z.string() }).optional(),
+  thinking: z.looseObject({ type: z.string() }).optional(),
   output_config: z.object({ effort: z.string() }).optional(),
   system: z.array(contentBlockSchema),
   messages: z.array(
@@ -57,29 +57,26 @@ async function sentRequest(modelId: CodingModelId) {
 
 describe("createCodingAgent request to Anthropic", () => {
   test("calls the real model id with the model's own output limit (C2, C4)", async () => {
-    const request = await sentRequest("claude-haiku-4-5");
+    const request = await sentRequest("claude-haiku-5-5");
 
-    expect(request.model).toBe("claude-haiku-4-5");
-    expect(request.max_tokens).toBe(64_000);
+    expect(request.model).toBe("claude-haiku-5-5");
+    expect(request.max_tokens).toBe(128_000);
   });
 
-  test("Sonnet 4.6 asks for adaptive thinking at high effort (C9)", async () => {
-    const request = await sentRequest("claude-sonnet-4-6");
+  test("asks for visible adaptive thinking that survives edited history", async () => {
+    const request = await sentRequest("claude-sonnet-5-5");
 
     expect(request.max_tokens).toBe(128_000);
-    expect(request.thinking).toEqual({ type: "adaptive" });
-    expect(request.output_config).toEqual({ effort: "high" });
-  });
-
-  test("Haiku 4.5 sends no thinking settings", async () => {
-    const request = await sentRequest("claude-haiku-4-5");
-
-    expect(request.thinking).toBeUndefined();
-    expect(request.output_config).toBeUndefined();
+    expect(request.thinking).toEqual({
+      type: "adaptive",
+      display: "summarized",
+      block_binding: { prefix_mismatch_behavior: "drop_block" },
+    });
+    expect(request.output_config).toEqual({ effort: "medium" });
   });
 
   test("caches the system prompt and the last message, nothing else", async () => {
-    const request = await sentRequest("claude-sonnet-4-6");
+    const request = await sentRequest("claude-sonnet-5-5");
 
     const cached = (blocks: ReadonlyArray<{ cache_control?: unknown }>) =>
       blocks.map((block) => block.cache_control !== undefined);
@@ -93,26 +90,9 @@ describe("createCodingAgent request to Anthropic", () => {
 });
 
 describe("getCodingProviderOptions", () => {
-  test("Sonnet 4.6 runs adaptive thinking at high effort (C9)", () => {
-    expect(
-      getCodingProviderOptions(getCodingModel("claude-sonnet-4-6")),
-    ).toEqual({
-      anthropic: { thinking: { type: "adaptive" }, effort: "high" },
-    });
-  });
-
-  test("Haiku 4.5 sends no reasoning options", () => {
-    expect(
-      getCodingProviderOptions(getCodingModel("claude-haiku-4-5")),
-    ).toEqual({});
-  });
-
   test("OpenAI models send their reasoning effort", () => {
-    expect(getCodingProviderOptions(getCodingModel("gpt-5.5"))).toEqual({
-      openai: { forceReasoning: true, reasoningEffort: "medium" },
-    });
-    expect(getCodingProviderOptions(getCodingModel("gpt-5.5-pro"))).toEqual({
-      openai: { forceReasoning: true, reasoningEffort: "high" },
+    expect(getCodingProviderOptions(getCodingModel("gpt-6.2-sol"))).toEqual({
+      openai: { reasoningEffort: "medium" },
     });
   });
 });

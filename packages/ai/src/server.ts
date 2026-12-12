@@ -1,4 +1,3 @@
-import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
 import {
   type FinishReason,
   generateText,
@@ -11,6 +10,7 @@ import {
 import { buildModelContext } from "./context/build-model-context";
 import { getSystemInstructions } from "./instructions";
 import {
+  anthropicReasoning,
   createCodingLanguageModel,
   openaiReasoning,
   STREAMING_TIMEOUTS,
@@ -63,12 +63,7 @@ export function getCodingProviderOptions(model: CodingModelConfig) {
   }
   switch (model.provider) {
     case "anthropic":
-      return {
-        anthropic: {
-          thinking: { type: "adaptive" },
-          effort: model.defaultReasoningEffort,
-        } satisfies AnthropicLanguageModelOptions,
-      };
+      return anthropicReasoning(model.defaultReasoningEffort);
     case "openai":
       return openaiReasoning(model.defaultReasoningEffort);
   }

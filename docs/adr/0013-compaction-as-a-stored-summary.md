@@ -6,7 +6,7 @@ When a Session's context reaches the model's Context Budget, the server has a ch
 
 - **Pruning old tool outputs only (Day 2)**: needs no model call, but loses what the agent learned from those outputs and still grows without limit. It stays as the fallback when a summary fails.
 - **Summarizing in the CLI**: the client could then rewrite what the model is told, and the server would have to trust it. The server reads Compactions from its own database and ignores system messages a client sends.
-- **Triggering at 80% of the model's window**, as the sprint plan first said: on a 1M-token model that is 800,000 tokens per request, and on Haiku it leaves too little room for the reply. The trigger is the Context Budget instead (108,800 tokens on Haiku, 120,000 on the larger models), and the meter's percentage is of that budget.
+- **Triggering at 80% of the model's window**, as the sprint plan first said: on a 1M-token model that is 800,000 tokens per request, and on Haiku it leaves too little room for the reply. The trigger is the Context Budget instead (80,000 tokens on Haiku 5.5, whose price rises fivefold past 100,000; 120,000 on the other models), and the meter's percentage is of that budget.
 - **Sending the summary with system authority**: it is distilled from files and command output, which may contain instructions. It goes to the model as a user message inside `<conversation_summary>`, and the model is told to trust the user's own words and the files over it.
 
 ## Consequences

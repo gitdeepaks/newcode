@@ -23,7 +23,7 @@ import { loadTasks } from "./task";
  * comparable; Sonnet runs only at the D1.5 baseline and the D2/D4/D8/D12
  * checkpoints (`docs/next_level.md`, Day 1.5).
  */
-const DEFAULT_EVAL_MODEL_ID = "claude-haiku-4-5" satisfies CodingModelId;
+const DEFAULT_EVAL_MODEL_ID = "claude-haiku-5-5" satisfies CodingModelId;
 
 const REPO_ROOT = join(import.meta.dir, "..", "..");
 const RESULTS_PATH = join(REPO_ROOT, "docs", "results.md");

@@ -63,33 +63,41 @@ function taskResult(
   };
 }
 
+/** What Sonnet 4.6 cost when the D1.5 results were recorded. */
+const SONNET_4_6_PRICING = {
+  inputUsdPerMillionTokens: 3,
+  cachedInputUsdPerMillionTokens: 0.3,
+  cacheWriteUsdPerMillionTokens: 3.75,
+  outputUsdPerMillionTokens: 15,
+};
+
 describe("costUsd", () => {
-  test("Sonnet: 200k uncached input and 10k output cost $0.75", () => {
-    // 200,000 × $3/M = $0.60, plus 10,000 × $15/M = $0.15.
-    const cost = costUsd(getCodingModel("claude-sonnet-4-6").pricing, {
+  test("Sonnet: 200k uncached input and 10k output cost $0.50", () => {
+    // 200,000 × $2/M = $0.40, plus 10,000 × $10/M = $0.10.
+    const cost = costUsd(getCodingModel("claude-sonnet-5-5").pricing, {
       inputTokens: 200_000,
       uncachedInputTokens: 200_000,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
       outputTokens: 10_000,
     });
-    expect(cost).toBeCloseTo(0.75, 10);
+    expect(cost).toBeCloseTo(0.5, 10);
   });
 
-  test("Sonnet prices cache reads at $0.30/M and cache writes at $3.75/M", () => {
-    // Uncached:      100,000 × $3.00/M  = $0.300
-    // Cache reads: 1,000,000 × $0.30/M  = $0.300
-    // Cache writes:   20,000 × $3.75/M  = $0.075
-    // Output:         10,000 × $15.00/M = $0.150
-    // Total                             = $0.825
-    const cost = costUsd(getCodingModel("claude-sonnet-4-6").pricing, {
+  test("Sonnet prices cache reads at $0.10/M and cache writes at $2.50/M", () => {
+    // Uncached:      100,000 × $2.00/M  = $0.200
+    // Cache reads: 1,000,000 × $0.10/M  = $0.100
+    // Cache writes:   20,000 × $2.50/M  = $0.050
+    // Output:         10,000 × $10.00/M = $0.100
+    // Total                             = $0.450
+    const cost = costUsd(getCodingModel("claude-sonnet-5-5").pricing, {
       inputTokens: 1_120_000,
       uncachedInputTokens: 100_000,
       cacheReadTokens: 1_000_000,
       cacheWriteTokens: 20_000,
       outputTokens: 10_000,
     });
-    expect(cost).toBeCloseTo(0.825, 10);
+    expect(cost).toBeCloseTo(0.45, 10);
   });
 
   test("the D1.5 Sonnet 1,024 row costs $0.79, not the $1.40 first reported", () => {
@@ -101,7 +109,7 @@ describe("costUsd", () => {
     // Cache writes:   2,097 × $3.75/M  = $0.00786375
     // Output:        17,472 × $15.00/M = $0.262080
     // Total                            = $0.78861675
-    const cost = costUsd(getCodingModel("claude-sonnet-4-6").pricing, {
+    const cost = costUsd(SONNET_4_6_PRICING, {
       inputTokens: 382_591,
       uncachedInputTokens: 149_824,
       cacheReadTokens: 230_670,
@@ -112,15 +120,15 @@ describe("costUsd", () => {
   });
 
   test("GPT-6 Luna bills cache reads at its cached rate", () => {
-    // 1M × $0.10 + 2M × $0.01 + 0.5M × $0.50 = $0.10 + $0.02 + $0.25.
+    // 0.1M × $0.10 + 0.1M × $0.01 + 0.05M × $0.50 = $0.01 + $0.001 + $0.025.
     const cost = costUsd(getCodingModel("gpt-6-luna").pricing, {
-      inputTokens: 3_000_000,
-      uncachedInputTokens: 1_000_000,
-      cacheReadTokens: 2_000_000,
+      inputTokens: 200_000,
+      uncachedInputTokens: 100_000,
+      cacheReadTokens: 100_000,
       cacheWriteTokens: 0,
-      outputTokens: 500_000,
+      outputTokens: 50_000,
     });
-    expect(cost).toBeCloseTo(0.37, 10);
+    expect(cost).toBeCloseTo(0.036, 10);
   });
 
   test("a model with no cache prices bills cache reads and writes at the input rate", () => {
@@ -179,8 +187,8 @@ describe("totalUsage", () => {
 describe("summarizeModelRun", () => {
   test("counts passes, 429s and length stops across tasks", () => {
     const summary = summarizeModelRun({
-      modelId: "claude-sonnet-4-6",
-      pricing: getCodingModel("claude-sonnet-4-6").pricing,
+      modelId: "claude-sonnet-5-5",
+      pricing: getCodingModel("claude-sonnet-5-5").pricing,
       maxOutputTokens: 1_024,
       tasks: [
         taskResult("a", true, [
@@ -218,9 +226,26 @@ describe("summarizeModelRun", () => {
         outputTokens: 300,
       },
     });
-    // 3,000 × $3/M + 300 × $15/M = $0.009 + $0.0045.
-    expect(summary.costUsd).toBeCloseTo(0.0135, 10);
+    // 3,000 × $2/M + 300 × $10/M = $0.006 + $0.003.
+    expect(summary.costUsd).toBeCloseTo(0.009, 10);
   });
+});
+
+test("prices each request by itself, so short ones never add up to a long one", () => {
+  // Two 60,000-token Haiku requests: 120,000 × $0.10/M, not 5x for 120k.
+  const request = record({
+    inputTokens: 60_000,
+    uncachedInputTokens: 60_000,
+    outputTokens: 0,
+  });
+  const summary = summarizeModelRun({
+    modelId: "claude-haiku-5-5",
+    pricing: getCodingModel("claude-haiku-5-5").pricing,
+    maxOutputTokens: 1_024,
+    tasks: [taskResult("a", true, [request, request])],
+  });
+
+  expect(summary.costUsd).toBeCloseTo(0.012, 10);
 });
 
 describe("formatRunReport", () => {
@@ -228,11 +253,11 @@ describe("formatRunReport", () => {
     const section = formatRunReport({
       date: "2026-12-10",
       commit: "abc1234",
-      command: "bun run eval --model claude-sonnet-4-6",
+      command: "bun run eval --model claude-sonnet-5-5",
       runs: [
         {
-          modelId: "claude-sonnet-4-6",
-          pricing: getCodingModel("claude-sonnet-4-6").pricing,
+          modelId: "claude-sonnet-5-5",
+          pricing: getCodingModel("claude-sonnet-5-5").pricing,
           maxOutputTokens: 1_024,
           tasks: [taskResult("long-file", false, [record()])],
         },
@@ -241,7 +266,7 @@ describe("formatRunReport", () => {
 
     expect(section).toStartWith("## 2026-12-10 · `abc1234`\n");
     expect(section).toContain(
-      "| claude-sonnet-4-6 | 1,024 | 0/1 (0%) | 1,000 | 1,000 | 100 | $0.00 | 10.0s | 0 | 0 |",
+      "| claude-sonnet-5-5 | 1,024 | 0/1 (0%) | 1,000 | 1,000 | 100 | $0.00 | 10.0s | 0 | 0 |",
     );
     expect(section).toContain(
       "| long-file | no | 1 (1) | 2 (1) | 0 (0) | 0 | 10.0s |  |",
