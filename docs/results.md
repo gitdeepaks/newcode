@@ -1358,3 +1358,78 @@ Command: `bun run eval`
 | whitespace-edit | 3 | 1 | 1 | ok | stop | 6,745 | 2 | 4,971 | 1,772 | 364 | 9,998,000 | 2,000,000 | 2.2s |  |
 
 </details>
+
+## 2026-12-12 · `886e49d`
+
+Command: `bun run eval --model gpt-6.2-sol`
+
+| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| gpt-6.2-sol | 128,000 | 8/8 (100%) | 197,447 | 147 | 10,067 | $0.23 | 3m 28s | 0 | 0 |
+
+<details><summary>gpt-6.2-sol, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |
+| config-question | yes | 3 (3) | 7 (0) | 0 (0) | 0 | 11.1s |  |
+| fix-failing-test | yes | 4 (4) | 7 (0) | 0 (0) | 0 | 9.9s |  |
+| long-file | yes | 4 (4) | 6 (0) | 0 (0) | 0 | 23.0s |  |
+| move-module | yes | 7 (7) | 19 (1) | 0 (0) | 0 | 43.5s |  |
+| multi-turn | yes | 15 (15) | 25 (1) | 0 (0) | 0 | 1m 1s |  |
+| rename-across-files | yes | 5 (5) | 14 (1) | 0 (0) | 0 | 15.3s |  |
+| shapes-perimeter | yes | 7 (7) | 18 (0) | 0 (0) | 0 | 28.4s |  |
+| whitespace-edit | yes | 4 (4) | 7 (0) | 0 (0) | 0 | 16.2s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| config-question | 1 | 1 | 1 | ok | tool-calls | 1,157 | 3 | 0 | 1,154 | 82 | - | - | 5.1s | read_file, read_file, read_file, glob |
+| config-question | 2 | 1 | 1 | ok | tool-calls | 1,495 | 3 | 1,154 | 338 | 72 | - | - | 4.1s | read_file, read_file, read_file |
+| config-question | 3 | 1 | 1 | ok | stop | 1,904 | 3 | 1,492 | 409 | 13 | - | - | 1.8s |  |
+| fix-failing-test | 1 | 1 | 1 | ok | tool-calls | 1,725 | 3 | 0 | 1,722 | 83 | - | - | 2.6s | git_status, read_file, read_file, bash |
+| fix-failing-test | 2 | 1 | 1 | ok | tool-calls | 2,586 | 3 | 1,722 | 861 | 119 | - | - | 2.9s | edit_file |
+| fix-failing-test | 3 | 1 | 1 | ok | tool-calls | 2,722 | 3 | 2,583 | 136 | 47 | - | - | 2.2s | bash, git_diff |
+| fix-failing-test | 4 | 1 | 1 | ok | stop | 3,062 | 3 | 2,719 | 340 | 48 | - | - | 2.1s |  |
+| long-file | 1 | 1 | 1 | ok | tool-calls | 1,764 | 3 | 0 | 1,761 | 63 | - | - | 2.4s | read_file, git_status, glob |
+| long-file | 2 | 1 | 1 | ok | tool-calls | 1,947 | 3 | 1,761 | 183 | 1,147 | - | - | 14.2s | write_file |
+| long-file | 3 | 1 | 1 | ok | tool-calls | 3,112 | 3 | 1,944 | 1,165 | 185 | - | - | 3.6s | bash, bash |
+| long-file | 4 | 1 | 1 | ok | stop | 3,462 | 3 | 3,109 | 350 | 83 | - | - | 2.7s |  |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 1,874 | 3 | 0 | 1,871 | 65 | - | - | 2.4s | git_status, grep ✗, glob |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 2,275 | 3 | 1,871 | 401 | 118 | - | - | 2.9s | bash, read_file, read_file, read_file, read_file |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 4,537 | 3 | 2,272 | 2,262 | 61 | - | - | 2.4s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 9,077 | 3 | 4,534 | 4,540 | 839 | - | - | 11.0s | bash, write_file, write_file, edit_file |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 10,219 | 3 | 9,074 | 1,142 | 709 | - | - | 10.4s | bash, delete_file, delete_file |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 10,988 | 3 | 10,216 | 769 | 697 | - | - | 10.3s | bash, git_diff, bash |
+| move-module | 7 | 1 | 1 | ok | stop | 18,162 | 3 | 10,985 | 7,174 | 132 | - | - | 3.7s |  |
+| multi-turn | 1 | 1 | 1 | ok | tool-calls | 1,744 | 3 | 0 | 1,741 | 92 | - | - | 2.6s | git_status, git_diff, read_file, read_file, read_file |
+| multi-turn | 2 | 1 | 1 | ok | tool-calls | 2,363 | 3 | 1,741 | 619 | 284 | - | - | 4.8s | edit_file, edit_file |
+| multi-turn | 3 | 1 | 1 | ok | tool-calls | 2,679 | 3 | 2,360 | 316 | 129 | - | - | 3.1s | edit_file |
+| multi-turn | 4 | 1 | 1 | ok | tool-calls | 2,825 | 3 | 2,676 | 146 | 19 | - | - | 1.9s | bash |
+| multi-turn | 5 | 1 | 1 | ok | stop | 2,926 | 3 | 2,822 | 101 | 73 | - | - | 2.5s |  |
+| multi-turn | 6 | 1 | 1 | ok | tool-calls | 3,037 | 3 | 2,923 | 111 | 77 | - | - | 2.5s | git_status, git_diff, read_file, read_file |
+| multi-turn | 7 | 1 | 1 | ok | tool-calls | 4,295 | 3 | 3,034 | 1,258 | 465 | - | - | 6.8s | edit_file, edit_file |
+| multi-turn | 8 | 1 | 1 | ok | tool-calls | 4,792 | 3 | 4,292 | 497 | 24 | - | - | 2.0s | bash |
+| multi-turn | 9 | 1 | 1 | ok | stop | 4,898 | 3 | 4,789 | 106 | 57 | - | - | 2.8s |  |
+| multi-turn | 10 | 1 | 1 | ok | tool-calls | 5,018 | 3 | 4,895 | 120 | 65 | - | - | 2.4s | git_status, git_diff, grep ✗ |
+| multi-turn | 11 | 1 | 1 | ok | tool-calls | 6,052 | 3 | 5,015 | 1,034 | 193 | - | - | 3.9s | edit_file, edit_file |
+| multi-turn | 12 | 1 | 1 | ok | tool-calls | 6,277 | 3 | 6,049 | 225 | 966 | - | - | 13.0s | edit_file, edit_file |
+| multi-turn | 13 | 1 | 1 | ok | tool-calls | 7,275 | 3 | 6,274 | 998 | 313 | - | - | 5.7s | edit_file |
+| multi-turn | 14 | 1 | 1 | ok | tool-calls | 7,605 | 3 | 7,272 | 330 | 43 | - | - | 3.2s | bash |
+| multi-turn | 15 | 1 | 1 | ok | stop | 7,730 | 3 | 7,602 | 125 | 91 | - | - | 3.4s |  |
+| rename-across-files | 1 | 1 | 1 | ok | tool-calls | 1,760 | 3 | 0 | 1,757 | 65 | - | - | 2.6s | git_status, grep ✗, read_file |
+| rename-across-files | 2 | 1 | 1 | ok | tool-calls | 1,951 | 3 | 1,757 | 191 | 59 | - | - | 2.5s | bash, git_diff |
+| rename-across-files | 3 | 1 | 1 | ok | tool-calls | 2,307 | 3 | 1,948 | 356 | 322 | - | - | 5.1s | edit_file, edit_file, edit_file, edit_file, edit_file, edit_file |
+| rename-across-files | 4 | 1 | 1 | ok | tool-calls | 2,721 | 3 | 2,304 | 414 | 91 | - | - | 2.7s | bash, bash, git_diff |
+| rename-across-files | 5 | 1 | 1 | ok | stop | 3,925 | 3 | 2,718 | 1,204 | 61 | - | - | 2.3s |  |
+| shapes-perimeter | 1 | 1 | 1 | ok | tool-calls | 1,805 | 3 | 0 | 1,802 | 95 | - | - | 2.8s | git_status, glob, read_file, read_file, read_file |
+| shapes-perimeter | 2 | 1 | 1 | ok | tool-calls | 2,307 | 3 | 1,802 | 502 | 91 | - | - | 2.7s | git_diff, bash, glob |
+| shapes-perimeter | 3 | 1 | 1 | ok | tool-calls | 2,833 | 3 | 2,304 | 526 | 847 | - | - | 11.1s | edit_file, edit_file, edit_file, edit_file, edit_file, edit_file, write_file |
+| shapes-perimeter | 4 | 1 | 1 | ok | tool-calls | 3,787 | 3 | 2,830 | 954 | 19 | - | - | 2.8s | bash |
+| shapes-perimeter | 5 | 1 | 1 | ok | tool-calls | 3,888 | 3 | 3,784 | 101 | 52 | - | - | 2.8s | edit_file |
+| shapes-perimeter | 6 | 1 | 1 | ok | tool-calls | 3,957 | 3 | 3,885 | 69 | 24 | - | - | 2.7s | bash |
+| shapes-perimeter | 7 | 1 | 1 | ok | stop | 4,063 | 3 | 3,954 | 106 | 85 | - | - | 3.2s |  |
+| whitespace-edit | 1 | 1 | 1 | ok | tool-calls | 1,824 | 3 | 0 | 1,821 | 104 | - | - | 2.9s | git_status, git_diff, bash, read_file |
+| whitespace-edit | 2 | 1 | 1 | ok | tool-calls | 2,478 | 3 | 1,821 | 654 | 309 | - | - | 5.0s | bash |
+| whitespace-edit | 3 | 1 | 1 | ok | tool-calls | 2,819 | 3 | 2,475 | 341 | 311 | - | - | 5.0s | bash, bash |
+| whitespace-edit | 4 | 1 | 1 | ok | stop | 3,438 | 3 | 2,816 | 619 | 78 | - | - | 2.9s |  |
+
+</details>
