@@ -70,8 +70,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const [messageModes, setMessageModes] = useState(
     () => new Map<string, Mode>(),
   );
+  // Null: a model no longer in the registry, so its reply has no label.
   const [messageModels, setMessageModels] = useState(
-    () => new Map<string, CodingModelId>(),
+    () => new Map<string, CodingModelId | null>(),
   );
   const [messageDurations, setMessageDurations] = useState(
     () => new Map<string, number>(),
@@ -187,9 +188,16 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     transport,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     onToolCall,
-    // A compaction the server made before this reply. One already in the
-    // conversation came from /compact or from a reload, so it isn't news.
-    onFinish: ({ message, messages }) => {
+    onFinish: ({ message, messages, finishReason }) => {
+      if (finishReason === "content-filter") {
+        toast.error("The model declined this request", {
+          description:
+            "The provider's safety filter stopped the reply. Rephrase your message, or switch models with /model.",
+          duration: 9000,
+        });
+      }
+      // A compaction the server made before this reply. One already in the
+      // conversation came from /compact or from a reload, so it isn't news.
       const compactionId = message.metadata?.compactionId ?? null;
       if (
         compactionId === null ||
@@ -286,11 +294,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       );
       setMessageModels(
         new Map(
-          messages.flatMap((message, index) => {
-            const parsedModel = codingModelIdSchema.safeParse(
+          messages.map((message, index) => {
+            const model = codingModelIdSchema.safeParse(
               data.messages[index]?.model,
             );
-            return parsedModel.success ? [[message.id, parsedModel.data]] : [];
+            return [message.id, model.success ? model.data : null];
           }),
         ),
       );
@@ -551,7 +559,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                   message={message}
                   width={contentWidth}
                   mode={messageModes.get(message.id) ?? mode}
-                  modelId={messageModels.get(message.id)}
+                  modelId={messageModels.get(message.id) ?? undefined}
                   durationMs={messageDurations.get(message.id)}
                   streaming={
                     isStreaming && message === messages[messages.length - 1]

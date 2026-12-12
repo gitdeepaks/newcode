@@ -116,6 +116,40 @@ agent never opened it again.
 4. **Add a typecheck script to the `move-module` fixture**, so the agent's own
    verification can catch a syntax error.
 
+## Day 5, first item: billing
+
+Billing charges a flat 1 credit per model call; `minimumCredits` was never
+read. Day 5 starts with charging measured cost, rounded up to whole credits
+(option 1).
+
+Decided 2026-12-12, when PR #20 changed the models. One reply is one call per
+tool round trip, so it costs the user 1 credit for each. The worst case below
+is one call with a full context budget at the cache-write price and 128,000
+output tokens, at the registry's $0.02 a credit:
+
+| Model | Worst-case cost | Charged | Credits to cover it (`minimumCredits`) | Available |
+| --- | --- | --- | --- | --- |
+| GPT-6.2 Sol | $1.58 | 1 credit ($0.02) | 79 | yes |
+| GPT-6.3 Astra | $6.32 | 1 credit ($0.02) | 316 | **no, until Day 5** |
+| GPT-6.1 Terra | $0.79 | 1 credit ($0.02) | 40 | yes |
+| GPT-6 Luna | $0.08 | 1 credit ($0.02) | 4 | yes |
+| Claude Sonnet 5.5 | $1.58 | 1 credit ($0.02) | 79 | yes |
+| Claude Opus 5.5 | $3.16 | 1 credit ($0.02) | 158 | **no, until Day 5** |
+| Claude Haiku 5.5 | $0.07 | 1 credit ($0.02) | 4 | yes |
+
+Ordinary calls are far cheaper: GPT-6.2 Sol averaged $0.005 over its eval run,
+and the dearest was $0.02. Compactions and next-prompt suggestions aren't
+charged at all.
+
+- **To bring a model back**, set `available: true` in
+  `packages/ai/src/models.ts`.
+- **The sprint plan needs one change.** Day 5 item 1 floors every charge at
+  `minimumCredits`. These minimums now cover the worst case, so that floor
+  would charge 79 credits for an ordinary GPT-6.2 Sol call. Floor at 1 credit,
+  and use `minimumCredits` only for the check before a call (item 3).
+- The usage meter already measures each call's cost (`requestUsage().costUsd`
+  in `apps/server/src/lib/usage-meter.ts`).
+
 ## Day 5 backlog
 
 Added 2026-12-12, on top of the four decisions above:
@@ -152,4 +186,5 @@ Added 2026-12-12, on top of the four decisions above:
 ## Next
 
 - Work is paused as of 2026-12-12.
-- Then Day 5 (honest billing), with the four decisions and the backlog above.
+- Then Day 5 (honest billing), starting with the billing item above, then the
+  four decisions and the backlog.

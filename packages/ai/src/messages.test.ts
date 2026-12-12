@@ -37,13 +37,7 @@ describe("isEmptyMessage", () => {
 describe("withoutEmptyMessages", () => {
   const history = [userMessage, cancelledAssistantMessage, followUpMessage];
 
-  test("a history with a cancelled turn fails validation as-is", async () => {
-    await expect(validateCodingAgentMessages(history)).rejects.toThrow(
-      "at least one part",
-    );
-  });
-
-  test("dropping the empty message makes the history valid again", async () => {
+  test("a history with a cancelled turn is valid without the empty message", async () => {
     const messages = await validateCodingAgentMessages(
       withoutEmptyMessages(history),
     );

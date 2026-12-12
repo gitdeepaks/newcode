@@ -14,7 +14,7 @@ import { getCodingToolsForMode } from "../tools/registry";
 import { estimateTokens } from "./budget";
 import { buildModelContext, PRUNED_TOOL_OUTPUT } from "./build-model-context";
 
-const MODEL = getCodingModel("claude-sonnet-4-6");
+const MODEL = getCodingModel("claude-sonnet-5-5");
 
 /** A user message, `calls` tool round-trips, then an optional reply. */
 function turn(

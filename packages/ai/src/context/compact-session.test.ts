@@ -15,7 +15,7 @@ import { estimateContextTokens, estimateTokens, shouldCompact } from "./budget";
 import { buildModelContext, type Compaction } from "./build-model-context";
 import { compactSession } from "./compact-session";
 
-const SONNET = getCodingModel("claude-sonnet-4-6");
+const SONNET = getCodingModel("claude-sonnet-5-5");
 
 const SUMMARY = {
   objective: "Migrate the billing module.",
@@ -78,9 +78,9 @@ describe("compactSession", () => {
     expect(outcome).toMatchObject({
       ok: true,
       compaction: { keepFrom: 19 },
-      modelId: "claude-haiku-4-5",
-      // Haiku: 10,000 × $1/M + 1,000 × $5/M.
-      usage: { inputTokens: 10_000, outputTokens: 1_000, costUsd: 0.015 },
+      modelId: "claude-haiku-5-5",
+      // Haiku: 10,000 × $0.10/M + 1,000 × $0.50/M.
+      usage: { inputTokens: 10_000, outputTokens: 1_000, costUsd: 0.0015 },
     });
     expect(outcome.ok ? outcome.compaction.summary : null).toBe(
       `## Objective

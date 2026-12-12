@@ -1,10 +1,14 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
+import {
+  type AnthropicLanguageModelOptions,
+  createAnthropic,
+} from "@ai-sdk/anthropic";
 import {
   createOpenAI,
   type OpenAILanguageModelResponsesOptions,
 } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
 import {
+  type AnthropicReasoningEffort,
   type CodingModelId,
   type CodingModelProvider,
   getCodingModel,
@@ -51,14 +55,32 @@ export function createCodingLanguageModel(
 }
 
 /**
- * OpenAI options for a reasoning effort. `forceReasoning` because the SDK
- * goes by name prefix to tell which models reason, and drops the effort for
- * ones newer than itself, such as GPT-6.
+ * Anthropic options for adaptive thinking at an effort.
+ *
+ * - `display`: the 5.5 models hide their thinking by default, and the CLI
+ *   shows it.
+ * - `blockBinding`: these models tie each thinking block to everything sent
+ *   before it, and can reject the request if that changed. Here it does:
+ *   compaction and pruning rewrite history, and switching mode changes the
+ *   system prompt and tools. Dropping the stale thinking keeps the turn going.
  */
+export function anthropicReasoning(effort: AnthropicReasoningEffort) {
+  return {
+    anthropic: {
+      thinking: {
+        type: "adaptive",
+        display: "summarized",
+        blockBinding: { prefixMismatchBehavior: "drop_block" },
+      },
+      effort,
+    } satisfies AnthropicLanguageModelOptions,
+  };
+}
+
+/** OpenAI options for a reasoning effort. */
 export function openaiReasoning(effort: OpenAIReasoningEffort) {
   return {
     openai: {
-      forceReasoning: true,
       reasoningEffort: effort,
     } satisfies OpenAILanguageModelResponsesOptions,
   };

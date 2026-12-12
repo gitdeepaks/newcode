@@ -14,7 +14,7 @@ import {
 import { Hono } from "hono";
 import {
   allCodingTools,
-  codingModelIdSchema,
+  availableCodingModelIdSchema,
   getCodingModel,
   isEmptyMessage,
   messageMetadataSchema,
@@ -54,14 +54,14 @@ const chatParamSchema = z.object({ sessionId: z.string().min(1) });
 const chatRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
   mode: modeSchema,
-  modelId: codingModelIdSchema,
+  modelId: availableCodingModelIdSchema,
   // CLIs from before Day 3 send none.
   projectContext: projectContextSchema.nullable().default(null),
 });
 const placeholderRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
   mode: modeSchema,
-  modelId: codingModelIdSchema,
+  modelId: availableCodingModelIdSchema,
 });
 const compactRequestSchema = placeholderRequestSchema;
 

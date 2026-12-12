@@ -6,6 +6,7 @@ import {
 } from "ai";
 import { z } from "zod";
 import {
+  anthropicReasoning,
   createCodingLanguageModel,
   openaiReasoning,
   WHOLE_REPLY_TIMEOUTS,
@@ -88,7 +89,7 @@ export type CompactionResult =
  * already chose, so their code goes to no one new.
  */
 const COMPACTION_MODEL_IDS = {
-  anthropic: "claude-haiku-4-5",
+  anthropic: "claude-haiku-5-5",
   openai: "gpt-6-luna",
 } satisfies Record<CodingModelProvider, CodingModelId>;
 
@@ -157,7 +158,11 @@ export async function compactSession({
       output: Output.object({ schema: compactionSummarySchema }),
       maxOutputTokens: MAX_SUMMARY_OUTPUT_TOKENS,
       maxRetries: 0,
-      providerOptions: openaiReasoning("low"),
+      // Each provider reads only its own key.
+      providerOptions: {
+        ...anthropicReasoning("low"),
+        ...openaiReasoning("low"),
+      },
       ...(abortSignal === undefined ? {} : { abortSignal }),
     });
     return {

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "ai": "^7.0.4",
+    "ai": "^7.1.5",
     "newcode-ai": "workspace:*",
     "zod": "^4.4.3"
   },

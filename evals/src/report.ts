@@ -74,7 +74,18 @@ function addKnown(total: number, value: number | null): number {
   return value === null ? total : total + value;
 }
 
-/** Provider cost in USD, priced the way the product prices a session. */
+/** Each request priced by itself: a long prompt costs more per token. */
+function requestsCostUsd(
+  pricing: CodingModelConfig["pricing"],
+  requests: readonly RequestRecord[],
+): number {
+  return requests.reduce(
+    (total, record) => total + costUsd(pricing, totalUsage([record])),
+    0,
+  );
+}
+
+/** One request's cost in USD, priced the way the product prices a session. */
 export function costUsd(
   pricing: CodingModelConfig["pricing"],
   usage: UsageTotals,
@@ -94,7 +105,8 @@ export function summarizeModelRun(run: ModelRun): ModelRunSummary {
     passed: run.tasks.filter((task) => task.passed).length,
     total: run.tasks.length,
     usage,
-    costUsd: costUsd(run.pricing, usage) + compactionCostUsd(run.tasks),
+    costUsd:
+      requestsCostUsd(run.pricing, requests) + compactionCostUsd(run.tasks),
     wallTimeMs: run.tasks.reduce((sum, task) => sum + task.wallTimeMs, 0),
     rateLimited: requests.filter((record) => record.outcome === "rate_limited")
       .length,

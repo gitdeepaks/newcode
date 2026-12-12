@@ -23,6 +23,7 @@ export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {
   type AnthropicReasoningEffort,
   anthropicReasoningEffortSchema,
+  availableCodingModelIdSchema,
   availableCodingModels,
   type CodingModelConfig,
   type CodingModelId,
@@ -36,6 +37,7 @@ export {
   getCodingModel,
   type OpenAIReasoningEffort,
   openaiReasoningEffortSchema,
+  savedCodingModelIdSchema,
 } from "./models";
 export * from "./modes";
 export {

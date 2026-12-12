@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { type CodingModelId, codingModelIdSchema } from "newcode-ai";
+import { type CodingModelId, savedCodingModelIdSchema } from "newcode-ai";
 import { z } from "zod";
 import { type ThemeName, themeNames } from "./theme-names";
 
 const configSchema = z.object({
-  // A model can leave the registry; that must not cost the other settings.
-  modelId: codingModelIdSchema.optional().catch(undefined),
+  // An unknown model must not cost the other settings.
+  modelId: savedCodingModelIdSchema.optional().catch(undefined),
   themeName: z.enum(themeNames).optional(),
 });
 

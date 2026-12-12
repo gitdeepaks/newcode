@@ -1,14 +1,11 @@
 import type { ModelMessage, ToolResultPart } from "ai";
-import type { CodingModelConfig } from "../models";
-import { contextTokenBudget, estimateTokens } from "./budget";
+import { contextTokenBudget, estimateTokens, type ModelLimits } from "./budget";
 
 /** What a pruned tool output says instead. */
 export const PRUNED_TOOL_OUTPUT = "[output pruned]";
 
 /** Newest tool output in the current turn that is never pruned, in tokens. */
 export const PROTECTED_TOOL_OUTPUT_TOKENS = 40_000;
-
-type ModelLimits = Pick<CodingModelConfig, "limits">;
 
 /**
  * A summary standing in for the start of a history. `keepFrom` is the index

@@ -8,9 +8,9 @@
     "./client": "./src/client.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.1",
-    "@ai-sdk/openai": "^4.0.2",
-    "ai": "^7.0.4",
+    "@ai-sdk/anthropic": "^4.0.120",
+    "@ai-sdk/openai": "^4.0.134",
+    "ai": "^7.1.5",
     "zod": "^4.4.3"
   },
   "devDependencies": {

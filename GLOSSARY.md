@@ -29,7 +29,7 @@ The messages actually sent to the model for one **Step**: the system prompt, the
 _Avoid_: context window (that is the model's limit), history
 
 **Context Budget**:
-How many tokens of **Model Context** a model may be sent: 80% of its window after room for the reply, and at most 120,000. The context meter shows how much of it is used; at 100% the server makes a **Compaction**.
+How many tokens of **Model Context** a model may be sent: 80% of its window after room for the reply, or of the input size where its price goes up, and at most 120,000. The context meter shows how much of it is used; at 100% the server makes a **Compaction**.
 _Avoid_: context limit, context window (the budget is smaller)
 
 **Compaction**:
