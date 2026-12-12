@@ -26,15 +26,6 @@ const RETIRED_MODEL_SUCCESSORS = new Map<string, CodingModelId>([
   ["claude-haiku-4-5", "claude-haiku-5-5"],
 ]);
 
-/**
- * A model id the user saved earlier. A retired one becomes its successor, so
- * an update never moves someone to a provider they didn't choose.
- */
-export const savedCodingModelIdSchema = z
-  .string()
-  .transform((id) => RETIRED_MODEL_SUCCESSORS.get(id) ?? id)
-  .pipe(codingModelIdSchema);
-
 /** Anthropic's `effort` levels. Not every model accepts every level. */
 export const anthropicReasoningEffortSchema = z.enum([
   "low",
@@ -61,6 +52,8 @@ const codingModelFields = {
   apiModelId: z.string().min(1),
   label: z.string(),
   description: z.string(),
+  /** Whether users can pick it. The server refuses chats on one that isn't. */
+  available: z.boolean(),
   limits: z.object({
     /** The provider's context window (input plus output), in tokens. */
     contextTokens: z.number().int().positive(),
@@ -99,6 +92,11 @@ const codingModelFields = {
       .optional(),
   }),
   creditCost: z.object({
+    /**
+     * Covers the dearest single call: a full context budget written to the
+     * cache, and the longest reply. Nothing charges it yet: every call costs
+     * a flat 1 credit until per-token billing (sprint Day 5).
+     */
     minimumCredits: z.number().int().positive(),
     usdPerCredit: z.number().positive(),
     targetGrossMargin: z.number().min(0).max(1),
@@ -142,14 +140,16 @@ const OPENAI_LONG_PROMPT = {
 // Every model runs at "medium" effort, which both providers suggest as the
 // starting point for agentic coding; the API defaults differ per model.
 //
-// Minimum credits follow the output price: 8 at $30, so about 0.27 per $1.
-export const availableCodingModels = [
+// GPT-6.3 Astra and Claude Opus 5.5 are unavailable until per-token billing:
+// one call can cost $6.32 and $3.16, and is charged 1 credit ($0.02).
+const codingModels = [
   {
     id: "gpt-6.2-sol",
     apiModelId: "gpt-6.2-sol",
     provider: "openai",
     label: "GPT-6.2 Sol",
     description: "Default model for everyday agentic coding.",
+    available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: false },
     defaultReasoningEffort: "medium",
@@ -161,7 +161,7 @@ export const availableCodingModels = [
       longPrompt: OPENAI_LONG_PROMPT,
     },
     creditCost: {
-      minimumCredits: 3,
+      minimumCredits: 79,
       usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
@@ -172,6 +172,7 @@ export const availableCodingModels = [
     provider: "openai",
     label: "GPT-6.3 Astra",
     description: "Most capable OpenAI model, for the hardest tasks.",
+    available: false,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: false },
     defaultReasoningEffort: "medium",
@@ -183,7 +184,7 @@ export const availableCodingModels = [
       longPrompt: OPENAI_LONG_PROMPT,
     },
     creditCost: {
-      minimumCredits: 11,
+      minimumCredits: 316,
       usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
@@ -194,6 +195,7 @@ export const availableCodingModels = [
     provider: "openai",
     label: "GPT-6.1 Terra",
     description: "Fast, efficient OpenAI model for smaller tasks.",
+    available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: false },
     defaultReasoningEffort: "medium",
@@ -205,7 +207,7 @@ export const availableCodingModels = [
       longPrompt: OPENAI_LONG_PROMPT,
     },
     creditCost: {
-      minimumCredits: 2,
+      minimumCredits: 40,
       usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
@@ -216,6 +218,7 @@ export const availableCodingModels = [
     provider: "openai",
     label: "GPT-6 Luna",
     description: "Lowest-cost OpenAI model for quick lightweight turns.",
+    available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: false },
     defaultReasoningEffort: "medium",
@@ -227,7 +230,7 @@ export const availableCodingModels = [
       longPrompt: OPENAI_LONG_PROMPT,
     },
     creditCost: {
-      minimumCredits: 1,
+      minimumCredits: 4,
       usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
@@ -238,6 +241,7 @@ export const availableCodingModels = [
     provider: "anthropic",
     label: "Claude Sonnet 5.5",
     description: "Balanced Anthropic model for everyday agentic coding.",
+    available: true,
     limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: true },
     defaultReasoningEffort: "medium",
@@ -248,7 +252,7 @@ export const availableCodingModels = [
       outputUsdPerMillionTokens: 10,
     },
     creditCost: {
-      minimumCredits: 3,
+      minimumCredits: 79,
       usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
@@ -259,6 +263,7 @@ export const availableCodingModels = [
     provider: "anthropic",
     label: "Claude Opus 5.5",
     description: "Most capable Anthropic model here, for complex tasks.",
+    available: false,
     limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: true },
     defaultReasoningEffort: "medium",
@@ -269,7 +274,7 @@ export const availableCodingModels = [
       outputUsdPerMillionTokens: 20,
     },
     creditCost: {
-      minimumCredits: 6,
+      minimumCredits: 158,
       usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
@@ -280,6 +285,7 @@ export const availableCodingModels = [
     provider: "anthropic",
     label: "Claude Haiku 5.5",
     description: "Lowest-cost Anthropic model for lighter coding tasks.",
+    available: true,
     limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: true },
     defaultReasoningEffort: "medium",
@@ -295,21 +301,49 @@ export const availableCodingModels = [
       },
     },
     creditCost: {
-      minimumCredits: 1,
+      minimumCredits: 4,
       usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
 ] as const satisfies readonly CodingModelConfig[];
 
+/** The models users can pick. */
+export const availableCodingModels: readonly CodingModelConfig[] =
+  codingModels.filter((model) => model.available);
+
 export const DEFAULT_CODING_MODEL_ID = "gpt-6.2-sol" satisfies CodingModelId;
 
 export function getCodingModel(modelId: CodingModelId): CodingModelConfig {
-  const model = availableCodingModels.find(
-    (candidate) => candidate.id === modelId,
-  );
+  const model = codingModels.find((candidate) => candidate.id === modelId);
   if (!model) {
     throw new Error(`Unknown coding model: ${modelId}`);
   }
   return model;
 }
+
+/** The id of a model users can pick, for requests that will call it. */
+export const availableCodingModelIdSchema = codingModelIdSchema.refine(
+  (id) => getCodingModel(id).available,
+  { error: "This model isn't available. Pick another with /model." },
+);
+
+/** Stands in for a saved model that is unavailable. */
+const FALLBACK_MODEL_IDS = {
+  anthropic: "claude-sonnet-5-5",
+  openai: "gpt-6.2-sol",
+} satisfies Record<CodingModelProvider, CodingModelId>;
+
+/**
+ * A model id the user saved earlier. A retired one becomes its successor and
+ * an unavailable one its stand-in, both from the same provider, so an update
+ * never moves someone to a provider they didn't choose.
+ */
+export const savedCodingModelIdSchema = z
+  .string()
+  .transform((id) => RETIRED_MODEL_SUCCESSORS.get(id) ?? id)
+  .pipe(codingModelIdSchema)
+  .transform((id) => {
+    const model = getCodingModel(id);
+    return model.available ? id : FALLBACK_MODEL_IDS[model.provider];
+  });

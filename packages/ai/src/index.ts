@@ -23,6 +23,7 @@ export { isEmptyMessage, withoutEmptyMessages } from "./messages";
 export {
   type AnthropicReasoningEffort,
   anthropicReasoningEffortSchema,
+  availableCodingModelIdSchema,
   availableCodingModels,
   type CodingModelConfig,
   type CodingModelId,
