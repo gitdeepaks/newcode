@@ -1,6 +1,10 @@
 import { APICallError } from "ai";
 import type { ChatError } from "./chat-error";
-import { retryAfterSeconds } from "./provider-retry";
+import {
+  ProviderConnectionError,
+  ProviderTimeoutError,
+  retryAfterSeconds,
+} from "./provider-retry";
 
 const CONTEXT_OVERFLOW =
   /prompt is too long|context_length_exceeded|context window|maximum context length/i;
@@ -8,6 +12,13 @@ const CONTEXT_OVERFLOW =
 /** Maps a provider failure to the ChatError the CLI shows. */
 export function toChatError(error: unknown): ChatError {
   const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof ProviderTimeoutError) {
+    return { kind: "timeout", message };
+  }
+  // Retries are spent, or the connection broke mid-reply.
+  if (error instanceof ProviderConnectionError) {
+    return { kind: "overloaded", message };
+  }
   if (!APICallError.isInstance(error)) {
     return { kind: "unknown", message };
   }

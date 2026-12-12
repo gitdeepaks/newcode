@@ -40,13 +40,13 @@ describe("describeChatError", () => {
     ).toContain("Try again in a minute");
   });
 
-  test("points a context overflow at /new", () => {
+  test("points a context overflow at /compact and /new", () => {
     expect(
       describeChatError({ kind: "context_overflow", message: "too long" }),
     ).toEqual({
       title: "Conversation too long",
       description:
-        "This conversation no longer fits the model's context window. Start a new session with /new.",
+        "This conversation no longer fits the model's context window. Run /compact to summarize it, or start a new session with /new.",
     });
   });
 });
