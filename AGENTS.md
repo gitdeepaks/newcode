@@ -4,7 +4,7 @@
 
 - Bun workspace monorepo (`bun@1.3.13`): apps `apps/server`, `apps/cli`; packages `packages/ai` (`newcode-ai`), `packages/db` (`@newcode/db`), `packages/payments` (`@newcode/payments`), `packages/shared` (`@newcode/shared`); the eval harness `evals` (`@newcode/evals`).
 - **Install**: `bun install` from the repo root. This also runs `@newcode/db`'s `postinstall` which generates the Prisma client into `packages/db/generated`. Without this step, typechecking fails.
-- Root scripts (all run from repo root): `bun run dev:server`, `bun run dev:cli`, `bun run check:server`, `bun run check:cli`, `bun run check:packages`, `bun run build:server`, `bun run build:cli`, `bun run db:generate`, `bun run db:push`, `bun run db:studio`, `bun run eval`.
+- Root scripts (all run from repo root): `bun run dev:server`, `bun run dev:cli`, `bun run check:server`, `bun run check:cli`, `bun run check:packages`, `bun run build:server`, `bun run build:cli`, `bun run db:generate`, `bun run db:push`, `bun run db:deploy`, `bun run db:studio`, `bun run eval`.
 - `bun run eval` calls real models and costs money: use the cheap default model, and Sonnet only at sprint checkpoints. See `evals/README.md`. Eval fixtures under `evals/tasks/` hold deliberately failing tests; the root `bunfig.toml` keeps them out of `bun test`.
 - Root scripts intentionally use `bun run --cwd ./apps/<app>` rather than Bun workspace filters. This is important for OpenTUI apps because runtime asset/module resolution can depend on the current working directory being the app folder; running from the repo root can make the TUI look for generated/native/runtime files in the wrong place.
 - `apps/cli/README.md` is scaffold boilerplate; trust `package.json` scripts over that README.
@@ -15,7 +15,7 @@
 - `apps/cli/src/index.tsx` is the CLI entrypoint: keep it focused on renderer/root setup and route to screen components from there.
 - `newcode-ai` owns models, modes, prompts and tools. It has three entry points: `newcode-ai` (shared schemas and registries), `newcode-ai/server` (provider SDKs and the agent), `newcode-ai/client` (tool execution). The CLI may import `newcode-ai/server` only with `import type`; a value import pulls provider SDKs into the CLI bundle.
 - Tools execute in the CLI, not on the server: the server's agent declares tools without `execute`, and the CLI runs them through `useChat` `onToolCall`. To add a tool, change `packages/ai/src/tools/specs.ts` → `runners.ts` → `registry.ts` → the mode's `allowedTools` in `modes/index.ts` → `apps/cli/src/lib/tool-summary.ts`.
-- `@newcode/db` is Prisma 7 on PostgreSQL; the client is generated into the ignored `packages/db/generated` (on install and by `bun run db:generate`). After editing `schema.prisma`, run `db:generate` before typechecking.
+- `@newcode/db` is Prisma 7 on PostgreSQL; the client is generated into the ignored `packages/db/generated` (on install and by `bun run db:generate`). After editing `schema.prisma`, add a migration under `packages/db/prisma/migrations` (applied with `bun run db:deploy`) and run `db:generate` before typechecking.
 - `@newcode/payments` wraps Polar credits; get the service from `getPaymentsService()` in `apps/server/src/lib/payments.ts` instead of constructing a Polar client.
 - The `dev`/`start` scripts load the root `.env` into both apps, so the CLI process (and its `bash` tool) currently sees server secrets. Never print or log env values.
 

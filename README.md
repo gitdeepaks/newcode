@@ -75,6 +75,7 @@ Useful scripts:
 ```bash
 bun run db:generate
 bun run db:push
+bun run db:deploy
 bun run db:studio
 ```
 
@@ -137,11 +138,18 @@ Create and fill your `.env` file:
 cp .env.example .env
 ```
 
-Generate Prisma Client and push the schema to your local PostgreSQL database:
+Generate Prisma Client and create the tables in your PostgreSQL database:
 
 ```bash
 bun run db:generate
-bun run db:push
+bun run db:deploy
+```
+
+`db:deploy` applies the migrations in `packages/db/prisma/migrations`. If your database was created with `db:push` before migrations existed, mark the first one as applied once, then deploy:
+
+```bash
+(cd packages/db && bunx --bun prisma migrate resolve --applied 0_init)
+bun run db:deploy
 ```
 
 Start the API server in one terminal:
@@ -304,6 +312,7 @@ Database commands are available from the root workspace:
 ```bash
 bun run db:generate
 bun run db:push
+bun run db:deploy
 bun run db:studio
 ```
 
@@ -343,6 +352,7 @@ The CLI includes slash commands for common actions:
 | `/login` | Start Clerk OAuth login. |
 | `/logout` | Revoke tokens and clear local auth state. |
 | `/new` | Start a new session. |
+| `/compact` | Summarize older history to free up context. |
 | `/sessions` | Browse previous sessions. |
 | `/model` | Open the model picker. |
 | `/theme` | Open the theme picker. |

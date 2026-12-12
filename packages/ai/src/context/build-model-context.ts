@@ -58,8 +58,9 @@ export function compactedHistory(
  * 3. then whole earlier turns.
  *
  * The first user message (the original request, or the summary that replaced
- * it), the current turn's user message and any system messages are always kept, and tool calls always
- * keep their results, so the model never loses the task.
+ * it), the current turn's user message and any system messages are always
+ * kept, and tool calls always keep their results, so the model never loses
+ * the task.
  *
  * Pruning lands at half the budget, in quarter-budget steps. The pruned
  * prefix then moves only after about a quarter budget of new history, not
