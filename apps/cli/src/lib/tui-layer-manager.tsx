@@ -16,11 +16,12 @@ export type TuiLayerKeyHandler = (key: KeyEvent) => boolean | undefined;
 
 type TuiLayer = {
   id: string;
+  takesFocus: boolean;
   onKey?: TuiLayerKeyHandler;
 };
 
 type TuiLayerManagerContextValue = {
-  activeLayerId: string | null;
+  focusedLayerId: string | null;
   registerLayer: (layer: TuiLayer) => () => void;
 };
 
@@ -36,7 +37,8 @@ export function TuiLayerManagerProvider({
 }: TuiLayerManagerProviderProps) {
   const renderer = useRenderer();
   const [layers, setLayers] = useState<TuiLayer[]>([]);
-  const activeLayerId = layers.at(-1)?.id ?? null;
+  const focusedLayerId =
+    layers.findLast((layer) => layer.takesFocus)?.id ?? null;
 
   const registerLayer = useCallback((layer: TuiLayer) => {
     setLayers((currentLayers) => [...currentLayers, layer]);
@@ -61,8 +63,8 @@ export function TuiLayerManagerProvider({
   });
 
   const value = useMemo<TuiLayerManagerContextValue>(
-    () => ({ activeLayerId, registerLayer }),
-    [activeLayerId, registerLayer],
+    () => ({ focusedLayerId, registerLayer }),
+    [focusedLayerId, registerLayer],
   );
 
   return (
@@ -72,10 +74,23 @@ export function TuiLayerManagerProvider({
   );
 }
 
-export function useTuiLayer(options?: { onKey?: TuiLayerKeyHandler }) {
+/**
+ * Adds a layer that sees keys before the layers under it.
+ *
+ * A layer with a text field sets `takesFocus` and focuses the field while
+ * `isFocused`: the topmost such layer has the keyboard. Layers that only
+ * handle keys must not set it. A screen's layer registers after, so above,
+ * the fields inside it (React runs child effects first), and would otherwise
+ * keep them from ever being focused.
+ */
+export function useTuiLayer(options?: {
+  onKey?: TuiLayerKeyHandler;
+  takesFocus?: boolean;
+}) {
   const context = useContext(TuiLayerManagerContext);
   const id = useId();
   const onKeyRef = useRef(options?.onKey);
+  const takesFocus = options?.takesFocus === true;
 
   onKeyRef.current = options?.onKey;
 
@@ -83,16 +98,17 @@ export function useTuiLayer(options?: { onKey?: TuiLayerKeyHandler }) {
     throw new Error("useTuiLayer must be used within TuiLayerManagerProvider");
   }
 
-  const { activeLayerId, registerLayer } = context;
+  const { focusedLayerId, registerLayer } = context;
 
   useEffect(() => {
     return registerLayer({
       id,
+      takesFocus,
       onKey: (key) => onKeyRef.current?.(key),
     });
-  }, [id, registerLayer]);
+  }, [id, takesFocus, registerLayer]);
 
   return {
-    isActiveLayer: activeLayerId === id,
+    isFocused: focusedLayerId === id,
   };
 }

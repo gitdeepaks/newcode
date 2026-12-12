@@ -169,8 +169,9 @@ Added 2026-12-12, on top of the four decisions above:
 
 ## Findings
 
-- On a fresh screen the composer isn't focused until it is clicked, under the
-  headless renderer. Same on `master`; noted in `day-01.md`.
+- On a fresh screen the composer wasn't focused until it was clicked. Not just
+  the headless renderer, as first thought: real terminals too, and the
+  dialogs' search boxes. Fixed after Day 4, in `tui-layer-manager.tsx`.
 - Right after a compaction the meter shows an estimate (characters / 4,
   without the system prompt and tools) until the next reply brings the
   provider's count. On ordinary text it was about 12% low on Haiku; on the
