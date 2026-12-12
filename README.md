@@ -19,7 +19,6 @@ The project is organized as a Bun workspace with separate apps for the CLI and A
 
 - Bun 1.3.13 or later.
 - PostgreSQL, reachable through `DATABASE_URL`.
-- ripgrep (`rg`), used by the agent search tool.
 - A Clerk application configured for OAuth Authorization Code + PKCE.
 - A Polar workspace with a product and credits meter if you want billing flows to work locally.
 - Provider API keys for the models you plan to use, such as Anthropic or OpenAI.
