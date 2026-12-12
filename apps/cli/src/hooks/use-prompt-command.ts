@@ -147,6 +147,12 @@ export function usePromptCommand() {
         // A fresh session, so the request isn't mixed into another task.
         void startSession({ prompt: INIT_PROMPT, mode: INIT_MODE });
         return;
+      case "/compact":
+        // The chat screen handles this itself; elsewhere there is no session.
+        toast.info("No open session", {
+          description: "Run /compact inside a session.",
+        });
+        return;
       case "/sessions":
         openDialog({
           title: "Sessions",

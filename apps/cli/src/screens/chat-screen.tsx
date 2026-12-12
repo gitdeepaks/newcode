@@ -10,9 +10,11 @@ import {
   codingModelIdSchema,
   DEFAULT_MODE,
   describeChatError,
+  getCodingModel,
   getNextMode,
   type Mode,
   parseChatError,
+  shouldCompact,
 } from "newcode-ai";
 import {
   createOnToolCall,
@@ -23,12 +25,15 @@ import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { ChatMessage } from "../components/chat/chat-message";
+import { ContextMeter } from "../components/context-meter";
 import { PromptTextArea } from "../components/prompt-text-area";
 import { toast } from "../components/toast";
 
+import { useCompactSession } from "../hooks/use-compact-session";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { client, getAuthHeaders } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
+import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -84,6 +89,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const awaitingRecommendedPromptRef = useRef(false);
   const suggestionBaselineMessageIdRef = useRef<string | null>(null);
   const lastSuggestedAssistantMessageIdRef = useRef<string | null>(null);
+  const announcedCompactionIdRef = useRef<string | null>(null);
 
   modeRef.current = mode;
   modelIdRef.current = modelId;
@@ -181,10 +187,41 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     transport,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     onToolCall,
+    // A compaction the server made before this reply. One already in the
+    // conversation came from /compact or from a reload, so it isn't news.
+    onFinish: ({ message, messages }) => {
+      const compactionId = message.metadata?.compactionId ?? null;
+      if (
+        compactionId === null ||
+        compactionId === announcedCompactionIdRef.current ||
+        messages.some(({ id }) => id === compactionId)
+      ) {
+        return;
+      }
+      announcedCompactionIdRef.current = compactionId;
+      toast.info("Older history summarized", {
+        description:
+          "This session was close to the model's context budget. Your history is unchanged.",
+        duration: 7000,
+      });
+    },
   });
 
   addToolOutputRef.current = addToolOutput;
   messagesRef.current = messages;
+
+  const { compacting, compact, cancelCompact } = useCompactSession({
+    sessionId,
+    onCompacted: (message) => setMessages((current) => [...current, message]),
+  });
+
+  function handleChatCommand(command: PromptCommandInvocation) {
+    if (command.name === "/compact") {
+      void compact({ messages, mode, modelId });
+      return;
+    }
+    handleCommand(command);
+  }
 
   const submitPrompt = useCallback(
     (text: string) => {
@@ -378,6 +415,12 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   const isBusy = status === "submitted" || status === "streaming";
   const isStreaming = status === "streaming";
+  const latestMetadata = messages.findLast(
+    (message) => message.metadata !== undefined,
+  )?.metadata;
+  const willCompact =
+    latestMetadata !== undefined &&
+    shouldCompact(latestMetadata, getCodingModel(modelId));
 
   useEffect(() => {
     if (!error || lastToastedErrorRef.current === error) {
@@ -415,6 +458,10 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
             void stop();
             return true;
           }
+          if (compacting) {
+            cancelCompact();
+            return true;
+          }
 
           navigate("/");
           return true;
@@ -422,6 +469,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
         if (
           isBusy ||
+          compacting ||
           key.name !== "tab" ||
           key.shift ||
           key.ctrl ||
@@ -434,7 +482,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         setMode((currentMode) => getNextMode(currentMode));
         return true;
       }) satisfies TuiLayerKeyHandler,
-      [isBusy, navigate, stop],
+      [isBusy, compacting, cancelCompact, navigate, stop],
     ),
   });
 
@@ -511,7 +559,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                 />
               ))}
 
-              {status === "submitted" ? <ThinkingIndicator /> : null}
+              {status === "submitted" || compacting ? (
+                <BusyIndicator
+                  label={
+                    compacting || willCompact
+                      ? "Summarizing older history..."
+                      : "Thinking..."
+                  }
+                />
+              ) : null}
             </box>
           </box>
         </scrollbox>
@@ -537,10 +593,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         <PromptTextArea
           width={composerWidth}
           clearOnSubmit
-          disabled={isBusy || !hydrated}
+          disabled={isBusy || compacting || !hydrated}
           placeholder={recommendedPrompt || "Send a message…"}
           mode={mode}
           modelId={modelId}
+          status={
+            latestMetadata === undefined ? null : (
+              <ContextMeter metadata={latestMetadata} modelId={modelId} />
+            )
+          }
           onSubmitPrompt={(text) => {
             submitPrompt(text);
           }}
@@ -555,7 +616,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                 }
               : undefined
           }
-          onCommand={handleCommand}
+          onCommand={handleChatCommand}
         />
       </box>
     </box>
@@ -597,13 +658,13 @@ function isInsufficientCreditsError(error: Error) {
   );
 }
 
-function ThinkingIndicator() {
+function BusyIndicator({ label }: { label: string }) {
   const theme = useTheme();
 
   return (
     <box flexDirection="row" alignItems="center" gap={1} paddingX={2}>
       <text>
-        <span fg={theme.textMuted}>Thinking...</span>
+        <span fg={theme.textMuted}>{label}</span>
       </text>
     </box>
   );
