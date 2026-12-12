@@ -51,6 +51,7 @@ function taskResult(
         error: "no match",
       },
     ],
+    compactions: [],
     wallTimeMs: 10_000,
     score: {
       passed,
@@ -110,16 +111,16 @@ describe("costUsd", () => {
     expect(cost).toBeCloseTo(0.78861675, 10);
   });
 
-  test("GPT-5 Nano bills cache reads at its cached rate", () => {
-    // 1M × $0.05 + 2M × $0.005 + 0.5M × $0.40 = $0.05 + $0.01 + $0.20.
-    const cost = costUsd(getCodingModel("gpt-5-nano").pricing, {
+  test("GPT-6 Luna bills cache reads at its cached rate", () => {
+    // 1M × $0.10 + 2M × $0.01 + 0.5M × $0.50 = $0.10 + $0.02 + $0.25.
+    const cost = costUsd(getCodingModel("gpt-6-luna").pricing, {
       inputTokens: 3_000_000,
       uncachedInputTokens: 1_000_000,
       cacheReadTokens: 2_000_000,
       cacheWriteTokens: 0,
       outputTokens: 500_000,
     });
-    expect(cost).toBeCloseTo(0.26, 10);
+    expect(cost).toBeCloseTo(0.37, 10);
   });
 
   test("a model with no cache prices bills cache reads and writes at the input rate", () => {
@@ -243,7 +244,7 @@ describe("formatRunReport", () => {
       "| claude-sonnet-4-6 | 1,024 | 0/1 (0%) | 1,000 | 1,000 | 100 | $0.00 | 10.0s | 0 | 0 |",
     );
     expect(section).toContain(
-      "| long-file | no | 1 (1) | 2 (1) | 0 | 10.0s |  |",
+      "| long-file | no | 1 (1) | 2 (1) | 0 (0) | 0 | 10.0s |  |",
     );
     expect(section).toContain(
       "| long-file | 1 | 1 | 1 | ok | tool-calls | 1,000 | 1,000 | 0 | 0 | 100 | 29,000 | 7,900 | 1.5s | read_file, edit_file ✗ |",

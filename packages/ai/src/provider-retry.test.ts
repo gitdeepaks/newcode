@@ -1,10 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { APICallError } from "ai";
 import type { ChatError } from "./chat-error";
+import {
+  createRetryingFetch,
+  ProviderTimeoutError,
+  type RetryClock,
+} from "./provider-retry";
 import { createCodingAgent } from "./server";
 import {
   anthropicError,
   anthropicMessage,
+  type ScriptedResponse,
   scriptedFetch,
 } from "./testing/fake-provider";
 import { toChatError } from "./to-chat-error";
@@ -30,11 +36,28 @@ const serverError = () => anthropicError(500, "api_error", "Internal error");
 const unauthorized = () =>
   anthropicError(401, "authentication_error", "invalid x-api-key");
 const ok = () => anthropicMessage("done");
+const connectionReset = () => {
+  throw Object.assign(new Error("The socket connection was closed"), {
+    code: "ECONNRESET",
+  });
+};
+/** Never answers, like a dead connection nobody closed. */
+const hangs = () => new Promise<Response>(() => {});
+/** Accepts the request, then breaks before sending any of the body. */
+const resetBeforeBody = () =>
+  new Response(
+    new ReadableStream({
+      pull(controller) {
+        controller.error(new Error("ECONNRESET"));
+      },
+    }),
+    { headers: { "content-type": "application/json" } },
+  );
 
 type Outcome = { ok: true } | Partial<ChatError>;
 
 /** Runs one agent request against the script; returns what happened. */
-async function runScript(responses: ReadonlyArray<() => Response>) {
+async function runScript(responses: ReadonlyArray<ScriptedResponse>) {
   const provider = scriptedFetch(responses);
   const waits: number[] = [];
   const agent = createCodingAgent("build", "claude-sonnet-4-6", {
@@ -45,6 +68,11 @@ async function runScript(responses: ReadonlyArray<() => Response>) {
       },
       // No jitter, so waits are exact.
       random: () => 0,
+      // Fires once everything that can finish has: only a hang is left.
+      startTimer: (_, onFire) => {
+        const timer = setTimeout(onFire, 20);
+        return () => clearTimeout(timer);
+      },
     },
   });
   let outcome: Outcome;
@@ -94,9 +122,37 @@ describe("retry policy", () => {
       waits: [],
       outcome: { kind: "auth" },
     },
+    {
+      name: "connection error, then success",
+      responses: [connectionReset, ok],
+      attempts: 2,
+      waits: [500],
+      outcome: { ok: true },
+    },
+    {
+      name: "connection lost before the first byte, then success",
+      responses: [resetBeforeBody, ok],
+      attempts: 2,
+      waits: [500],
+      outcome: { ok: true },
+    },
+    {
+      name: "connection error every time",
+      responses: [connectionReset],
+      attempts: 4,
+      waits: [500, 1_000, 2_000],
+      outcome: { kind: "overloaded" },
+    },
+    {
+      name: "hung first byte",
+      responses: [hangs, ok],
+      attempts: 1,
+      waits: [],
+      outcome: { kind: "timeout" },
+    },
   ] satisfies Array<{
     name: string;
-    responses: Array<() => Response>;
+    responses: ScriptedResponse[];
     attempts: number;
     waits: number[];
     outcome: Outcome;
@@ -142,6 +198,93 @@ describe("retry policy", () => {
     expect(result.waits).toEqual([500, 1_000, 2_000]);
     expect(result.attempts).toBe(4);
     expect(result.outcome).toMatchObject({ kind: "rate_limited" });
+  });
+});
+
+describe("silence limits", () => {
+  const TIMEOUTS = { firstByteMs: 90_000, idleMs: 30_000 };
+
+  /** A clock whose timers fire only when the test says so. */
+  function manualClock() {
+    const timers = new Map<symbol, { ms: number; fire: () => void }>();
+    const clock: RetryClock = {
+      sleep: async () => {},
+      random: () => 0,
+      startTimer: (ms, fire) => {
+        const id = Symbol("timer");
+        timers.set(id, { ms, fire });
+        return () => timers.delete(id);
+      },
+    };
+    return { clock, pending: () => [...timers.values()] };
+  }
+
+  /** A body that sends `chunks`, then goes silent without closing. */
+  function stalledBody(chunks: string[]) {
+    const queue = [...chunks];
+    return new Response(
+      new ReadableStream({
+        pull(controller) {
+          const chunk = queue.shift();
+          if (chunk === undefined) {
+            return new Promise(() => {});
+          }
+          controller.enqueue(new TextEncoder().encode(chunk));
+        },
+      }),
+    );
+  }
+
+  test("an open stream that goes quiet ends in a timeout, with what came before it intact", async () => {
+    const { clock, pending } = manualClock();
+    const { fetch } = scriptedFetch([() => stalledBody(["one ", "two "])]);
+    const response = await createRetryingFetch(fetch, {
+      timeouts: TIMEOUTS,
+      clock,
+    })("https://provider.test");
+    const reader = response.body?.getReader();
+    const decoder = new TextDecoder();
+
+    const first = await reader?.read();
+    const second = await reader?.read();
+    expect(decoder.decode(first?.value) + decoder.decode(second?.value)).toBe(
+      "one two ",
+    );
+
+    const third = reader?.read();
+    await Bun.sleep(0);
+    expect(pending().map(({ ms }) => ms)).toEqual([30_000]);
+    for (const timer of pending()) {
+      timer.fire();
+    }
+    await expect(third).rejects.toBeInstanceOf(ProviderTimeoutError);
+  });
+
+  test("a finished stream leaves no timer running", async () => {
+    const { clock, pending } = manualClock();
+    const { fetch } = scriptedFetch([() => new Response("all of it")]);
+
+    const response = await createRetryingFetch(fetch, {
+      timeouts: TIMEOUTS,
+      clock,
+    })("https://provider.test");
+
+    expect(await response.text()).toBe("all of it");
+    expect(pending()).toEqual([]);
+  });
+
+  test("the caller's own abort is passed on, not retried", async () => {
+    const provider = scriptedFetch([hangs]);
+    const abort = new AbortController();
+    const request = createRetryingFetch(provider.fetch, {
+      timeouts: TIMEOUTS,
+      clock: manualClock().clock,
+    })("https://provider.test", { signal: abort.signal });
+
+    abort.abort(new Error("user pressed Esc"));
+
+    await expect(request).rejects.toThrow("user pressed Esc");
+    expect(provider.requests).toHaveLength(1);
   });
 });
 

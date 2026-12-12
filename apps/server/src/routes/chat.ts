@@ -7,7 +7,6 @@ import {
 } from "@newcode/db";
 import {
   consumeStream,
-  convertToModelMessages,
   createUIMessageStreamResponse,
   generateId,
   safeValidateUIMessages,
@@ -18,22 +17,36 @@ import {
   codingModelIdSchema,
   getCodingModel,
   isEmptyMessage,
+  messageMetadataSchema,
   modeSchema,
+  NO_USAGE,
   parseChatError,
   projectContextSchema,
+  shouldCompact,
+  type TokenUsage,
+  tokenUsageSchema,
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
   buildModelContext,
   type CodingAgentUIMessage,
+  compactedHistory,
   createCodingAgent,
+  estimateContextTokens,
   generateRecommendedNextPrompt,
   toChatError,
 } from "newcode-ai/server";
 import { z } from "zod";
 import { chatErrorStatus, openChatStream } from "../lib/chat-stream";
+import {
+  compactionFailedRecently,
+  compactStoredSession,
+  loadSessionHistory,
+} from "../lib/compaction";
 import { toDbMode } from "../lib/mode-mapping";
 import { getPaymentsService } from "../lib/payments";
+import { reportedContextTokens } from "../lib/stored-compaction";
+import { createUsageMeter } from "../lib/usage-meter";
 import type { AuthVariables } from "../middleware/auth";
 import { type CreditVariables, requireCredits } from "../middleware/credits";
 
@@ -50,6 +63,10 @@ const placeholderRequestSchema = z.object({
   mode: modeSchema,
   modelId: codingModelIdSchema,
 });
+const compactRequestSchema = placeholderRequestSchema;
+
+/** Below this, the summary `/compact` writes could outweigh what it saves. */
+const MIN_MANUAL_COMPACTION_TOKENS = 2_000;
 
 export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
   .post(
@@ -87,12 +104,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         return c.json({ error: "Session not found" }, 404);
       }
 
-      // A turn cancelled before its first chunk leaves an empty assistant
-      // message in the CLI's history; drop it or the whole history is invalid.
-      const validation = await safeValidateUIMessages<CodingAgentUIMessage>({
-        messages: withoutEmptyMessages(messages),
-        tools: allCodingTools,
-      });
+      const validation = await validateHistory(messages);
       if (!validation.success) {
         await prisma.sessionEvent.create({
           data: {
@@ -106,8 +118,6 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
           400,
         );
       }
-
-      const agent = createCodingAgent(mode, modelId, { projectContext });
 
       // Persist only the tail of the messages array — the rest is prior history
       // already written on previous turns. Upsert keyed by UIMessage.id so a
@@ -135,20 +145,59 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         },
       });
 
-      // History can span multiple modes, so validate and convert it against the
-      // full tool universe even when the active turn uses a narrower mode.
-      const modelMessages = await convertToModelMessages(validation.data, {
-        tools: allCodingTools,
+      const abortSignal = c.req.raw.signal;
+      const history = await loadSessionHistory(session.id, validation.data);
+      let { compaction } = history;
+      let sessionCostUsd = session.totalCostUsd.toNumber();
+
+      const contextTokens = estimateContextTokens(
+        compactedHistory(history.messages, compaction),
+        reportedContextTokens(validation.data, compaction),
+      );
+      if (
+        shouldCompact({ contextTokens }, model) &&
+        !(await compactionFailedRecently(session.id))
+      ) {
+        const compacted = await compactStoredSession({
+          session: { id: session.id, costUsd: sessionCostUsd },
+          history,
+          model,
+          mode: toDbMode(mode),
+          abortSignal,
+        });
+        // If it failed, carry on: buildModelContext prunes what doesn't fit.
+        if (compacted.ok) {
+          ({ compaction, sessionCostUsd } = compacted);
+        }
+      }
+
+      const usageMeter = createUsageMeter({
+        model,
+        previousUsage: await storedUsage(session.id, lastMessage),
+        previousSessionCostUsd: sessionCostUsd,
+        compactionId: compaction === null ? null : compaction.id,
       });
+
+      const agent = createCodingAgent(mode, modelId, { projectContext });
       const result = await agent.stream({
-        prompt: buildModelContext({ messages: modelMessages, model }),
-        abortSignal: c.req.raw.signal,
+        prompt: buildModelContext({
+          messages: history.messages,
+          model,
+          compaction,
+        }),
+        abortSignal,
       });
 
       const stream = result.toUIMessageStream<CodingAgentUIMessage>({
         originalMessages: validation.data,
         sendReasoning: true,
         generateMessageId: generateId,
+        // After each model call, so a turn stopped midway keeps the count
+        // of the calls that finished.
+        messageMetadata: ({ part }) =>
+          part.type === "finish-step"
+            ? usageMeter.record(part.usage)
+            : undefined,
         onFinish: async ({ responseMessage, isAborted, finishReason }) => {
           // Preserve the original UI messages for id reuse on automatic tool
           // roundtrips; buildModelContext trims only what the model sees.
@@ -164,11 +213,20 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
                 mode: toDbMode(mode),
                 model: modelId,
                 payload: toJsonPayload(responseMessage),
+                usage: usageMeter.messageUsage(),
               },
               update: {
                 model: modelId,
                 payload: toJsonPayload(responseMessage),
+                usage: usageMeter.messageUsage(),
               },
+            });
+          }
+          const { costUsd } = usageMeter.requestUsage();
+          if (costUsd > 0) {
+            await prisma.session.update({
+              where: { id: session.id },
+              data: { totalCostUsd: { increment: costUsd } },
             });
           }
           await prisma.sessionEvent.create({
@@ -258,12 +316,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         return c.json({ error: "Session not found" }, 404);
       }
 
-      // A turn cancelled before its first chunk leaves an empty assistant
-      // message in the CLI's history; drop it or the whole history is invalid.
-      const validation = await safeValidateUIMessages<CodingAgentUIMessage>({
-        messages: withoutEmptyMessages(messages),
-        tools: allCodingTools,
-      });
+      const validation = await validateHistory(messages);
       if (!validation.success) {
         return c.json(
           { error: "Invalid messages", message: validation.error.message },
@@ -272,11 +325,9 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
       }
 
       try {
-        const modelMessages = await convertToModelMessages(validation.data, {
-          tools: allCodingTools,
-        });
+        const history = await loadSessionHistory(session.id, validation.data);
         const placeholder = await generateRecommendedNextPrompt({
-          messages: modelMessages,
+          messages: compactedHistory(history.messages, history.compaction),
           abortSignal: c.req.raw.signal,
         });
 
@@ -293,7 +344,80 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         return c.json({ placeholder: "" });
       }
     },
+  )
+  .post(
+    "/:sessionId/compact",
+    requireCredits(1),
+    zValidator("param", chatParamSchema),
+    zValidator("json", compactRequestSchema),
+    async (c) => {
+      const { sessionId } = c.req.valid("param");
+      const { messages, mode, modelId } = c.req.valid("json");
+      const userId = c.get("userId");
+
+      const session = await prisma.session.findFirst({
+        where: { id: sessionId, userId },
+      });
+      if (!session) {
+        return c.json({ error: "Session not found" }, 404);
+      }
+      const validation = await validateHistory(messages);
+      if (!validation.success) {
+        return c.json(
+          { error: "Invalid messages", message: validation.error.message },
+          400,
+        );
+      }
+
+      const compacted = await compactStoredSession({
+        session: { id: session.id, costUsd: session.totalCostUsd.toNumber() },
+        history: await loadSessionHistory(session.id, validation.data),
+        model: getCodingModel(modelId),
+        mode: toDbMode(mode),
+        // The user asked, so a smaller saving than usual is still worth it.
+        minSummarizedTokens: MIN_MANUAL_COMPACTION_TOKENS,
+        abortSignal: c.req.raw.signal,
+      });
+      if (compacted.ok) {
+        return c.json({ compacted: true, message: compacted.message });
+      }
+      switch (compacted.reason) {
+        case "nothing_to_compact":
+          return c.json({ compacted: false });
+        case "failed":
+          return c.json(compacted.error, chatErrorStatus(compacted.error));
+      }
+    },
   );
+
+/**
+ * Validates the history a client sent, against every tool: it can span
+ * modes. A turn cancelled before its first chunk leaves an empty assistant
+ * message in the CLI's history; drop it or the whole history is invalid.
+ */
+function validateHistory(messages: unknown[]) {
+  return safeValidateUIMessages<CodingAgentUIMessage>({
+    messages: withoutEmptyMessages(messages),
+    metadataSchema: messageMetadataSchema.optional(),
+    tools: allCodingTools,
+  });
+}
+
+/** What earlier requests of the reply being continued already used. */
+async function storedUsage(
+  sessionId: string,
+  lastMessage: CodingAgentUIMessage | undefined,
+): Promise<TokenUsage> {
+  if (lastMessage?.role !== "assistant") {
+    return NO_USAGE;
+  }
+  const row = await prisma.message.findFirst({
+    where: { id: lastMessage.id, sessionId },
+    select: { usage: true },
+  });
+  const usage = tokenUsageSchema.safeParse(row?.usage);
+  return usage.success ? usage.data : NO_USAGE;
+}
 
 function getMissingProviderApiKey(
   provider: ReturnType<typeof getCodingModel>["provider"],

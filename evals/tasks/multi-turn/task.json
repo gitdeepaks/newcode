@@ -1,0 +1,13 @@
+{
+  "id": "multi-turn",
+  "title": "Three prompts that build on each other",
+  "turns": [
+    "Todos in `src/todos.ts` need a `priority`: \"low\", \"normal\" or \"high\". `addTodo` should take it in an optional third argument, `{ priority }`, and use \"normal\" when it's left out. Add a test.",
+    "Now make `listTodos` return the higher priorities first. Todos with the same priority stay in the order they were added. Add a test for that too.",
+    "I changed my mind about the name. Call that field `urgency` everywhere instead, and its middle value \"medium\". Then add `countByUrgency(store)`, which returns how many open todos there are at each level, zeros included. `bun test` must pass."
+  ],
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["D4"],
+  "maxRequests": 60
+}

@@ -1,0 +1,9 @@
+{
+  "id": "whitespace-edit",
+  "title": "Edit a file with CRLF, tabs and trailing whitespace",
+  "prompt": "In `src/device-config.ts`: raise the default timeout to 45 seconds, add a `retries` number to `DeviceConfig` with a default of 3, and make `describeConfig` mention it in both of its results, like `device.local:8023 (timeout 45 s, 3 retries)` and `device.local:8023 (no timeout, 3 retries)`. The firmware compares this file line by line, so keep its Windows (CRLF) line endings, its tabs and the trailing whitespace: every line you don't need to change must stay byte for byte the same. `bun test` must pass.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["D8"],
+  "maxRequests": 40
+}

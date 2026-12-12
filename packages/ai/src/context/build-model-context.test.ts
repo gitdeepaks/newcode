@@ -2,51 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { generateText, type ModelMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { getCodingModel } from "../models";
-import { getCodingToolsForMode } from "../tools/registry";
 import {
-  buildModelContext,
-  contextTokenBudget,
-  estimateTokens,
-  PRUNED_TOOL_OUTPUT,
-} from "./build-model-context";
+  call,
+  reply,
+  result,
+  toolCallIds,
+  toolResultIds,
+  user,
+} from "../testing/messages";
+import { getCodingToolsForMode } from "../tools/registry";
+import { estimateTokens } from "./budget";
+import { buildModelContext, PRUNED_TOOL_OUTPUT } from "./build-model-context";
 
 const MODEL = getCodingModel("claude-sonnet-4-6");
-
-function user(text: string): ModelMessage {
-  return { role: "user", content: text };
-}
-
-function reply(text: string): ModelMessage {
-  return { role: "assistant", content: text };
-}
-
-function call(id: string): ModelMessage {
-  return {
-    role: "assistant",
-    content: [
-      {
-        type: "tool-call",
-        toolCallId: id,
-        toolName: "read_file",
-        input: { path: `${id}.ts` },
-      },
-    ],
-  };
-}
-
-function result(id: string, text: string): ModelMessage {
-  return {
-    role: "tool",
-    content: [
-      {
-        type: "tool-result",
-        toolCallId: id,
-        toolName: "read_file",
-        output: { type: "text", value: text },
-      },
-    ],
-  };
-}
 
 /** A user message, `calls` tool round-trips, then an optional reply. */
 function turn(
@@ -77,43 +45,10 @@ function outputOf(message: ModelMessage | undefined): string | null {
   return part.output.type === "text" ? part.output.value : null;
 }
 
-function toolCallIds(messages: readonly ModelMessage[]): string[] {
-  return messages.flatMap((message) =>
-    message.role === "assistant" && typeof message.content !== "string"
-      ? message.content.flatMap((part) =>
-          part.type === "tool-call" ? [part.toolCallId] : [],
-        )
-      : [],
-  );
-}
-
-function toolResultIds(messages: readonly ModelMessage[]): string[] {
-  return messages.flatMap((message) =>
-    message.role === "tool"
-      ? message.content.flatMap((part) =>
-          part.type === "tool-result" ? [part.toolCallId] : [],
-        )
-      : [],
-  );
-}
-
 /** Every tool result has its call, and every call its result. */
 function expectPairedToolCalls(messages: readonly ModelMessage[]) {
   expect(toolResultIds(messages).sort()).toEqual(toolCallIds(messages).sort());
 }
-
-describe("contextTokenBudget", () => {
-  test("caps at 120k, or 80% of what the window leaves after output", () => {
-    // Sonnet: (1,000,000 − 128,000) × 0.8 = 697,600 → capped at 120,000.
-    expect(contextTokenBudget(getCodingModel("claude-sonnet-4-6"))).toBe(
-      120_000,
-    );
-    // Haiku: (200,000 − 64,000) × 0.8 = 108,800.
-    expect(contextTokenBudget(getCodingModel("claude-haiku-4-5"))).toBe(
-      108_800,
-    );
-  });
-});
 
 describe("buildModelContext", () => {
   test("sends a history under budget unchanged", () => {
@@ -228,6 +163,53 @@ describe("buildModelContext", () => {
     });
 
     expect(second.slice(0, first.length)).toEqual(first);
+  });
+});
+
+describe("buildModelContext after a compaction", () => {
+  const history = [...turn("first", 2, 80), ...turn("second", 3, 80, false)];
+
+  test("starts from the summary when the cut is at a user message", () => {
+    const context = buildModelContext({
+      messages: history,
+      model: MODEL,
+      compaction: { summary: "First turn finished.", keepFrom: 6 },
+    });
+
+    expect(context[0]).toEqual(
+      user(
+        "<conversation_summary>\nEarlier messages in this conversation were replaced by this summary. Where it differs from the user's own messages or from the files, trust those.\n\nFirst turn finished.\n</conversation_summary>",
+      ),
+    );
+    expect(context.slice(1)).toEqual(history.slice(6));
+  });
+
+  test("keeps the current request word for word when the cut is inside its turn", () => {
+    // Message 9 is the second turn's second tool call.
+    const context = buildModelContext({
+      messages: history,
+      model: MODEL,
+      compaction: { summary: "Halfway.", keepFrom: 9 },
+    });
+
+    expect(context[1]).toEqual(user("second: do the thing"));
+    expect(context.slice(2)).toEqual(history.slice(9));
+    expectPairedToolCalls(context);
+  });
+
+  test("still prunes when the kept messages alone are over budget", () => {
+    const long = [...turn("old", 1, 80), ...turn("now", 6, 2_000, false)];
+
+    const context = buildModelContext({
+      messages: long,
+      model: MODEL,
+      compaction: { summary: "Old turn.", keepFrom: 4 },
+      budgetTokens: 2_000,
+    });
+
+    expect(JSON.stringify(context[0])).toContain("Old turn.");
+    expect(context[1]).toEqual(user("now: do the thing"));
+    expectPairedToolCalls(context);
   });
 });
 

@@ -6,6 +6,9 @@
 
 export type RecordedRequest = { url: string; body: string };
 
+/** Answers one call: with a response, a throw, or a promise of either. */
+export type ScriptedResponse = () => Response | Promise<Response>;
+
 type FetchArgs = Parameters<typeof globalThis.fetch>;
 
 /**
@@ -13,7 +16,7 @@ type FetchArgs = Parameters<typeof globalThis.fetch>;
  * records what was sent. Calls past the end of the script repeat the last
  * response.
  */
-export function scriptedFetch(responses: ReadonlyArray<() => Response>) {
+export function scriptedFetch(responses: ReadonlyArray<ScriptedResponse>) {
   const requests: RecordedRequest[] = [];
   async function fakeFetch(input: FetchArgs[0], init?: FetchArgs[1]) {
     requests.push({

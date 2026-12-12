@@ -19,6 +19,7 @@
     "package:cli-release": "bun run scripts/package-cli-release.ts",
     "db:generate": "bun run --cwd ./packages/db db:generate",
     "db:push": "bun run --cwd ./packages/db db:push",
+    "db:deploy": "bun run --cwd ./packages/db db:deploy",
     "db:studio": "bun run --cwd ./packages/db db:studio",
     "eval": "bun run evals/src/run.ts",
     "test": "bun test",

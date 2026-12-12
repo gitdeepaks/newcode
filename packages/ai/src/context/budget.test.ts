@@ -1,0 +1,54 @@
+import { describe, expect, test } from "bun:test";
+import { getCodingModel } from "../models";
+import { call, result, user } from "../testing/messages";
+import {
+  contextTokenBudget,
+  estimateContextTokens,
+  shouldCompact,
+} from "./budget";
+
+const HAIKU = getCodingModel("claude-haiku-4-5");
+const SONNET = getCodingModel("claude-sonnet-4-6");
+
+describe("contextTokenBudget", () => {
+  test("caps at 120k, or 80% of what the window leaves after output", () => {
+    // Sonnet: (1,000,000 − 128,000) × 0.8 = 697,600 → capped at 120,000.
+    expect(contextTokenBudget(SONNET)).toBe(120_000);
+    // Haiku: (200,000 − 64,000) × 0.8 = 108,800.
+    expect(contextTokenBudget(HAIKU)).toBe(108_800);
+  });
+});
+
+describe("shouldCompact", () => {
+  test.each([
+    { name: "Haiku just under", model: HAIKU, tokens: 108_799, want: false },
+    { name: "Haiku at budget", model: HAIKU, tokens: 108_800, want: true },
+    { name: "Sonnet, same count", model: SONNET, tokens: 108_800, want: false },
+    { name: "Sonnet at its cap", model: SONNET, tokens: 120_000, want: true },
+  ])("$name → $want", ({ model, tokens, want }) => {
+    expect(shouldCompact({ contextTokens: tokens }, model)).toBe(want);
+  });
+});
+
+describe("estimateContextTokens", () => {
+  const history = [user("go"), call("a"), result("a", "x".repeat(4_000))];
+
+  test("adds only what came after the reported count", () => {
+    // The result is 4,000 characters plus about 130 of JSON: 1,000–1,050.
+    const tokens = estimateContextTokens(history, 50_000);
+
+    expect(tokens).toBeGreaterThan(51_000);
+    expect(tokens).toBeLessThan(51_050);
+  });
+
+  test("is exactly the provider's count right after a reply", () => {
+    expect(estimateContextTokens(history.slice(0, 2), 50_000)).toBe(50_000);
+  });
+
+  test("estimates everything when there is no reported count", () => {
+    const tokens = estimateContextTokens(history, null);
+
+    expect(tokens).toBeGreaterThan(1_000);
+    expect(tokens).toBeLessThan(1_150);
+  });
+});

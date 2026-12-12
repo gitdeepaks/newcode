@@ -14,6 +14,7 @@ export const chatErrorSchema = z.discriminatedUnion("kind", [
     message: z.string(),
   }),
   z.object({ kind: z.literal("overloaded"), message: z.string() }),
+  z.object({ kind: z.literal("timeout"), message: z.string() }),
   z.object({ kind: z.literal("context_overflow"), message: z.string() }),
   z.object({ kind: z.literal("auth"), message: z.string() }),
   z.object({ kind: z.literal("unknown"), message: z.string() }),
@@ -52,11 +53,17 @@ export function describeChatError(error: ChatError): {
         description:
           "The model provider is busy or failing. Try again in a moment, or switch models with /model.",
       };
+    case "timeout":
+      return {
+        title: "Model provider stopped responding",
+        description:
+          "The request was stopped after the model provider went silent. Send your message again, or switch models with /model.",
+      };
     case "context_overflow":
       return {
         title: "Conversation too long",
         description:
-          "This conversation no longer fits the model's context window. Start a new session with /new.",
+          "This conversation no longer fits the model's context window. Run /compact to summarize it, or start a new session with /new.",
       };
     case "auth":
       return {

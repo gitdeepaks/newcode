@@ -28,8 +28,10 @@ For each task, the harness:
 1. copies `fixture/` into a temp dir and commits it to a fresh git repo;
 2. drives `createCodingAgent()` with the real model, the way the CLI does:
    each request ends at its tool calls, the tools run locally through
-   `createRunTool`, and the next request carries their results. Every
-   request goes through `buildModelContext`, as the chat routes do;
+   `createRunTool`, and the next request carries their results. Requests
+   stream, go through `buildModelContext` and compact older history at the
+   context budget, as the chat route does. A task with `turns` gets its next
+   prompt when the agent finishes the one before;
 3. writes the agent's final reply to `answerFile`, if the task has one;
 4. copies `checks/` over the work dir, so the agent can neither see nor edit
    the files that grade it, then runs `testCommand`. Exit 0 is a pass.
@@ -41,10 +43,13 @@ can finish and every 429 is counted; the product fails the turn instead.
 
 Create `evals/tasks/<id>/` with:
 
-- `task.json`: `id` (the directory name), `title`, `prompt`, `mode`
+- `task.json`: `id` (the directory name), `title`, `prompt` (or `turns`, a
+  list of prompts sent one after the other), `mode`
   (`build` or `plan`), `testCommand` (argv, no shell), and optionally
   `targets` (defects it exercises, e.g. `"C1"`), `maxRequests`, `timeoutMs`,
-  `testTimeoutMs` and `answerFile`. `src/task.ts` holds the schema.
+  `testTimeoutMs`, `answerFile`, `contextBudgetTokens` (a smaller context
+  budget, so a short task still compacts) and `solutionDeletes` (fixture files
+  the solution removes). `src/task.ts` holds the schema.
 - `fixture/`: the repo the agent works in.
 - `checks/`: hidden test files copied in just before scoring.
 - `solution/`: a reference answer, copied over the fixture by the tests.

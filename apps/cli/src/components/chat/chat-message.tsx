@@ -68,6 +68,10 @@ export function ChatMessage({
   streaming,
 }: ChatMessageProps) {
   const theme = useTheme();
+  if (message.role === "system") {
+    return <CompactionMessage message={message} width={width} />;
+  }
+
   const isUser = message.role === "user";
   const modeColor = getModeColor(theme, mode);
   const parts = message.parts.map((part, index) => (
@@ -105,6 +109,34 @@ export function ChatMessage({
         flexDirection="column"
       >
         {parts}
+      </box>
+    </box>
+  );
+}
+
+/** Where the session was compacted, and the summary the model now sees. */
+function CompactionMessage({
+  message,
+  width,
+}: {
+  message: UIMessage;
+  width: number;
+}) {
+  const theme = useTheme();
+  const summary = message.parts
+    .filter(isTextUIPart)
+    .map((part) => part.text)
+    .join("\n");
+
+  return (
+    <box flexDirection="column" width={width} paddingX={2} gap={1}>
+      <text fg={theme.textMuted}>
+        ── Earlier messages are summarized for the model ──
+      </text>
+      <box border={["left"]} borderColor={theme.borderSubtle} paddingLeft={1}>
+        <text fg={theme.textMuted} selectable>
+          {summary}
+        </text>
       </box>
     </box>
   );

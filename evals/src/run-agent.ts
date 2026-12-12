@@ -4,13 +4,26 @@ import {
   type ModelMessage,
   type ToolResultPart,
 } from "ai";
-import { type CodingModelId, getCodingModel } from "newcode-ai";
+import {
+  type CodingModelId,
+  contextTokenBudget,
+  getCodingModel,
+  shouldCompact,
+  type TokenUsage,
+} from "newcode-ai";
 import {
   createRunTool,
   discoverProjectContext,
   type RunTool,
 } from "newcode-ai/client";
-import { buildModelContext, createCodingAgent } from "newcode-ai/server";
+import {
+  buildModelContext,
+  type Compaction,
+  compactedHistory,
+  compactSession,
+  createCodingAgent,
+  estimateContextTokens,
+} from "newcode-ai/server";
 import { z } from "zod";
 import { errorMessage } from "./result";
 import type { EvalTask } from "./task";
@@ -89,18 +102,36 @@ export type StepsSummary = {
   lastStepCalledTools: boolean;
 };
 
+/** One try at summarizing the older history. */
+export type CompactionRecord = {
+  /** The model request it ran before. */
+  request: number;
+  /** Null when the summary failed. */
+  result: {
+    modelId: CodingModelId;
+    /** How many messages the summary replaced. */
+    summarizedMessages: number;
+    summary: string;
+    usage: TokenUsage;
+  } | null;
+  error: string | null;
+};
+
 export type AgentRun = {
   /** The agent's last reply; null when the run ended in an error. */
   finalText: string | null;
   error: TaskRunError | null;
   requests: RequestRecord[];
   toolCalls: ToolCallRecord[];
+  compactions: CompactionRecord[];
 };
 
 type CodingAgent = ReturnType<typeof createCodingAgent>;
-type AgentResult = Awaited<ReturnType<CodingAgent["generate"]>>;
+type AgentStep = Awaited<
+  Awaited<ReturnType<CodingAgent["stream"]>>["steps"]
+>[number];
 type Attempt =
-  | { ok: true; result: AgentResult; records: RequestRecord[] }
+  | { ok: true; steps: AgentStep[]; records: RequestRecord[] }
   | { ok: false; error: TaskRunError; records: RequestRecord[] };
 
 // The product fails a turn on the first 429 (`maxRetries: 0`). The eval waits
@@ -147,18 +178,57 @@ export async function runAgent({
   const model = getCodingModel(modelId);
   const runTool = createRunTool({ workspaceRoot: workDir, mode: task.mode });
   const signal = AbortSignal.timeout(task.timeoutMs);
-  const history: ModelMessage[] = [{ role: "user", content: task.prompt }];
+  const budgetTokens = task.contextBudgetTokens ?? contextTokenBudget(model);
+  const [firstTurn, ...laterTurns] = task.turns;
+  const history: ModelMessage[] = [{ role: "user", content: firstTurn }];
   const run: AgentRun = {
     finalText: null,
     error: null,
     requests: [],
     toolCalls: [],
+    compactions: [],
   };
+  let compaction: Compaction | null = null;
+  let reportedTokens: number | null = null;
 
   for (let request = 1; request <= task.maxRequests; request += 1) {
-    const attempt = await generateWithRetry(
+    const contextTokens = estimateContextTokens(
+      compactedHistory(history, compaction),
+      reportedTokens,
+    );
+    if (shouldCompact({ contextTokens }, model, budgetTokens)) {
+      const compacted = await compactSession({
+        messages: history,
+        model,
+        previous: compaction,
+        budgetTokens,
+        abortSignal: signal,
+      });
+      if (compacted.ok) {
+        const start: number = compaction === null ? 0 : compaction.keepFrom;
+        compaction = compacted.compaction;
+        run.compactions.push({
+          request,
+          result: {
+            modelId: compacted.modelId,
+            summarizedMessages: compaction.keepFrom - start,
+            summary: compaction.summary,
+            usage: compacted.usage,
+          },
+          error: null,
+        });
+      } else if (compacted.reason === "failed") {
+        run.compactions.push({
+          request,
+          result: null,
+          error: errorMessage(compacted.error),
+        });
+      }
+    }
+
+    const attempt = await streamWithRetry(
       agent,
-      buildModelContext({ messages: history, model }),
+      buildModelContext({ messages: history, model, compaction, budgetTokens }),
       request,
       signal,
     );
@@ -175,16 +245,22 @@ export async function runAgent({
       return run;
     }
 
-    const { result } = attempt;
-    const steps = summarizeSteps(result.steps);
+    const steps = summarizeSteps(attempt.steps);
+    const lastStep = attempt.steps.at(-1);
+    reportedTokens = lastStep?.usage.totalTokens ?? null;
     history.push(...steps.messages);
     for (const { step, call, error } of steps.answered) {
       run.toolCalls.push(toolCallRecord(request, step, call, error));
     }
     if (steps.pending.length === 0) {
       if (!steps.lastStepCalledTools) {
-        run.finalText = result.text;
-        return run;
+        const nextTurn = laterTurns.shift();
+        if (nextTurn === undefined) {
+          run.finalText = lastStep?.text ?? null;
+          return run;
+        }
+        history.push({ role: "user", content: nextTurn });
+        continue;
       }
       // Every call already has a result (the SDK answered invalid ones), so
       // the CLI would send the next request with nothing new to add.
@@ -213,7 +289,7 @@ export async function runAgent({
   return run;
 }
 
-async function generateWithRetry(
+async function streamWithRetry(
   agent: CodingAgent,
   prompt: ModelMessage[],
   request: number,
@@ -224,13 +300,13 @@ async function generateWithRetry(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_REQUEST; attempt += 1) {
     const startedAt = performance.now();
     try {
-      const result = await agent.generate({ prompt, abortSignal: signal });
+      const steps = await streamSteps(agent, prompt, signal);
       records.push(
-        ...result.steps.map((step, index) =>
+        ...steps.map((step, index) =>
           stepRecord(request, index + 1, attempt, step),
         ),
       );
-      return { ok: true, result, records };
+      return { ok: true, steps, records };
     } catch (error) {
       if (signal.aborted) {
         return {
@@ -277,6 +353,28 @@ async function generateWithRetry(
     },
     records,
   };
+}
+
+/**
+ * One agent request, streamed as the chat route does it: the product's
+ * limits on provider silence only work on a stream. Throws the provider's
+ * error, which a stream reports as a part.
+ */
+async function streamSteps(
+  agent: CodingAgent,
+  prompt: ModelMessage[],
+  abortSignal: AbortSignal,
+): Promise<AgentStep[]> {
+  const result = await agent.stream({ prompt, abortSignal });
+  for await (const part of result.stream) {
+    if (part.type === "error") {
+      throw part.error;
+    }
+    if (part.type === "abort") {
+      throw new Error("The request was aborted");
+    }
+  }
+  return result.steps;
 }
 
 async function runToolCall(
@@ -385,7 +483,7 @@ function stepRecord(
   request: number,
   step: number,
   attempt: number,
-  result: AgentResult["steps"][number],
+  result: AgentStep,
 ): RequestRecord {
   const { usage, response } = result;
   return {

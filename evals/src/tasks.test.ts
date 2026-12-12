@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { cp } from "node:fs/promises";
+import { cp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { scoreTask } from "./score";
 import { type EvalTask, loadTasks } from "./task";
 import { prepareWorkdir, removeWorkdir } from "./workdir";
@@ -13,8 +14,11 @@ test("every shipped task loads", () => {
     "config-question",
     "fix-failing-test",
     "long-file",
+    "move-module",
+    "multi-turn",
     "rename-across-files",
     "shapes-perimeter",
+    "whitespace-edit",
   ]);
 });
 
@@ -34,6 +38,9 @@ describe.each(tasks)("task $id", (task) => {
     try {
       if (task.solutionDir !== null) {
         await cp(task.solutionDir, workDir, { recursive: true, force: true });
+        await Promise.all(
+          task.solutionDeletes.map((path) => rm(join(workDir, path))),
+        );
       }
       const score = await scoreTask(task, workDir);
       expect(score.outputTail).not.toContain("(fail)");

@@ -69,6 +69,8 @@ export function chatErrorStatus(error: ChatError) {
       return 429;
     case "overloaded":
       return 503;
+    case "timeout":
+      return 504;
     case "context_overflow":
       return 400;
     case "auth":

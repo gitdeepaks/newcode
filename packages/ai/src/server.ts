@@ -1,16 +1,8 @@
-import {
-  type AnthropicLanguageModelOptions,
-  createAnthropic,
-} from "@ai-sdk/anthropic";
-import {
-  createOpenAI,
-  type OpenAILanguageModelResponsesOptions,
-} from "@ai-sdk/openai";
+import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
 import {
   type FinishReason,
   generateText,
   type InferUITools,
-  type LanguageModel,
   type ModelMessage,
   stepCountIs,
   ToolLoopAgent,
@@ -18,6 +10,12 @@ import {
 } from "ai";
 import { buildModelContext } from "./context/build-model-context";
 import { getSystemInstructions } from "./instructions";
+import {
+  createCodingLanguageModel,
+  openaiReasoning,
+  STREAMING_TIMEOUTS,
+} from "./language-model";
+import type { MessageMetadata } from "./message-metadata";
 import {
   type CodingModelConfig,
   type CodingModelId,
@@ -34,36 +32,25 @@ import {
 } from "./provider-retry";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 
+export { estimateContextTokens, estimateTokens } from "./context/budget";
 export {
   buildModelContext,
-  contextTokenBudget,
-  estimateTokens,
+  type Compaction,
+  compactedHistory,
   PRUNED_TOOL_OUTPUT,
 } from "./context/build-model-context";
+export {
+  type CompactionResult,
+  compactionModel,
+  compactSession,
+} from "./context/compact-session";
+export { toModelHistory } from "./context/model-history";
 export { RETRY_POLICY, type RetryClock } from "./provider-retry";
 export { toChatError } from "./to-chat-error";
 
-/**
- * The provider model for a registry entry, under its real API id (C4).
- * `fetch` is the HTTP client the provider calls.
- */
-function createCodingLanguageModel(
-  modelId: CodingModelId,
-  fetch: typeof globalThis.fetch = globalThis.fetch,
-): LanguageModel {
-  const model = getCodingModel(modelId);
-
-  switch (model.provider) {
-    case "anthropic":
-      return createAnthropic({ fetch })(model.apiModelId);
-    case "openai":
-      return createOpenAI({ fetch })(model.apiModelId);
-  }
-}
-
 const RECOMMENDED_NEXT_PROMPT_SYSTEM =
   "Given this coding conversation, suggest exactly one useful next user prompt. Return only the prompt text. Keep it under 160 characters.";
-const RECOMMENDED_NEXT_PROMPT_MODEL_ID = "gpt-5-nano" satisfies CodingModelId;
+const RECOMMENDED_NEXT_PROMPT_MODEL_ID = "gpt-6-luna" satisfies CodingModelId;
 
 /**
  * Reasoning settings from the registry (C9): Anthropic adaptive thinking at
@@ -83,11 +70,7 @@ export function getCodingProviderOptions(model: CodingModelConfig) {
         } satisfies AnthropicLanguageModelOptions,
       };
     case "openai":
-      return {
-        openai: {
-          reasoningEffort: model.defaultReasoningEffort,
-        } satisfies OpenAILanguageModelResponsesOptions,
-      };
+      return openaiReasoning(model.defaultReasoningEffort);
   }
 }
 
@@ -107,6 +90,10 @@ export type CodingAgentOptions = {
   projectContext?: ProjectContext | null;
 };
 
+/**
+ * The coding agent for one request. Call `stream`, not `generate`: the
+ * silence limits assume a streamed reply.
+ */
 export function createCodingAgent(
   mode: Mode = DEFAULT_MODE,
   modelId: CodingModelId = DEFAULT_CODING_MODEL_ID,
@@ -124,10 +111,10 @@ export function createCodingAgent(
   return new ToolLoopAgent({
     model: createCodingLanguageModel(
       modelConfig.id,
-      createRetryingFetch(
-        options.fetch ?? globalThis.fetch,
-        options.clock ?? systemClock,
-      ),
+      createRetryingFetch(options.fetch ?? globalThis.fetch, {
+        timeouts: STREAMING_TIMEOUTS[modelConfig.provider],
+        clock: options.clock ?? systemClock,
+      }),
     ),
     // Each model's own output limit (C2). Anthropic's per-minute limits
     // don't count max_tokens (OTPM counts tokens actually generated) and the
@@ -168,10 +155,9 @@ export async function generateRecommendedNextPrompt({
     maxOutputTokens: 600,
     maxRetries: 0,
     abortSignal,
-    // GPT-5 Nano reasons before it answers. At its default effort that hidden
-    // reasoning used 384-576 of the 600 output tokens, so suggestions came
-    // back truncated or empty. A one-line suggestion needs minimal reasoning.
-    providerOptions: { openai: { reasoningEffort: "minimal" } },
+    // Hidden reasoning counts against the 600 tokens and has cut suggestions
+    // short before. A one-line suggestion needs none.
+    providerOptions: openaiReasoning("none"),
   });
 
   return toRecommendedNextPrompt(result);
@@ -194,7 +180,7 @@ export function toRecommendedNextPrompt({
 // Message history spans modes, so the UI message type needs the full coding
 // tool universe rather than a per-mode subset.
 export type CodingAgentUIMessage = UIMessage<
-  unknown,
+  MessageMetadata | undefined,
   never,
   InferUITools<typeof allCodingTools>
 >;

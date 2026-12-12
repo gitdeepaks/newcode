@@ -18,3 +18,9 @@ test("suggests /init for /in", () => {
     "/info",
   ]);
 });
+
+test("suggests /compact for /co", () => {
+  expect(getPromptCommandSuggestions("/co").map((c) => c.name)).toEqual([
+    "/compact",
+  ]);
+});

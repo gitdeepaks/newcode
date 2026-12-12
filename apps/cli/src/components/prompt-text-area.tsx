@@ -5,7 +5,7 @@ import {
   getModeConfig,
   type Mode,
 } from "newcode-ai";
-import { useCallback, useRef } from "react";
+import { type ReactNode, useCallback, useRef } from "react";
 import { z } from "zod";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
@@ -29,6 +29,8 @@ type PromptTextAreaProps = {
   placeholder?: string;
   mode?: Mode;
   modelId?: CodingModelId;
+  /** Shown at the right of the mode and model line. */
+  status?: ReactNode;
 };
 
 export function PromptTextArea({
@@ -42,6 +44,7 @@ export function PromptTextArea({
   placeholder = "Ask anything…",
   mode,
   modelId,
+  status,
 }: PromptTextAreaProps) {
   const theme = useTheme();
   const textareaRef = useRef<TextareaRenderable>(null);
@@ -255,7 +258,12 @@ export function PromptTextArea({
         />
 
         {modeLabel || modelConfig ? (
-          <box paddingX={1} flexDirection="row" gap={1}>
+          <box
+            paddingX={1}
+            flexDirection="row"
+            justifyContent="space-between"
+            gap={1}
+          >
             <text>
               {modeLabel ? <span fg={modeColor}>{modeLabel}</span> : null}
               {modeLabel && modelConfig ? (
@@ -271,6 +279,7 @@ export function PromptTextArea({
                 </span>
               ) : null}
             </text>
+            {status}
           </box>
         ) : null}
       </box>

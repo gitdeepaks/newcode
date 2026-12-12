@@ -9,7 +9,7 @@ A persisted conversation between one user and the agent, made of ordered **Messa
 _Avoid_: chat, thread, conversation
 
 **Message**:
-One user or assistant entry in a **Session**, made of ordered **Parts**.
+One entry in a **Session**, made of ordered **Parts**: from the user, from the assistant, or a **Compaction**.
 _Avoid_: chat message, entry
 
 **Part**:
@@ -25,15 +25,23 @@ One model call within a **Turn**, ending either with text or with **Tool Calls**
 _Avoid_: iteration, round, round-trip
 
 **Model Context**:
-The messages actually sent to the model for one **Step**: the system prompt, the first user **Message** and the current **Turn** in full, with older **Tool Call** outputs replaced by `[output pruned]` once the history passes the model's token budget. Built by `buildModelContext`; the stored **Session** history is never changed.
+The messages actually sent to the model for one **Step**: the system prompt, then the history since the latest **Compaction** (its summary first), or the whole history if there is none. If that still passes the **Context Budget**, the oldest **Tool Call** outputs are replaced by `[output pruned]`, and only then earlier **Turns** are dropped. Built by `buildModelContext`; the stored **Session** history is never changed.
 _Avoid_: context window (that is the model's limit), history
+
+**Context Budget**:
+How many tokens of **Model Context** a model may be sent: 80% of its window after room for the reply, and at most 120,000. The context meter shows how much of it is used; at 100% the server makes a **Compaction**.
+_Avoid_: context limit, context window (the budget is smaller)
+
+**Compaction**:
+A summary that stands in for a **Session**'s older history in the **Model Context**, stored as a system-role **Message** that says where the history kept word for word begins. Made by a cheap model of the same provider, at the **Context Budget** or on `/compact`. The **Messages** it covers stay stored and visible.
+_Avoid_: truncation, pruning (that only drops **Tool Call** outputs)
 
 **Project Context**:
 What the CLI tells the model about the **Workspace** at the start of a **Session**: the instruction files that apply (`AGENTS.md` or `CLAUDE.md` from the git root down to the **Workspace**, `.newcode/instructions.md`, and the user's own file) and an environment block (directory, OS, shell, date, git branch, directory tree). Collected by `discoverProjectContext`, sent with every chat request, and rendered into the system prompt.
 _Avoid_: rules, memory, system prompt (the prompt includes it)
 
 **Chat Error**:
-Why a **Turn** failed, as one of `rate_limited`, `overloaded`, `context_overflow`, `auth` or `unknown`. The server sends it as JSON (with an HTTP status before the stream starts, as the stream's error text after); the CLI shows it as a toast saying what to do next.
+Why a **Turn** failed, as one of `rate_limited`, `overloaded`, `timeout`, `context_overflow`, `auth` or `unknown`. The server sends it as JSON (with an HTTP status before the stream starts, as the stream's error text after); the CLI shows it as a toast saying what to do next.
 _Avoid_: API error, stream error
 
 ## Execution

@@ -8,10 +8,20 @@ import { errorMessage, type Result } from "./result";
 /** Where the shipped tasks live: one directory per task. */
 export const TASKS_ROOT = join(import.meta.dir, "..", "tasks");
 
-export const taskConfigSchema = z.strictObject({
+const singlePromptSchema = z.looseObject({
+  prompt: z.string().min(1),
+  turns: z.undefined().optional(),
+});
+
+const taskFieldsSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9-]+$/, "use lowercase letters, digits and -"),
   title: z.string().min(1),
-  prompt: z.string().min(1),
+  /**
+   * The user's prompts. Each one after the first is sent when the agent has
+   * finished the one before, in the same session. `task.json` may give a
+   * single `prompt` instead.
+   */
+  turns: z.tuple([z.string().min(1)], z.string().min(1)),
   mode: modeSchema,
   /** Run in the work dir after the agent finishes; exit 0 is a pass. */
   testCommand: z.array(z.string().min(1)).min(1),
@@ -19,12 +29,29 @@ export const taskConfigSchema = z.strictObject({
   targets: z.array(z.string().min(1)).default([]),
   /** Wall-clock budget for the agent, tool calls included. */
   timeoutMs: z.number().int().positive().default(600_000),
-  /** The most model requests (tool round-trips) the agent gets. */
+  /** The most model requests (tool round-trips) the agent gets, all turns. */
   maxRequests: z.number().int().positive().default(40),
   testTimeoutMs: z.number().int().positive().default(120_000),
+  /**
+   * Replaces the model's context budget, so a short task can exercise
+   * compaction without paying for 100k tokens of history.
+   */
+  contextBudgetTokens: z.number().int().positive().optional(),
+  /** Fixture files the reference solution removes. Used only by tests. */
+  solutionDeletes: z.array(z.string().min(1)).default([]),
   /** When set, the agent's final reply is written here before scoring. */
   answerFile: z.string().min(1).optional(),
 });
+
+/** `task.json`, with a lone `prompt` read as a task of one turn. */
+export const taskConfigSchema = z.preprocess((value) => {
+  const single = singlePromptSchema.safeParse(value);
+  if (!single.success) {
+    return value;
+  }
+  const { prompt, ...rest } = single.data;
+  return { ...rest, turns: [prompt] };
+}, taskFieldsSchema);
 
 export type TaskConfig = z.infer<typeof taskConfigSchema>;
 
