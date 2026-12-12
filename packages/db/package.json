@@ -9,6 +9,7 @@
     "postinstall": "bunx --bun prisma generate",
     "db:generate": "bunx --bun prisma generate",
     "db:push": "bunx --bun prisma db push",
+    "db:deploy": "bunx --bun prisma migrate deploy",
     "db:studio": "bunx --bun prisma studio",
     "check": "bunx tsc --noEmit"
   },
