@@ -515,7 +515,7 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 > - Acceptance met: the 200-step synthetic session keeps working, and the meter shows the provider's own count. The exception is right after a compaction, when it shows an estimate until the next reply.
 > - Tested with nothing stubbed (real sign-in, Polar's sandbox, Neon after a reset, live Haiku): chat with a tool call, the meter, `/compact`, automatic compaction and reopening a session. The long histories were written to the database by the test.
 > - Evals at `3bdd397`: Sonnet 8/8 at $1.12; Haiku 7/8 at $0.60. Haiku's `move-module` failure is not a valid baseline: the eval runner applied two edits to one file at once and tore it.
-> - For Day 5: four decisions on that race, and three follow-ups, in the handoff.
+> - For Day 5: four decisions on that race, and a backlog of follow-ups, in the handoff.
 
 **Goal:** sessions never die from context overflow, and users can see the budget.
 

@@ -127,6 +127,11 @@ Added 2026-12-12, on top of the four decisions above:
    Migrations are now the only way to change the schema.
 3. **Context meter after a compaction**: mark the estimate as approximate
    (e.g. `~15.7k`) until the next reply reports real usage.
+4. **Product-level verification.** The agent can end a turn after edits
+   without a passing check. Decide how to enforce verification (e.g. a
+   completion check before a turn ends) in the product, not just in evals.
+5. **Separate the production database from local development** (e.g. a Neon
+   branch for dev), before real users arrive. Today both use the same one.
 
 ## Findings
 
