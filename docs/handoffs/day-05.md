@@ -104,9 +104,13 @@ Balances don't move over from the sandbox.
   - Polar lists exactly one event per turn, with model, tokens and credits,
     and ignored a repeated event id.
 
+- **Production, 2026-12-13, after PR #24 (`5aecfd6`) deployed**: the built CLI
+  ran a Sonnet turn that read, edited and ran a file. Three model calls cost
+  $0.01403, sold for 2 credits. Polar (the sandbox) got exactly one event, with
+  the same tokens, cost and credits, and the balance went from 4,502 to 4,500.
+
 ## Not checked
 
-- A real turn against production. To do once blockers 1 and 2 are deployed.
 - How close the estimate for a stopped call is to the provider's bill.
 
 ## Open
@@ -115,10 +119,31 @@ Balances don't move over from the sandbox.
 - Polar's balance lags a little behind its events, so a user near zero can
   start one turn more than they should.
 
+## Backlog
+
+Added 2026-12-13. Not built yet, on purpose.
+
+1. **Concurrent turns can overdraw.** Each turn checks the full balance, then
+   spends: check-then-act, the same race as the eval runner's parallel tool
+   calls (`day-04.md`). Two turns started together can each be allowed all of
+   it. Reserve credits when a turn starts, and release the unused part when it
+   ends. Checking and reserving must be one atomic step in our database, since
+   Polar only hears of a turn at its end. A turn can also be abandoned during a
+   tool, so a reservation needs an expiry.
+2. **The low-balance warning fires too early on expensive models.** It shows
+   whenever the balance can't pay for the model's longest reply (128,000
+   tokens): below about 520 credits on GPT-6.3 Astra, half a pack. Base it on a
+   typical large turn instead, measured from `UsageRecord` once there is usage.
+   It lives in `apps/cli/src/lib/balance-notice.ts`. The limit itself stays as
+   it is, so a reply longer than typical could then be cut off unannounced; the
+   message after a cut-off still covers that.
+3. **Production environment.** A separate production Polar (not the sandbox),
+   its own database, and Clerk production keys, before real users pay. Steps
+   are under launch blocker 3.
+
 ## Next
 
-- Run one real turn against production once this is deployed.
-- Before launch: blocker 3, a live Polar setup.
+- The backlog below. Item 3 comes before real users pay.
 - The four decisions and the backlog in `day-04.md` are still open. None was
   part of this branch.
 - Then Day 6 (permissions and safe execution).
