@@ -1,8 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { generateText, type ModelMessage, stepCountIs } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { getCodingToolsForMode } from "newcode-ai";
-import { readHeaderNumber, retryWaitMs, summarizeSteps } from "./run-agent";
+import { streamedReply } from "newcode-ai/testing";
+import {
+  readHeaderNumber,
+  retryWaitMs,
+  runAgent,
+  summarizeSteps,
+} from "./run-agent";
+import { writeTree } from "./test-helpers";
 
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
@@ -126,6 +135,94 @@ describe("summarizeSteps", () => {
     ]);
     for (const { error } of summary.answered) {
       expect(error).toContain("Invalid input for tool write_file");
+    }
+  });
+});
+
+describe("runAgent", () => {
+  const realFetch = globalThis.fetch;
+  const savedKey = process.env.ANTHROPIC_API_KEY;
+  beforeAll(() => {
+    process.env.ANTHROPIC_API_KEY = "test-key";
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+    if (savedKey === undefined) {
+      delete process.env.ANTHROPIC_API_KEY;
+    } else {
+      process.env.ANTHROPIC_API_KEY = savedKey;
+    }
+  });
+
+  /** Answers each model call with the next reply. */
+  function scriptReplies(replies: Response[]) {
+    async function fakeFetch() {
+      const reply = replies.shift();
+      if (reply === undefined) {
+        throw new Error("the test scripted no reply for this call");
+      }
+      return reply;
+    }
+    globalThis.fetch = Object.assign(fakeFetch, {
+      preconnect: realFetch.preconnect,
+    });
+  }
+
+  test("runs a step's tool calls one at a time, in order, like the CLI", async () => {
+    const workDir = await writeTree({ "log.txt": "" });
+    const usage = { input: 10, output: 5 };
+    scriptReplies([
+      streamedReply(
+        [
+          {
+            tool: "bash",
+            toolCallId: "call_1",
+            input: {
+              command:
+                "echo first starts >> log.txt; sleep 0.3; echo first ends >> log.txt",
+            },
+          },
+          {
+            tool: "bash",
+            toolCallId: "call_2",
+            input: { command: "echo second runs >> log.txt" },
+          },
+        ],
+        usage,
+      ),
+      streamedReply({ text: "Done." }, usage),
+    ]);
+
+    try {
+      const run = await runAgent({
+        task: {
+          id: "two-calls",
+          title: "Two calls in one step",
+          turns: ["Go"],
+          mode: "build",
+          testCommand: ["true"],
+          targets: [],
+          maxRequests: 5,
+          timeoutMs: 10_000,
+          testTimeoutMs: 10_000,
+          solutionDeletes: [],
+          dir: workDir,
+          fixtureDir: workDir,
+          checksDir: null,
+          solutionDir: null,
+        },
+        workDir,
+        modelId: "claude-haiku-5-5",
+        maxOutputTokens: 1_000,
+      });
+
+      expect(run.error).toBeNull();
+      expect(run.finalText).toBe("Done.");
+      expect(await Bun.file(join(workDir, "log.txt")).text()).toBe(
+        "first starts\nfirst ends\nsecond runs\n",
+      );
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
     }
   });
 });

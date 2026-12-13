@@ -15,6 +15,7 @@
 - `apps/cli/src/index.tsx` is the CLI entrypoint: keep it focused on renderer/root setup and route to screen components from there.
 - `newcode-ai` owns models, modes, prompts and tools. It has three entry points: `newcode-ai` (shared schemas and registries), `newcode-ai/server` (provider SDKs and the agent), `newcode-ai/client` (tool execution). The CLI may import `newcode-ai/server` only with `import type`; a value import pulls provider SDKs into the CLI bundle.
 - Tools execute in the CLI, not on the server: the server's agent declares tools without `execute`, and the CLI runs them through `useChat` `onToolCall`. To add a tool, change `packages/ai/src/tools/specs.ts` → `runners.ts` → `registry.ts` → the mode's `allowedTools` in `modes/index.ts` → `apps/cli/src/lib/tool-summary.ts`.
+- File tools change files only through `changeFile` and `replaceFile` (`packages/ai/src/tools/file-writes.ts`), which queue changes to the same file and swap the new content in whole.
 - `@newcode/db` is Prisma 7 on PostgreSQL; the client is generated into the ignored `packages/db/generated` (on install and by `bun run db:generate`). After editing `schema.prisma`, add a migration under `packages/db/prisma/migrations` (applied with `bun run db:deploy`) and run `db:generate` before typechecking.
 - `@newcode/payments` wraps Polar credits; get the service from `getPaymentsService()` in `apps/server/src/lib/payments.ts` instead of constructing a Polar client.
 - Billing lives in `apps/server/src/lib/billing.ts` (ADR-0005): every model call must leave a `UsageRecord`, Polar gets one event per turn, and the agent needs a `spendLimit` so a reply stays within the user's credits. `costUsd` is always provider cost; users are shown credits.
@@ -55,7 +56,7 @@
 
 ## Skills and Daily Ritual
 
-- Before sprint work, read today's section of `docs/next_level.md` and the newest file in `docs/handoffs/` (if any), and check its claims still hold. The skill workflow is in `docs/next_level.md` §4 and §4.1.
+- Before sprint work, read §5.1 of `docs/next_level.md` (the current order), the section it points to, and the newest file in `docs/handoffs/` (if any), and check its claims still hold. The skill workflow is in `docs/next_level.md` §4 and §4.1.
 - Domain terms live in `GLOSSARY.md` and decisions in `docs/adr/`; read them before naming new modules or changing architecture.
 - End each sprint day with `/handoff` and move its output into `docs/handoffs/day-NN.md`.
 

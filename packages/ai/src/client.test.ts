@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
+  chown,
+  link,
   mkdir,
   mkdtemp,
+  open,
+  readdir,
   readFile,
+  readlink,
   realpath,
   rm,
+  stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -157,6 +165,254 @@ describe("edit_file", () => {
     });
 
     await expect(attempt).rejects.toThrow("oldString not found in a.ts");
+  });
+
+  test("inserts newString as it is, special replacement patterns included", async () => {
+    await writeWorkspaceFile("a.ts", "const price = OLD;\n");
+
+    await buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "OLD",
+      newString: '`$${amount}` + "$&"',
+    });
+
+    expect(await readWorkspaceFile("a.ts")).toBe(
+      'const price = `$${amount}` + "$&";\n',
+    );
+  });
+});
+
+const LINES = Array.from({ length: 10 }, (_, index) => `line ${index};`);
+
+/** Edits every line at once; `pathFor` names the file for each edit. */
+async function editEveryLine(pathFor: (index: number) => string) {
+  const runTool = buildMode();
+  await Promise.all(
+    LINES.map((line, index) =>
+      runTool("edit_file", {
+        path: pathFor(index),
+        oldString: line,
+        // Longer each time, so overlapping writes also differ in length.
+        newString: `edited ${index}${"!".repeat(index * 50)};`,
+      }),
+    ),
+  );
+}
+
+function expectEveryLineEdited(content: string) {
+  expect(content.split("\n").map((line) => line.replace(/!*;$/, ""))).toEqual(
+    LINES.map((_, index) => `edited ${index}`),
+  );
+}
+
+describe("writes to the same file at the same time", () => {
+  test("edits all land, none lost or torn", async () => {
+    await writeWorkspaceFile("a.ts", LINES.join("\n"));
+
+    await editEveryLine(() => "a.ts");
+
+    expectEveryLineEdited(await readWorkspaceFile("a.ts"));
+  });
+
+  test("edits all land when a link gives the file a second name", async () => {
+    await writeWorkspaceFile("a.ts", LINES.join("\n"));
+    await symlink("a.ts", path.join(workspace, "link.ts"));
+
+    await editEveryLine((index) => (index % 2 === 0 ? "a.ts" : "link.ts"));
+
+    expectEveryLineEdited(await readWorkspaceFile("a.ts"));
+  });
+
+  test("a delete waits for the edit before it, so the file stays gone", async () => {
+    await writeWorkspaceFile("a.ts", "one");
+    const runTool = buildMode();
+
+    await Promise.all([
+      runTool("edit_file", {
+        path: "a.ts",
+        oldString: "one",
+        newString: "two",
+      }),
+      runTool("delete_file", { path: "a.ts" }),
+    ]);
+
+    await expectMissing("a.ts");
+  });
+
+  test("a failed edit doesn't hold up the next one", async () => {
+    await writeWorkspaceFile("a.ts", "one");
+    const runTool = buildMode();
+
+    const [failed, landed] = await Promise.allSettled([
+      runTool("edit_file", {
+        path: "a.ts",
+        oldString: "missing",
+        newString: "x",
+      }),
+      runTool("edit_file", {
+        path: "a.ts",
+        oldString: "one",
+        newString: "two",
+      }),
+    ]);
+
+    expect([failed.status, landed.status]).toEqual(["rejected", "fulfilled"]);
+    expect(await readWorkspaceFile("a.ts")).toBe("two");
+  });
+});
+
+describe("replacing a file", () => {
+  // Writing into the same file instead would change it under the reader, who
+  // could get some of each.
+  test.each([
+    { name: "write_file", input: { content: "new content" } },
+    { name: "edit_file", input: { oldString: "old", newString: "new" } },
+  ])(
+    "$name leaves a reader in mid-file with the old one, whole",
+    async ({ name, input }) => {
+      await writeWorkspaceFile("a.txt", "old content");
+      const reader = await open(path.join(workspace, "a.txt"));
+
+      try {
+        await buildMode()(name, { path: "a.txt", ...input });
+
+        expect(await reader.readFile("utf8")).toBe("old content");
+        expect(await readWorkspaceFile("a.txt")).toBe("new content");
+      } finally {
+        await reader.close();
+      }
+    },
+  );
+
+  /** The ways to turn `one` into `two` in a file. */
+  const CHANGES = [
+    { name: "write_file", input: { content: "echo two" } },
+    { name: "edit_file", input: { oldString: "one", newString: "two" } },
+  ];
+
+  test.each(CHANGES)(
+    "$name keeps a script executable and leaves nothing else behind",
+    async ({ name, input }) => {
+      await writeWorkspaceFile("run.sh", "echo one");
+      await chmod(path.join(workspace, "run.sh"), 0o755);
+
+      await buildMode()(name, { path: "run.sh", ...input });
+
+      const { mode } = await stat(path.join(workspace, "run.sh"));
+      expect(mode & 0o777).toBe(0o755);
+      expect(await buildMode()("bash", { command: "./run.sh" })).toMatchObject({
+        stdout: "two\n",
+      });
+      expect(await readdir(workspace)).toEqual(["run.sh"]);
+    },
+  );
+
+  test.each(CHANGES)(
+    "$name writes through a link to the file it names",
+    async ({ name, input }) => {
+      await mkdir(path.join(workspace, "bin"));
+      await writeWorkspaceFile("run.sh", "echo one");
+      await symlink("../run.sh", path.join(workspace, "bin/run"));
+
+      await buildMode()(name, { path: "bin/run", ...input });
+
+      expect(await readWorkspaceFile("run.sh")).toBe("echo two");
+      expect(await readlink(path.join(workspace, "bin/run"))).toBe("../run.sh");
+      expect(await readdir(path.join(workspace, "bin"))).toEqual(["run"]);
+    },
+  );
+
+  // On purpose: package managers hard-link a project's files to a store that
+  // other projects share, and a change here must not reach them.
+  test.each(CHANGES)(
+    "$name changes one name of a hard-linked file, not the others",
+    async ({ name, input }) => {
+      await writeWorkspaceFile("a.sh", "echo one");
+      await link(path.join(workspace, "a.sh"), path.join(workspace, "b.sh"));
+
+      await buildMode()(name, { path: "a.sh", ...input });
+
+      expect(await readWorkspaceFile("a.sh")).toBe("echo two");
+      expect(await readWorkspaceFile("b.sh")).toBe("echo one");
+    },
+  );
+
+  const otherGroup = process
+    .getgroups?.()
+    .find((group) => group !== process.getgid?.() && group !== 0);
+
+  test.skipIf(otherGroup === undefined)("keeps the file's group", async () => {
+    if (otherGroup === undefined) {
+      return;
+    }
+    const file = path.join(workspace, "a.txt");
+    await writeWorkspaceFile("a.txt", "one");
+    await chown(file, (await stat(file)).uid, otherGroup);
+
+    await buildMode()("write_file", { path: "a.txt", content: "two" });
+
+    expect((await stat(file)).gid).toBe(otherGroup);
+  });
+
+  test.each(CHANGES)(
+    "$name refuses a read-only file",
+    async ({ name, input }) => {
+      await writeWorkspaceFile("a.sh", "echo one");
+      await chmod(path.join(workspace, "a.sh"), 0o444);
+
+      const attempt = buildMode()(name, { path: "a.sh", ...input });
+
+      await expect(attempt).rejects.toThrow("EACCES");
+      expect(await readWorkspaceFile("a.sh")).toBe("echo one");
+    },
+  );
+
+  test("cleans up after a write that fails", async () => {
+    await mkdir(path.join(workspace, "src"));
+
+    const attempt = buildMode()("write_file", { path: "src", content: "x" });
+
+    await expect(attempt).rejects.toThrow();
+    expect(await readdir(workspace)).toEqual(["src"]);
+  });
+
+  describe("in a read-only folder", () => {
+    const folder = () => path.join(workspace, "locked");
+
+    beforeEach(async () => {
+      await mkdir(folder());
+      await writeWorkspaceFile("locked/a.sh", "echo one");
+      await chmod(folder(), 0o555);
+    });
+    afterEach(() => chmod(folder(), 0o755));
+
+    test.each(CHANGES)(
+      "$name writes the file in place",
+      async ({ name, input }) => {
+        await buildMode()(name, { path: "locked/a.sh", ...input });
+
+        expect(await readWorkspaceFile("locked/a.sh")).toBe("echo two");
+        expect(await readdir(folder())).toEqual(["a.sh"]);
+      },
+    );
+
+    test("edits at the same time still all land", async () => {
+      await writeWorkspaceFile("locked/a.sh", LINES.join("\n"));
+
+      await editEveryLine(() => "locked/a.sh");
+
+      expectEveryLineEdited(await readWorkspaceFile("locked/a.sh"));
+    });
+
+    test("a new file is refused", async () => {
+      const attempt = buildMode()("write_file", {
+        path: "locked/new.sh",
+        content: "x",
+      });
+
+      await expect(attempt).rejects.toThrow("EACCES");
+      expect(await readdir(folder())).toEqual(["a.sh"]);
+    });
   });
 });
 
