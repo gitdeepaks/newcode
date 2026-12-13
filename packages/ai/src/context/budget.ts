@@ -1,5 +1,6 @@
 import type { ModelMessage, ToolResultPart } from "ai";
 import type { CodingModelConfig } from "../models";
+import type { ProjectContext } from "../project-context/schema";
 
 /**
  * The most history one model call carries, in tokens. Every tool round-trip
@@ -66,4 +67,46 @@ export function estimateContextTokens(
   return newMessages.length === 0
     ? reportedTokens
     : reportedTokens + estimateTokens(newMessages);
+}
+
+/**
+ * How far an estimate can fall short. Claude's tokenizer makes a token of as
+ * few as 2.4 characters (measured on this repository's instructions).
+ */
+const ESTIMATE_SHORTFALL = 1.7;
+
+/** The system prompt without project context, and the tools: 3,600 measured. */
+const BASE_PROMPT_TOKENS = 4_000;
+
+/**
+ * The most tokens a call is likely to be billed for, to set money aside for
+ * it. Unlike {@link estimateContextTokens} it leans high: text no provider
+ * has counted yet is rounded up, and a first call includes the system prompt.
+ */
+export function billableContextTokens(
+  {
+    contextTokens,
+    reportedTokens,
+    projectContext = null,
+  }: {
+    /** From {@link estimateContextTokens}. */
+    contextTokens: number;
+    reportedTokens: number | null;
+    projectContext?: ProjectContext | null;
+  },
+  model: ModelLimits,
+): number {
+  const sentTokens = Math.min(contextTokens, contextTokenBudget(model));
+  if (reportedTokens !== null) {
+    const newTokens = Math.max(0, sentTokens - reportedTokens);
+    return Math.ceil(sentTokens + newTokens * (ESTIMATE_SHORTFALL - 1));
+  }
+  const projectTokens =
+    projectContext === null
+      ? 0
+      : JSON.stringify(projectContext).length / CHARS_PER_TOKEN;
+  return (
+    BASE_PROMPT_TOKENS +
+    Math.ceil((sentTokens + projectTokens) * ESTIMATE_SHORTFALL)
+  );
 }

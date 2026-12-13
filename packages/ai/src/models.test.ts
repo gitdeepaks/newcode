@@ -40,28 +40,16 @@ describe("the model registry", () => {
     },
   );
 
+  test.each(allModels)("$id is sold at half margin", (model) => {
+    expect(model.creditCost.targetGrossMargin).toBe(0.5);
+  });
+
   test("only Anthropic models need explicit cache breakpoints", () => {
     for (const model of allModels) {
       expect(model.capabilities.promptCache).toBe(
         model.provider === "anthropic",
       );
     }
-  });
-});
-
-describe("minimumCredits", () => {
-  // Budget × cache-write price + 128,000 × output price, at $0.02 a credit.
-  // GPT-6.2 Sol: 120,000 × $2.50/M + 128,000 × $10/M = $1.58 = 79 credits.
-  test.each<{ id: CodingModelId; credits: number }>([
-    { id: "gpt-6.2-sol", credits: 79 },
-    { id: "gpt-6.3-astra", credits: 316 },
-    { id: "gpt-6.1-terra", credits: 40 },
-    { id: "gpt-6-luna", credits: 4 },
-    { id: "claude-sonnet-5-5", credits: 79 },
-    { id: "claude-opus-5-5", credits: 158 },
-    { id: "claude-haiku-5-5", credits: 4 },
-  ])("$id's minimum covers its dearest call", ({ id, credits }) => {
-    expect(getCodingModel(id).creditCost.minimumCredits).toBe(credits);
   });
 });
 

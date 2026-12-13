@@ -1,8 +1,14 @@
 import { useTerminalDimensions } from "@opentui/react";
-import { DEFAULT_MODE, getNextMode, type Mode } from "newcode-ai";
+import {
+  DEFAULT_MODE,
+  FRESH_CONTEXT_TOKENS,
+  getNextMode,
+  type Mode,
+} from "newcode-ai";
 import { useCallback, useEffect, useState } from "react";
 import { PromptTextArea } from "../components/prompt-text-area";
 
+import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useStartSession } from "../hooks/use-start-session";
 import { type AuthSession, authConfigService } from "../lib/auth/auth-config";
@@ -61,6 +67,12 @@ export function HomeScreen() {
       clearInterval(interval);
     };
   }, []);
+
+  const lowBalance = useBalanceNotice({
+    modelId,
+    contextTokens: FRESH_CONTEXT_TOKENS,
+    ready: authStatus.status === "signed-in" && !pending,
+  });
 
   useTuiLayer({
     onKey: useCallback(
@@ -140,6 +152,10 @@ export function HomeScreen() {
             }}
             onCommand={handleCommand}
           />
+
+          {lowBalance === null ? null : (
+            <text fg={theme.warn}>{lowBalance}</text>
+          )}
         </box>
       </box>
     </box>

@@ -13,9 +13,11 @@ import {
 } from "ai";
 import { Hono } from "hono";
 import {
+  affordableReplyTokens,
   allCodingTools,
   availableCodingModelIdSchema,
   contextTokenBudget,
+  creditsForUsage,
   getCodingModel,
   isEmptyMessage,
   messageMetadataSchema,
@@ -29,13 +31,16 @@ import {
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
+  billableContextTokens,
   buildModelContext,
+  COMPACTION_REPLY_TOKENS,
   type CodingAgentUIMessage,
   compactedHistory,
   compactionModel,
   createCodingAgent,
   estimateContextTokens,
   generateRecommendedNextPrompt,
+  SUGGESTION_REPLY_TOKENS,
   suggestionModel,
   toChatError,
 } from "newcode-ai/server";
@@ -44,6 +49,7 @@ import {
   admitSideCall,
   admitTurn,
   chargeTurn,
+  createSessionTally,
   recordReplyUsage,
   recordSideUsage,
 } from "../lib/billing";
@@ -142,10 +148,28 @@ export const chatRoutes = new Hono<AuthVariables>()
         );
       }
       const turnId = userMessage.id;
-      const refusal = await admitTurn(session, turnId, model);
-      if (refusal !== null) {
+      const history = await loadSessionHistory(session.id, validation.data, {
+        id: turnId,
+        mode,
+      });
+      let { compaction } = history;
+      const reportedTokens = reportedContextTokens(validation.data, compaction);
+      const contextTokens = estimateContextTokens(
+        compactedHistory(history.messages, compaction),
+        reportedTokens,
+      );
+      const admission = await admitTurn(session, turnId, {
+        model,
+        contextTokens: billableContextTokens(
+          { contextTokens, reportedTokens, projectContext },
+          model,
+        ),
+      });
+      if (!admission.ok) {
+        const { refusal } = admission;
         return c.json(refusal, chatErrorStatus(refusal));
       }
+      let { spendableCredits } = admission;
 
       // Persist only the user message — the rest is prior history already
       // written on previous turns. Upsert keyed by UIMessage.id so a client
@@ -181,20 +205,12 @@ export const chatRoutes = new Hono<AuthVariables>()
       });
 
       const abortSignal = c.req.raw.signal;
-      const history = await loadSessionHistory(session.id, validation.data);
-      let { compaction } = history;
-      let sessionCostUsd = session.totalCostUsd.toNumber();
-
-      const contextTokens = estimateContextTokens(
-        compactedHistory(history.messages, compaction),
-        reportedContextTokens(validation.data, compaction),
-      );
       if (
         shouldCompact({ contextTokens }, model) &&
         !(await compactionFailedRecently(session.id))
       ) {
         const compacted = await compactStoredSession({
-          session: { id: session.id, costUsd: sessionCostUsd },
+          session,
           history,
           model,
           mode: toDbMode(mode),
@@ -202,29 +218,45 @@ export const chatRoutes = new Hono<AuthVariables>()
         });
         // If it failed, carry on: buildModelContext prunes what doesn't fit.
         if (compacted.ok) {
-          ({ compaction, sessionCostUsd } = compacted);
+          ({ compaction } = compacted);
+          spendableCredits -= creditsForUsage([compacted.cost]);
         }
       }
 
       const seenTokens = reportedContextTokens(validation.data, compaction);
+      const sentTokens = estimateContextTokens(
+        compactedHistory(history.messages, compaction),
+        seenTokens,
+      );
+      const spendLimit = {
+        credits: spendableCredits,
+        contextTokens: billableContextTokens(
+          {
+            contextTokens: sentTokens,
+            reportedTokens: seenTokens,
+            projectContext,
+          },
+          model,
+        ),
+      };
       const usageMeter = createUsageMeter({
         model,
         previousUsage: await storedUsage(session.id, validation.data.at(-1)),
-        previousSessionCostUsd: sessionCostUsd,
+        sessionCredits: await createSessionTally(session.id, turnId),
+        limitedByBalance:
+          affordableReplyTokens({ model, ...spendLimit }) <
+          model.limits.maxOutputTokens,
         compactionId: compaction === null ? null : compaction.id,
         context: {
-          tokens: Math.min(
-            estimateContextTokens(
-              compactedHistory(history.messages, compaction),
-              seenTokens,
-            ),
-            contextTokenBudget(model),
-          ),
+          tokens: Math.min(sentTokens, contextTokenBudget(model)),
           seenTokens: seenTokens === null ? 0 : seenTokens,
         },
       });
 
-      const agent = createCodingAgent(mode, modelId, { projectContext });
+      const agent = createCodingAgent(mode, modelId, {
+        projectContext,
+        spendLimit,
+      });
       const result = await agent.stream({
         prompt: buildModelContext({
           messages: history.messages,
@@ -350,15 +382,30 @@ export const chatRoutes = new Hono<AuthVariables>()
         );
       }
 
-      const refusal = await admitSideCall(session, suggestionModel);
-      if (refusal !== null) {
+      const history = await loadSessionHistory(session.id, validation.data);
+      const sentMessages = compactedHistory(
+        history.messages,
+        history.compaction,
+      );
+      const admission = await admitSideCall(session, {
+        model: suggestionModel,
+        contextTokens: billableContextTokens(
+          {
+            contextTokens: estimateContextTokens(sentMessages, null),
+            reportedTokens: null,
+          },
+          suggestionModel,
+        ),
+        replyTokens: SUGGESTION_REPLY_TOKENS,
+      });
+      if (!admission.ok) {
+        const { refusal } = admission;
         return c.json(refusal, chatErrorStatus(refusal));
       }
 
       try {
-        const history = await loadSessionHistory(session.id, validation.data);
         const { prompt, usage } = await generateRecommendedNextPrompt({
-          messages: compactedHistory(history.messages, history.compaction),
+          messages: sentMessages,
           abortSignal: c.req.raw.signal,
         });
         await prisma.$transaction((db) =>
@@ -406,14 +453,30 @@ export const chatRoutes = new Hono<AuthVariables>()
       }
 
       const model = getCodingModel(modelId);
-      const refusal = await admitSideCall(session, compactionModel(model));
-      if (refusal !== null) {
+      const history = await loadSessionHistory(session.id, validation.data);
+      const summarizer = compactionModel(model);
+      const admission = await admitSideCall(session, {
+        model: summarizer,
+        contextTokens: billableContextTokens(
+          {
+            contextTokens: estimateContextTokens(
+              compactedHistory(history.messages, history.compaction),
+              null,
+            ),
+            reportedTokens: null,
+          },
+          summarizer,
+        ),
+        replyTokens: COMPACTION_REPLY_TOKENS,
+      });
+      if (!admission.ok) {
+        const { refusal } = admission;
         return c.json(refusal, chatErrorStatus(refusal));
       }
 
       const compacted = await compactStoredSession({
-        session: { id: session.id, costUsd: session.totalCostUsd.toNumber() },
-        history: await loadSessionHistory(session.id, validation.data),
+        session,
+        history,
         model,
         mode: toDbMode(mode),
         // The user asked, so a smaller saving than usual is still worth it.

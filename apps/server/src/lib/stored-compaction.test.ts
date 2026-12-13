@@ -14,7 +14,7 @@ function metadata(
   contextTokens: number,
   compactionId: string | null,
 ): MessageMetadata {
-  return { usage: NO_USAGE, contextTokens, sessionCostUsd: 0, compactionId };
+  return { usage: NO_USAGE, contextTokens, compactionId };
 }
 
 function compactionPayload(messageId: string, offset: number) {

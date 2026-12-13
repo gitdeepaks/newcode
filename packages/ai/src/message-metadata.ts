@@ -14,8 +14,17 @@ export const messageMetadataSchema = z.object({
    * is an estimate until the next reply.
    */
   contextTokens: z.number().int().nonnegative(),
-  /** Provider cost of the session up to and including this message. */
-  sessionCostUsd: z.number().nonnegative(),
+  /**
+   * Credits the session has come to, this message included. Missing on
+   * messages from before charges had a margin.
+   */
+  sessionCredits: z.number().int().nonnegative().optional(),
+  /**
+   * Set when a limit ended the reply before the model did: the user's
+   * balance, or the most the model can write. The turn ends there, and a tool
+   * call the limit cut into was not run.
+   */
+  cutOffBy: z.enum(["balance", "model_limit"]).optional(),
   /**
    * The compaction the model saw when it produced `contextTokens`; null for
    * none. A count from before the latest compaction is out of date.

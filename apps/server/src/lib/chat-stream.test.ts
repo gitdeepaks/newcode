@@ -86,6 +86,19 @@ describe("isTurnOver", () => {
     ).toBe(false);
   });
 
+  test("yes, when a limit cut off the reply during a tool call", () => {
+    expect(
+      isTurnOver({
+        responseMessage: message(
+          { type: "step-start" },
+          { ...toolCall, state: "input-streaming" },
+        ),
+        isAborted: false,
+        finishReason: "length",
+      }),
+    ).toBe(true);
+  });
+
   test("yes, when only an earlier step called tools", () => {
     expect(
       isTurnOver({

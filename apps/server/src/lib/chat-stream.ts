@@ -75,7 +75,13 @@ export function isTurnOver({
   isAborted: boolean;
   finishReason?: FinishReason | undefined;
 }): boolean {
-  if (isAborted || finishReason === undefined || finishReason === "error") {
+  if (
+    isAborted ||
+    finishReason === undefined ||
+    finishReason === "error" ||
+    // The reply ran into a limit. The CLI doesn't go on from there by itself.
+    finishReason === "length"
+  ) {
     return true;
   }
   const { parts } = responseMessage;

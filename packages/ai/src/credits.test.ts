@@ -3,7 +3,8 @@ import { creditsForUsage } from "./credits";
 import { type CodingModelId, getCodingModel } from "./models";
 import { NO_USAGE, usageCostUsd } from "./usage";
 
-// Worked out by hand from the prices in models.ts, at $0.02 a credit.
+// Worked out by hand from the prices in models.ts, with half the price as
+// margin, at $0.02 a credit.
 const examples: {
   name: string;
   id: CodingModelId;
@@ -11,15 +12,15 @@ const examples: {
   credits: number;
 }[] = [
   {
-    // 100,000 × $2/M + 10,000 × $10/M = $0.20 + $0.10 = $0.30
+    // 100,000 × $2/M + 10,000 × $10/M = $0.20 + $0.10 = $0.30, sold for $0.60
     name: "a heavy run",
     id: "claude-sonnet-5-5",
     tokens: { inputTokens: 100_000, outputTokens: 10_000 },
-    credits: 15,
+    credits: 30,
   },
   {
     // 10,000 × $2/M + 90,000 × $0.10/M + 10,000 × $10/M
-    // = $0.02 + $0.009 + $0.10 = $0.129 = 6.45 credits
+    // = $0.02 + $0.009 + $0.10 = $0.129, sold for $0.258 = 12.9 credits
     name: "the same run with 90% of its input cached",
     id: "claude-sonnet-5-5",
     tokens: {
@@ -27,7 +28,7 @@ const examples: {
       cachedInputTokens: 90_000,
       outputTokens: 10_000,
     },
-    credits: 7,
+    credits: 13,
   },
   {
     // 50,000 × $10/M + 2,000 × $40/M = $0.50 + $0.08 = $0.58
@@ -38,14 +39,14 @@ const examples: {
       cacheWriteTokens: 50_000,
       outputTokens: 2_000,
     },
-    credits: 29,
+    credits: 58,
   },
   {
     // 10,000 × $4/M + 5,000 × $20/M = $0.04 + $0.10 = $0.14
     name: "a cost that divides exactly, but not in floating point",
     id: "claude-opus-5-5",
     tokens: { inputTokens: 10_000, outputTokens: 5_000 },
-    credits: 7,
+    credits: 14,
   },
   {
     // 1,000 × $0.10/M + 100 × $0.50/M = $0.00015
@@ -63,10 +64,24 @@ describe("creditsForUsage", () => {
       ...example.tokens,
     });
 
-    expect(creditsForUsage({ costUsd })).toBe(example.credits);
+    expect(creditsForUsage([{ modelId: example.id, costUsd }])).toBe(
+      example.credits,
+    );
   });
 
   test("no usage costs nothing", () => {
-    expect(creditsForUsage(NO_USAGE)).toBe(0);
+    expect(creditsForUsage([])).toBe(0);
+    expect(creditsForUsage([{ modelId: "gpt-6-luna", costUsd: 0 }])).toBe(0);
+  });
+
+  test("a turn over several models is rounded up once", () => {
+    // $0.011 + $0.004, sold for $0.03 = 1.5 credits. A stored record can name
+    // a model that has left the registry: it keeps the standard margin.
+    expect(
+      creditsForUsage([
+        { modelId: "claude-sonnet-5-5", costUsd: 0.011 },
+        { modelId: "gpt-5.1", costUsd: 0.004 },
+      ]),
+    ).toBe(2);
   });
 });

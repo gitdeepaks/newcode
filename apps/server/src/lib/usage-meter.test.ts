@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { LanguageModelUsage, TextStreamPart, ToolSet } from "ai";
-import { getCodingModel, NO_USAGE } from "newcode-ai";
+import type {
+  FinishReason,
+  LanguageModelUsage,
+  TextStreamPart,
+  ToolSet,
+} from "ai";
+import { getCodingModel, type ModelCost, NO_USAGE } from "newcode-ai";
 import { createUsageMeter } from "./usage-meter";
 
 const NO_CONTEXT = { tokens: 0, seenTokens: 0 };
+const NO_LIMIT = { sessionCredits: () => 0, limitedByBalance: false };
 
 function usage(input: number, output: number): LanguageModelUsage {
   return {
@@ -20,7 +26,11 @@ function usage(input: number, output: number): LanguageModelUsage {
 }
 
 /** A model call that ran to its end. */
-function finished(input: number, output: number): TextStreamPart<ToolSet> {
+function finished(
+  input: number,
+  output: number,
+  finishReason: FinishReason = "stop",
+): TextStreamPart<ToolSet> {
   return {
     type: "finish-step",
     response: { id: "r", modelId: "m", timestamp: new Date(0), headers: {} },
@@ -35,14 +45,15 @@ function finished(input: number, output: number): TextStreamPart<ToolSet> {
       toolExecutionMs: {},
       timeToFirstOutputMs: undefined,
     },
-    finishReason: "stop",
+    finishReason,
     rawFinishReason: "end_turn",
     providerMetadata: undefined,
   };
 }
 
 test("adds each call to the reply and the session, and reports the last call's size", () => {
-  // The reply's earlier round-trips used $0.50; the session $2 in all.
+  // The reply's earlier round-trips used $0.50.
+  const sessionCosts: ModelCost[] = [];
   const meter = createUsageMeter({
     model: getCodingModel("claude-haiku-5-5"),
     previousUsage: {
@@ -51,7 +62,11 @@ test("adds each call to the reply and the session, and reports the last call's s
       outputTokens: 20_000,
       costUsd: 0.5,
     },
-    previousSessionCostUsd: 2,
+    limitedByBalance: false,
+    sessionCredits: (request) => {
+      sessionCosts.push(request);
+      return 7;
+    },
     compactionId: "c1",
     context: NO_CONTEXT,
   });
@@ -68,7 +83,13 @@ test("adds each call to the reply and the session, and reports the last call's s
   expect(metadata.usage.inputTokens).toBe(422_000);
   expect(metadata.usage.outputTokens).toBe(23_000);
   expect(metadata.usage.costUsd).toBeCloseTo(0.5037, 10);
-  expect(metadata.sessionCostUsd).toBeCloseTo(2.0037, 10);
+  // The session is asked about this request's calls, all of them so far.
+  expect(metadata.sessionCredits).toBe(7);
+  expect(sessionCosts.map(({ modelId }) => modelId)).toEqual([
+    "claude-haiku-5-5",
+    "claude-haiku-5-5",
+  ]);
+  expect(sessionCosts[1]?.costUsd).toBeCloseTo(0.0037, 10);
   expect(metadata.compactionId).toBe("c1");
   // Only this request's share is added to the session's stored total.
   expect(meter.requestUsage().costUsd).toBeCloseTo(0.0037, 10);
@@ -79,7 +100,7 @@ test("a request that never reached the model leaves the totals alone", () => {
   const meter = createUsageMeter({
     model: getCodingModel("claude-haiku-5-5"),
     previousUsage: NO_USAGE,
-    previousSessionCostUsd: 0,
+    ...NO_LIMIT,
     compactionId: null,
     context: NO_CONTEXT,
   });
@@ -88,12 +109,31 @@ test("a request that never reached the model leaves the totals alone", () => {
   expect(meter.messageUsage()).toEqual(NO_USAGE);
 });
 
+test.each([
+  { limitedByBalance: true, cutOffBy: "balance" },
+  { limitedByBalance: false, cutOffBy: "model_limit" },
+])("a reply that hits its limit says whose it was: $cutOffBy", (example) => {
+  const meter = createUsageMeter({
+    model: getCodingModel("claude-sonnet-5-5"),
+    previousUsage: NO_USAGE,
+    sessionCredits: () => 0,
+    limitedByBalance: example.limitedByBalance,
+    compactionId: null,
+    context: NO_CONTEXT,
+  });
+
+  expect(meter.track(finished(10, 10))?.cutOffBy).toBeUndefined();
+  expect(meter.track(finished(10, 10, "length"))?.cutOffBy).toBe(
+    example.cutOffBy,
+  );
+});
+
 describe("interruptedUsage", () => {
   function meter() {
     return createUsageMeter({
       model: getCodingModel("claude-sonnet-5-5"),
       previousUsage: NO_USAGE,
-      previousSessionCostUsd: 0,
+      ...NO_LIMIT,
       compactionId: null,
       context: { tokens: 50_000, seenTokens: 40_000 },
     });

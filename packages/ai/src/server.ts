@@ -2,6 +2,7 @@ import {
   type FinishReason,
   generateText,
   type InferUITools,
+  type LanguageModelUsage,
   type ModelMessage,
   stepCountIs,
   ToolLoopAgent,
@@ -30,10 +31,18 @@ import {
   type RetryClock,
   systemClock,
 } from "./provider-retry";
+import {
+  affordableReplyTokens,
+  MIN_CONTINUED_REPLY_TOKENS,
+} from "./reply-limit";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
-import { type TokenUsage, toTokenUsage } from "./usage";
+import { addUsage, NO_USAGE, type TokenUsage, toTokenUsage } from "./usage";
 
-export { estimateContextTokens, estimateTokens } from "./context/budget";
+export {
+  billableContextTokens,
+  estimateContextTokens,
+  estimateTokens,
+} from "./context/budget";
 export {
   buildModelContext,
   type Compaction,
@@ -41,6 +50,7 @@ export {
   PRUNED_TOOL_OUTPUT,
 } from "./context/build-model-context";
 export {
+  COMPACTION_REPLY_TOKENS,
   type CompactionResult,
   compactionModel,
   compactSession,
@@ -51,6 +61,8 @@ export { toChatError } from "./to-chat-error";
 
 const RECOMMENDED_NEXT_PROMPT_SYSTEM =
   "Given this coding conversation, suggest exactly one useful next user prompt. Return only the prompt text. Keep it under 160 characters.";
+/** The longest suggestion, in tokens. */
+export const SUGGESTION_REPLY_TOKENS = 600;
 const RECOMMENDED_NEXT_PROMPT_MODEL_ID = "gpt-6-luna" satisfies CodingModelId;
 
 /**
@@ -76,6 +88,11 @@ export type CodingAgentOptions = {
    * to compare runs under a smaller cap.
    */
   maxOutputTokens?: number;
+  /**
+   * Keeps the request's calls within what the user has left, by limiting how
+   * long each reply can get. `contextTokens` is the size of the first call.
+   */
+  spendLimit?: { credits: number; contextTokens: number };
   /**
    * The HTTP client under the retry policy. Tests pass a scripted fake
    * provider here, and a fake `clock` so retries don't really wait.
@@ -103,6 +120,30 @@ export function createCodingAgent(
     projectContext: options.projectContext ?? null,
   });
   const { promptCache } = modelConfig.capabilities;
+  const maxOutputTokens =
+    options.maxOutputTokens ?? modelConfig.limits.maxOutputTokens;
+  const { spendLimit } = options;
+
+  /** What the next call may write, given what the ones before it used. */
+  function replyTokensAfter(steps: readonly { usage: LanguageModelUsage }[]) {
+    if (spendLimit === undefined) {
+      return maxOutputTokens;
+    }
+    const calls = steps.map(({ usage }) => toTokenUsage(usage, modelConfig));
+    const last = calls.at(-1);
+    return Math.min(
+      maxOutputTokens,
+      affordableReplyTokens({
+        model: modelConfig,
+        credits: spendLimit.credits,
+        spentUsd: calls.reduce(addUsage, NO_USAGE).costUsd,
+        contextTokens:
+          last === undefined
+            ? spendLimit.contextTokens
+            : last.inputTokens + last.outputTokens,
+      }),
+    );
+  }
 
   return new ToolLoopAgent({
     model: createCodingLanguageModel(
@@ -117,8 +158,7 @@ export function createCodingAgent(
     // default ITPM counts only uncached input, so a low cap guards against
     // nothing; it only truncated long files and plans. Thinking tokens count
     // inside max_tokens, which is why thinking waits for this limit.
-    maxOutputTokens:
-      options.maxOutputTokens ?? modelConfig.limits.maxOutputTokens,
+    maxOutputTokens,
     // The SDK's retries stay off: a 429's retry-after is often about 100 s
     // and its default 2 retries would block the turn for minutes. The
     // retrying fetch above applies our own, bounded policy (C3).
@@ -126,10 +166,28 @@ export function createCodingAgent(
     // Anthropic caches only up to explicit breakpoints: the system prompt
     // (with the tools before it) and the last message of each step.
     instructions: promptCache ? cachedSystemPrompt(instructions) : instructions,
-    prepareStep: ({ messages }) =>
-      promptCache ? { messages: withLastMessageCached(messages) } : {},
+    prepareStep: ({ messages, steps }) => ({
+      ...(promptCache ? { messages: withLastMessageCached(messages) } : {}),
+      ...(spendLimit === undefined
+        ? {}
+        : {
+            maxOutputTokens: Math.max(
+              MIN_CONTINUED_REPLY_TOKENS,
+              replyTokensAfter(steps),
+            ),
+          }),
+    }),
     tools: getCodingToolsForMode(mode),
-    stopWhen: stepCountIs(10),
+    // The loop goes on by itself only after a tool call with invalid input.
+    // One cut off by the output limit is that too, with OpenAI: trying again
+    // would pay for the same long reply up to ten times.
+    stopWhen: [
+      stepCountIs(10),
+      ({ steps }) => steps.at(-1)?.finishReason === "length",
+      ({ steps }) =>
+        spendLimit !== undefined &&
+        replyTokensAfter(steps) < MIN_CONTINUED_REPLY_TOKENS,
+    ],
     providerOptions: getCodingProviderOptions(modelConfig),
   });
 }
@@ -151,7 +209,7 @@ export async function generateRecommendedNextPrompt({
       messages,
       model: suggestionModel,
     }),
-    maxOutputTokens: 600,
+    maxOutputTokens: SUGGESTION_REPLY_TOKENS,
     maxRetries: 0,
     abortSignal,
     // Hidden reasoning counts against the 600 tokens and has cut suggestions

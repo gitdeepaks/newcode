@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
-import type { CodingModelId } from "newcode-ai";
+import type { CodingModelId, Mode } from "newcode-ai";
 import { z } from "zod";
 import type { AuthVariables } from "../middleware/auth";
 import {
+  cutOffToolCall,
   refusedRequest,
   streamedReply,
   unfinishedReply,
@@ -30,9 +31,16 @@ const app = new Hono<AuthVariables>()
   .route("/sessions", sessionRoutes)
   .route("/payments", paymentRoutes);
 
+const providerRequestSchema = z.object({
+  max_tokens: z.number(),
+  messages: z.unknown().transform((messages) => JSON.stringify(messages)),
+});
+
 type Reply = (init: RequestInit | undefined) => Response;
 let replies: Reply[] = [];
 let modelCalls = 0;
+/** What the last call to the provider sent. */
+let lastRequest = { max_tokens: 0, messages: "" };
 let polar = createFakePolar(1_000);
 let sessionId = "";
 
@@ -50,6 +58,7 @@ beforeAll(() => {
     init?: Parameters<typeof fetch>[1],
   ) {
     modelCalls += 1;
+    lastRequest = providerRequestSchema.parse(JSON.parse(String(init?.body)));
     const reply = replies.shift();
     if (reply === undefined) {
       throw new Error("the test scripted no reply for this call");
@@ -120,15 +129,15 @@ function chat(
   messages: object[],
   {
     modelId = "claude-sonnet-5-5",
+    mode = "build",
     ...options
-  }: { modelId?: CodingModelId; signal?: AbortSignal } = {},
+  }: { modelId?: CodingModelId; mode?: Mode; signal?: AbortSignal } = {},
 ) {
-  return post(
-    `/chat/${sessionId}`,
-    { messages, mode: "build", modelId },
-    options,
-  );
+  return post(`/chat/${sessionId}`, { messages, mode, modelId }, options);
 }
+
+/** The parts of a stored message, as the CLI would send them back. */
+const partsOf = z.object({ parts: z.array(z.unknown()) }).parse;
 
 const startChunkSchema = z.object({
   type: z.literal("start"),
@@ -161,7 +170,7 @@ const says =
     streamedReply({ text: "Done" }, { input, output, cacheRead });
 
 test("a turn of 5 round trips is charged once, for what all of them used", async () => {
-  // Each: 10,000 × $2/M + 1,000 × $10/M = $0.03. Five: $0.15 = 7.5 credits.
+  // Each: 10,000 × $2/M + 1,000 × $10/M = $0.03. Five: $0.15, sold for $0.30.
   replies = [1, 2, 3, 4].map((index) => readsFile(index, 10_000, 1_000));
   replies.push(says(10_000, 1_000));
 
@@ -177,7 +186,7 @@ test("a turn of 5 round trips is charged once, for what all of them used", async
   expect(polar.events).toEqual([
     {
       externalCustomerId: USER,
-      credits: 8,
+      credits: 15,
       eventId: "u1:0",
       metadata: {
         sessionId,
@@ -234,12 +243,12 @@ test("stopping a turn charges its finished calls and the one cut off", async () 
     { estimated: true, outputTokens: 1_000 },
   ]);
   // $0.21, plus 1,000 × $10/M = $0.01 for the text, plus a little input:
-  // just over 11 credits.
-  expect(polar.events.map(({ credits }) => credits)).toEqual([12]);
+  // sold for just over 22 credits.
+  expect(polar.events.map(({ credits }) => credits)).toEqual([23]);
 });
 
 test("a turn abandoned during a tool is charged when the next one starts", async () => {
-  // 10,000 × $2/M = $0.02 and 10 × $10/M: just over 1 credit.
+  // 10,000 × $2/M = $0.02 and 10 × $10/M, sold for just over 2 credits.
   replies = [readsFile(1, 10_000, 10), says(1_000, 10)];
   await readReply(await chat([user("u1")]));
   expect(polar.events).toEqual([]);
@@ -249,7 +258,7 @@ test("a turn abandoned during a tool is charged when the next one starts", async
   expect(
     polar.events.map(({ eventId, credits }) => [eventId, credits]),
   ).toEqual([
-    ["u1:0", 2],
+    ["u1:0", 3],
     ["u2:0", 1],
   ]);
 });
@@ -284,55 +293,133 @@ test("a suggestion is paid for by the next turn, in the same charge", async () =
   );
   expect(polar.events).toEqual([]);
 
-  // 6,000 × $2/M = $0.012, and $0.01 for the suggestion: 2 credits.
+  // 6,000 × $2/M = $0.012, and $0.01 for the suggestion: $0.022, sold for 2.2 credits.
   replies = [refusedRequest, says(6_000, 0)];
   await chat([user("u1")]);
   await Bun.sleep(100);
   expect(polar.events).toEqual([]);
   await readReply(await chat([user("u2")]));
 
-  expect(polar.events.map(({ credits }) => credits)).toEqual([2]);
+  expect(polar.events.map(({ credits }) => credits)).toEqual([3]);
 });
 
-test("starting a turn takes the model's minimum, and says so", async () => {
-  polar.setGranted(78);
+test("starting a turn takes credits for a short reply, and says so", async () => {
+  // About 4,020 tokens × $2.50/M + 8,000 × $10/M = $0.09: just over 9 credits.
+  polar.setGranted(9);
 
   const res = await chat([user("u1")]);
 
   expect(res.status).toBe(402);
   expect(await res.json()).toMatchObject({
     kind: "insufficient_credits",
-    requiredCredits: 79,
-    remainingCredits: 78,
+    requiredCredits: 10,
+    remainingCredits: 9,
   });
   expect(modelCalls).toBe(0);
   replies = [says(1_000, 10)];
   await readReply(await chat([user("u1")], { modelId: "claude-haiku-5-5" }));
 });
 
-test("a turn under way goes on below the minimum, until credits run out", async () => {
-  polar.setGranted(79);
-  // 500,000 × $2/M = $1 = 50 credits: 29 left, then 29 more than there are.
-  replies = [readsFile(1, 500_000, 0), readsFile(2, 500_000, 0)];
+test("the balance sets how long a reply can get", async () => {
+  // 10 credits buy $0.10 of Sonnet. Less about $0.01 for what is sent, the
+  // rest pays for just under 9,000 tokens.
+  polar.setGranted(10);
+  replies = [says(1_000, 10)];
+  await readReply(await chat([user("u1")]));
+  expect(lastRequest.max_tokens).toBeGreaterThanOrEqual(8_900);
+  expect(lastRequest.max_tokens).toBeLessThan(9_000);
+
+  polar.setGranted(1_000);
+  replies = [says(1_000, 10)];
+  await readReply(await chat([user("u1"), user("u2")]));
+  expect(lastRequest.max_tokens).toBe(128_000);
+});
+
+test("a file edit cut off by the balance ends the turn, and is marked", async () => {
+  polar.setGranted(10);
+  // 4,000 × $2/M + 8,900 × $10/M = $0.097: 9.7 credits, inside the balance.
+  replies = [
+    () =>
+      cutOffToolCall("write_file", '{"path":"a.ts","content":"const', {
+        input: 4_000,
+        output: 8_900,
+      }),
+  ];
+
+  const replyId = await readReply(await chat([user("u1")]));
+
+  const stored = await prisma.message.findUniqueOrThrow({
+    where: { id: replyId },
+  });
+  expect(stored.payload).toMatchObject({
+    metadata: { cutOffBy: "balance", sessionCredits: 10 },
+  });
+  expect(partsOf(stored.payload).parts.at(-1)).toMatchObject({
+    type: "tool-write_file",
+    state: "input-streaming",
+  });
+  expect(modelCalls).toBe(1);
+  expect(polar.events.map(({ credits }) => credits)).toEqual([10]);
+
+  // After a top-up, the session carries on.
+  polar.setGranted(1_000);
+  replies = [says(1_000, 10)];
+  await readReply(
+    await chat([
+      user("u1"),
+      { id: replyId, role: "assistant", ...partsOf(stored.payload) },
+      user("u2", "Continue"),
+    ]),
+  );
+});
+
+test("a turn under way goes on with few credits, until they run out", async () => {
+  polar.setGranted(45);
+  // 200,000 × $2/M = $0.40 = 40 credits, then 20,000 × $2/M = 4 credits.
+  replies = [readsFile(1, 200_000, 0), readsFile(2, 20_000, 0)];
   let replyId = await readReply(await chat([user("u1")]));
   replyId = await readReply(
     await chat([user("u1"), replyWithToolResults(replyId, 1)]),
   );
+  // 5 credits, less what is sent.
+  expect(lastRequest.max_tokens).toBeLessThan(4_000);
 
   const res = await chat([user("u1"), replyWithToolResults(replyId, 2)]);
 
   expect(res.status).toBe(402);
   expect(modelCalls).toBe(2);
-  // Stopped for good, so what it used is charged.
-  expect(polar.events.map(({ credits }) => credits)).toEqual([100]);
+  // Stopped for good, so what it used is charged: never more than there was.
+  expect(polar.events.map(({ credits }) => credits)).toEqual([44]);
+});
+
+test("the balance leaves out what is used but not charged yet", async () => {
+  // 10,000 × $2/M = $0.02 = 2 credits, for a turn still waiting on a tool.
+  replies = [readsFile(1, 10_000, 0)];
+  await readReply(await chat([user("u1")]));
+
+  const res = await app.request("/payments/balance");
+
+  expect(await res.json()).toMatchObject({
+    remaining: 1_000,
+    spendableCredits: 998,
+  });
+});
+
+test("the model is told when the new message switches mode", async () => {
+  replies = [says(1_000, 10), says(1_000, 10)];
+  await readReply(await chat([user("u1")]));
+
+  await readReply(await chat([user("u1"), user("u2")], { mode: "plan" }));
+
+  expect(lastRequest.messages).toMatch(/plan mode/i);
 });
 
 test("a session refuses turns past its budget until it is raised", async () => {
   const budget = `/sessions/${sessionId}/budget`;
   expect(
-    (await post(budget, { budgetCredits: 5 }, { method: "PUT" })).status,
+    (await post(budget, { budgetCredits: 10 }, { method: "PUT" })).status,
   ).toBe(200);
-  // 50,000 × $2/M = $0.10 = 5 credits.
+  // 50,000 × $2/M = $0.10 = 10 credits.
   replies = [says(50_000, 0), says(50_000, 0)];
   await readReply(await chat([user("u1")]));
 
@@ -340,14 +427,14 @@ test("a session refuses turns past its budget until it is raised", async () => {
   expect(refused.status).toBe(402);
   expect(await refused.json()).toMatchObject({
     kind: "budget_exceeded",
-    budgetCredits: 5,
-    spentCredits: 5,
+    budgetCredits: 10,
+    spentCredits: 10,
   });
 
-  await post(budget, { budgetCredits: 10 }, { method: "PUT" });
+  await post(budget, { budgetCredits: 20 }, { method: "PUT" });
   await readReply(await chat([user("u2")]));
   const spent = await app.request(budget);
-  expect(await spent.json()).toEqual({ budgetCredits: 10, spentCredits: 10 });
+  expect(await spent.json()).toEqual({ budgetCredits: 20, spentCredits: 20 });
 });
 
 test("another user's session has no budget to see or set", async () => {
@@ -376,22 +463,19 @@ test("a user message from another session is refused", async () => {
   expect(modelCalls).toBe(0);
 });
 
-test("usage reports the week's cost by model and by session", async () => {
-  // 10,000 × $2/M = $0.02 on Sonnet, 10,000 × $0.10/M = $0.001 on Haiku.
+test("usage reports the week's credits by model and by session", async () => {
+  // 10,000 × $2/M = $0.02 on Sonnet = 2 credits; $0.001 on Haiku = 1.
   replies = [says(10_000, 0), says(10_000, 0)];
   await readReply(await chat([user("u1", "Fix the bug")]));
   await readReply(await chat([user("u2")], { modelId: "claude-haiku-5-5" }));
-  await prisma.usageRecord.create({
+  await prisma.turn.create({
     data: {
+      id: "last-week",
       sessionId,
-      kind: "reply",
+      mode: "build",
       model: "claude-sonnet-5-5",
-      inputTokens: 0,
-      cachedInputTokens: 0,
-      cacheWriteTokens: 0,
-      outputTokens: 0,
-      reasoningTokens: 0,
-      costUsd: 99,
+      credits: 99,
+      chargedCredits: 99,
       createdAt: new Date(Date.now() - 8 * 24 * 60 * 60_000),
     },
   });
@@ -400,15 +484,15 @@ test("usage reports the week's cost by model and by session", async () => {
 
   expect(await res.json()).toMatchObject({
     granted: 1_000,
-    used: 2,
+    used: 3,
     recent: {
       days: 7,
-      totalCostUsd: 0.021,
+      totalCredits: 3,
       models: [
-        { label: "Claude Sonnet 5.5", costUsd: 0.02 },
-        { label: "Claude Haiku 5.5", costUsd: 0.001 },
+        { label: "Claude Sonnet 5.5", credits: 2 },
+        { label: "Claude Haiku 5.5", credits: 1 },
       ],
-      sessions: [{ id: sessionId, title: "Fix the bug", costUsd: 0.021 }],
+      sessions: [{ id: sessionId, title: "Fix the bug", credits: 3 }],
     },
   });
 });

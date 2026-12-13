@@ -1,7 +1,7 @@
 import type { InferResponseType } from "hono/client";
+import { formatCredits } from "newcode-ai";
 import { useEffect, useState } from "react";
 import { client } from "../lib/client";
-import { formatCost } from "../lib/format-cost";
 import { useTheme } from "../lib/theme";
 import { Dialog } from "./dialog";
 
@@ -108,19 +108,19 @@ function RecentUsage({ recent }: { recent: Usage["recent"] }) {
   return (
     <box flexDirection="column" paddingTop={1} gap={1}>
       <CostTable
-        title={`By model, last ${recent.days} days (${formatCost(recent.totalCostUsd)})`}
-        rows={recent.models.map(({ label, costUsd }) => ({
+        title={`By model, last ${recent.days} days (${formatCredits(recent.totalCredits)})`}
+        rows={recent.models.map(({ label, credits }) => ({
           id: label,
           label,
-          costUsd,
+          credits,
         }))}
       />
       <CostTable
         title="Top sessions"
-        rows={recent.sessions.map(({ id, title, costUsd }) => ({
+        rows={recent.sessions.map(({ id, title, credits }) => ({
           id,
           label: title ?? "Untitled session",
-          costUsd,
+          credits,
         }))}
       />
     </box>
@@ -132,7 +132,7 @@ function CostTable({
   rows,
 }: {
   title: string;
-  rows: { id: string; label: string; costUsd: number }[];
+  rows: { id: string; label: string; credits: number }[];
 }) {
   const theme = useTheme();
 
@@ -141,7 +141,7 @@ function CostTable({
       <text>
         <strong>{title}</strong>
       </text>
-      {rows.map(({ id, label, costUsd }) => (
+      {rows.map(({ id, label, credits }) => (
         <box key={id} flexDirection="row" gap={2}>
           <box flexGrow={1} flexShrink={1} height={1} overflow="hidden">
             <text fg={theme.textSecondary} wrapMode="none">
@@ -149,7 +149,7 @@ function CostTable({
             </text>
           </box>
           <text fg={theme.text} flexShrink={0}>
-            {formatCost(costUsd)}
+            {formatCredits(credits)}
           </text>
         </box>
       ))}

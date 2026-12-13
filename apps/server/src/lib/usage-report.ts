@@ -7,30 +7,33 @@ const MAX_SESSIONS = 5;
 
 export type UsageReport = {
   days: number;
-  /** What all model calls cost, in USD. */
-  totalCostUsd: number;
+  /** What all turns came to, in credits. */
+  totalCredits: number;
   /** Dearest first. */
-  models: { label: string; costUsd: number }[];
+  models: { label: string; credits: number }[];
   /** The dearest few, dearest first. */
-  sessions: { id: string; title: string | null; costUsd: number }[];
+  sessions: { id: string; title: string | null; credits: number }[];
 };
 
-/** What the user's model calls cost over the last week, and where it went. */
+/**
+ * What the user's turns over the last week came to, and where it went. Adds
+ * up turns, not model calls, so it agrees with what they are charged.
+ */
 export async function recentUsage(userId: string): Promise<UsageReport> {
   const since = new Date(Date.now() - REPORT_DAYS * 24 * 60 * 60_000);
   const where = { session: { userId }, createdAt: { gte: since } };
   const [byModel, bySession] = await Promise.all([
-    prisma.usageRecord.groupBy({
+    prisma.turn.groupBy({
       by: ["model"],
       where,
-      _sum: { costUsd: true },
-      orderBy: { _sum: { costUsd: "desc" } },
+      _sum: { credits: true },
+      orderBy: { _sum: { credits: "desc" } },
     }),
-    prisma.usageRecord.groupBy({
+    prisma.turn.groupBy({
       by: ["sessionId"],
       where,
-      _sum: { costUsd: true },
-      orderBy: { _sum: { costUsd: "desc" } },
+      _sum: { credits: true },
+      orderBy: { _sum: { credits: "desc" } },
       take: MAX_SESSIONS,
     }),
   ]);
@@ -44,16 +47,16 @@ export async function recentUsage(userId: string): Promise<UsageReport> {
 
   const models = byModel.map(({ model, _sum }) => ({
     label: modelLabel(model),
-    costUsd: Number(_sum.costUsd),
+    credits: Number(_sum.credits),
   }));
   return {
     days: REPORT_DAYS,
-    totalCostUsd: models.reduce((sum, { costUsd }) => sum + costUsd, 0),
+    totalCredits: models.reduce((sum, { credits }) => sum + credits, 0),
     models,
     sessions: bySession.map(({ sessionId, _sum }) => ({
       id: sessionId,
       title: titles.get(sessionId) ?? null,
-      costUsd: Number(_sum.costUsd),
+      credits: Number(_sum.credits),
     })),
   };
 }
