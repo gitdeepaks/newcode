@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cp, rm } from "node:fs/promises";
+import { cp, rm, truncate } from "node:fs/promises";
 import { join } from "node:path";
 import { scoreTask } from "./score";
 import { type EvalTask, loadTasks } from "./task";
@@ -50,3 +50,39 @@ describe.each(tasks)("task $id", (task) => {
     }
   });
 });
+
+test("move-module's own typecheck catches a torn file that its tests miss", async () => {
+  const task = tasks.find(({ id }) => id === "move-module");
+  if (task === undefined) {
+    throw new Error("move-module didn't load");
+  }
+  const workDir = await prepareWorkdir(task);
+  try {
+    expect(await runScript(workDir, "typecheck")).toMatchObject({ code: 0 });
+
+    // On 2026-12-12 two overlapping edits cut this file short, and the agent
+    // reported success: no visible test imports it.
+    await truncate(join(workDir, "src/features/loan/loan-label.ts"), 400);
+
+    expect(await runScript(workDir, "test")).toMatchObject({ code: 0 });
+    const typecheck = await runScript(workDir, "typecheck");
+    expect(typecheck.output).toContain("src/features/loan/loan-label.ts");
+    expect(typecheck.code).not.toBe(0);
+  } finally {
+    await removeWorkdir(workDir);
+  }
+}, 30_000);
+
+async function runScript(cwd: string, name: string) {
+  const proc = Bun.spawn([process.execPath, "run", name], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { code, output: stdout + stderr };
+}

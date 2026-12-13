@@ -150,8 +150,8 @@ const jsonValueSchema = z.json();
 
 /**
  * Runs the coding agent on a task the way the CLI does: each model request
- * ends at its tool calls, the tools run locally in the work dir, and the next
- * request carries their results. Every request goes through the same context
+ * ends at its tool calls, the tools run locally in the work dir, one at a
+ * time, and the next request carries their results. Every request goes through the same context
  * step as the chat route, so the eval sees what users see.
  */
 export async function runAgent({
@@ -267,19 +267,17 @@ export async function runAgent({
       continue;
     }
 
-    const results = await Promise.all(
-      steps.pending.map(async ({ step, call }) => ({
-        step,
-        call,
-        part: await runToolCall(runTool, call),
-      })),
-    );
-    for (const { step, call, part } of results) {
+    // One at a time, in order, as the CLI does (`chat-screen.test.ts`):
+    // otherwise the eval measures a different system.
+    const results: ToolResultPart[] = [];
+    for (const { step, call } of steps.pending) {
+      const part = await runToolCall(runTool, call);
       run.toolCalls.push(
         toolCallRecord(request, step, call, toolErrorText(part.output)),
       );
+      results.push(part);
     }
-    history.push({ role: "tool", content: results.map(({ part }) => part) });
+    history.push({ role: "tool", content: results });
   }
 
   run.error = {

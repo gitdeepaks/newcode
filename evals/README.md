@@ -28,7 +28,7 @@ For each task, the harness:
 1. copies `fixture/` into a temp dir and commits it to a fresh git repo;
 2. drives `createCodingAgent()` with the real model, the way the CLI does:
    each request ends at its tool calls, the tools run locally through
-   `createRunTool`, and the next request carries their results. Requests
+   `createRunTool`, one at a time, and the next request carries their results. Requests
    stream, go through `buildModelContext` and compact older history at the
    context budget, as the chat route does. A task with `turns` gets its next
    prompt when the agent finishes the one before;

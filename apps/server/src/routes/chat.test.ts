@@ -2,14 +2,14 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
 import type { CodingModelId, Mode } from "newcode-ai";
-import { z } from "zod";
-import type { AuthVariables } from "../middleware/auth";
 import {
   cutOffToolCall,
   refusedRequest,
   streamedReply,
   unfinishedReply,
-} from "../testing/fake-anthropic";
+} from "newcode-ai/testing";
+import { z } from "zod";
+import type { AuthVariables } from "../middleware/auth";
 import { createFakePolar } from "../testing/fake-polar";
 
 // The real routes and database queries; only the model provider, Polar and
