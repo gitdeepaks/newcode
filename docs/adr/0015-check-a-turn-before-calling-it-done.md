@@ -1,14 +1,16 @@
 # The CLI checks a Turn's changes before calling it done
 
-**Proposed 2026-12-13. Not approved, not built.**
+**Decided 2026-12-13. Not built yet.**
 
-When the agent stops after changing files, the CLI runs the project's own checks itself: typecheck, lint and tests. If one fails, its output goes back to the model and the Turn goes on. When the Turn ends, one line under the reply says what was checked. That line comes from the commands' exit codes, never from what the model wrote:
+When the agent stops after changing files, the CLI runs the project's own checks itself: lint, typecheck and tests. It asks before the first time in each project. If a check fails, its output goes back to the model and the Turn goes on. When the Turn ends, one line under the reply says what was checked. That line comes from the commands' own results, never from what the model wrote:
 
 ```
-✓ Checked: bun run typecheck passed · bun run test: 12 passed. No lint script found.
-✗ Check failed: bun run test: 2 of 14 failed. bun run typecheck passed.
-! Not checked: no typecheck, lint or test script found.
-! Not checked: you skipped the checks.
+✓ Checked: bun run typecheck passed · bun run test: 12 passed. No lint command found.
+✗ Check failed: bun run test: 2 of 14 failed (new: it passed earlier in this session). 2 fix rounds cost 3 credits.
+✗ Check failed: go test ./... failed (may have been failing before this turn).
+! Not fully checked: bun run test timed out after 2 minutes, not verified · bun run typecheck passed.
+! Not checked: no typecheck, lint or test command found.
+! Not checked: checks are off for this project.
 ```
 
 A Turn that changed no files gets no line.
@@ -39,39 +41,67 @@ Today's models usually do check. What is missing is a result the user can trust.
 
 ## How it works
 
-1. **Did anything change?** The snapshots behind `/undo` (ADR-0014) already show which files a Turn changed, through `bash` too. The check runs only if some did.
-2. **Which commands.** The CLI looks for a typecheck, a lint and a test command:
-   - `package.json` scripts: `typecheck` (or `type-check`, `check:types`, `check`), `lint` and `test`, run with the package manager the lockfile names. npm's placeholder test script counts as none.
-   - `cargo check` and `cargo test` with a `Cargo.toml`; `go vet ./...` and `go test ./...` with a `go.mod`.
-   - It looks in the Workspace root first, then in the nearest folder above the changed files.
-3. **Running them.** One after the other, all of them even if the first fails, so the model can fix everything in one go. They run with `CI=1` and no input, which stops test runners from waiting in watch mode. Files they write are recorded like a tool call's, so `/undo` covers them.
-4. **A failure goes back to the model**, with the end of the output. The model fixes it, or says why it isn't from its change. Then the checks run again, at most twice more. They don't run again if the model changed nothing.
-5. **It stays one Turn.** The result is a new kind of Part on the assistant's Message, which the server gives the model as a message of its own. So `/undo` still undoes everything at once. Tested against the AI SDK: the reply goes on under the same id, and the user's message doesn't change.
-6. **The result is stored** with the Message, so a reopened Session shows it and the model knows it in the next Turn. This needs a small server route, because a Turn that passes sends no further request.
-7. **The prompt changes.** The model is told that these checks run when it stops, so it shouldn't run the whole suite itself at the end. It can still run single tests while it works.
+1. **Did anything change?** The snapshots behind `/undo` (ADR-0014) already show which files a Turn changed, through `bash` too. The check runs only if some did, and not if all of them are `.md` or `.txt` files.
+2. **Which commands.** For each changed file the CLI looks for a lint, a typecheck and a test command that fit its language:
+   - `package.json` scripts, run with the package manager the lockfile names: `lint`; `typecheck`, `type-check`, `check:types` or `check`; `test`. npm's placeholder test script counts as none.
+   - `Makefile` targets: `lint`, `typecheck`, `test`. A target wins over the language's own tool, because it is how the project says to run it.
+   - `cargo check` and `cargo test`; `go vet ./...` and `go test ./...`; `pytest`, from the project's virtual environment, `uv` or Poetry if it has one.
+   - Scripts and targets are looked for in the Workspace root first, then in the nearest folder above the file. The languages' own tools run in the nearest folder with their manifest.
+3. **Permission** comes next: see below.
+4. **Running them.** Lint first, because it is the one most likely to change files, then typecheck, then tests. All of them run even if one fails, so the model can fix everything in one go. They run with `CI=1` and no input, which stops most test runners from waiting in watch mode.
+5. **A failure goes back to the model**, with the useful part of the output. The model fixes it, or says why it isn't from its change. Then the checks run again, at most twice more, and not if the model changed nothing.
+6. **It stays one Turn.** The result is a new kind of Part on the assistant's Message, which the server gives the model as a message of its own. So `/undo` still undoes everything at once. Tested against the AI SDK: the reply goes on under the same id, and the user's message doesn't change.
+7. **The result is stored** with the Message, so a reopened Session shows it and the model knows it in the next Turn. This needs a small server route, because a Turn that passes sends no further request.
+8. **The prompt changes**, but only when the project's checks are allowed: the model is told that they run when it stops, so it shouldn't run the whole suite itself at the end. Otherwise it keeps today's instruction to verify.
 
-Test counts are read from the output of common runners. If the CLI can't read them, the line says only "passed" or "failed". A run in which no test ran says so, because `bun test` also succeeds when every test is skipped.
+Test counts are read from the output of common runners. If the CLI can't read them, the line says only "passed" or "failed". Three results are neither, and the line says so: no test ran, the command isn't installed, and the time ran out. If a command exits with 0 but its own summary reports failed tests, as `jest || true` does, it counts as failed.
 
-## Decisions to approve
+## Decisions
 
-1. **Checks run by themselves, without asking**, after every Turn that changed files. Until Permissions is built, that is no wider than today, when the agent runs any `bash` command unasked. After that, these commands go through the same rules.
-   - *Not* after changes to only `.md` and `.txt` files. The line then says "Not checked: only text files changed."
-2. **At most 2 minutes for all checks together**, and Esc skips them. In this repository they take about 34 s: 8 s typecheck, under 1 s lint, 26 s tests. Whatever didn't finish is named as not checked.
-3. **Two rounds of fixing.** Each costs the user Credits, like any other model call. After that the Turn ends and the line says what still fails.
-4. **No settings in the first version.** A project whose checks have other names gets "No test script found". A `checks` list in `newcode.json` can come with Permissions, which decides what a repository's own file may allow.
+Decided by the user on 2026-12-13, except where marked.
+
+**Ask first.** A cloned repository's `test` script is untrusted code. The first time in a project, the CLI asks "Run these checks after edits? [Always / Never]" and shows each command with the script behind it. Nothing is preselected, so a stray Enter doesn't approve anything. Esc means not now: nothing runs, and it asks again next time.
+
+- The answer is stored in the user's `~/.config/newcode/config.json`, under the Workspace's path. It is never stored in the repository or read from it.
+- It is stored as a Permissions rule: an effect (`allow` or `deny`) and, for `allow`, the exact commands. Permissions (§5.1, item 4) can then read it as one more source and take over changing it. Until then, deleting the project's entry makes the CLI ask again.
+- *Proposed, not decided yet:* "Always" covers only the commands and script texts that were shown. If one changes, after a `git pull` or because the agent edited `package.json`, the CLI asks again. It can't notice a change in a file the script calls.
+
+**Time limit.** 2 minutes for all checks together, and Esc skips them. A check that runs out of time reads "timed out, not verified", never "failed", and isn't sent to the model.
+
+- *Proposed, not decided yet:* the 2 minutes start again after each fix round. Otherwise a 90-second suite could never confirm a fix. The longest wait is then 6 minutes, with Esc at any time.
+
+**Two rounds of fixing.** Their Credits are part of the Turn, so they count toward `/budget`. The line shows what they cost: the growth of the Session's Credits since the first failed check.
+
+- *Proposed, not decided yet:* a fix round doesn't start once the Session's Budget is spent. The CLI then offers to raise it, as it does for a new Turn.
+
+**Checks must not change files silently.** Each command is recorded like a tool call, so a `lint --fix` or a snapshot update shows up as changed files. The line names them, the model is told to read them again, and `/undo` covers them.
+
+**Failures from before.** The first result in a Session is the baseline. A later failure is compared with the last result before it:
+
+| Last known result of that command | The line says |
+| --- | --- |
+| Passed, earlier in the Session | new: it passed earlier in this session |
+| Failed, in an earlier Turn | how many failed then, if the output says |
+| None, or the user ran `/undo` since | may have been failing before this turn |
+
+- It is the last result and not always the first: once a failure is fixed, the same check failing again is new.
+- *Proposed, not decided yet:* a check that failed before this Turn, with no more failures than then, doesn't start a fix round. Otherwise a repository with one broken test would cost Credits on every Turn.
 
 ## What it doesn't cover
 
 - **Whether the checks are any good.** See the Day 4 case above.
-- **Failures that were there before the Turn.** The CLI can't tell them apart without running everything before the first change too, which would double the wait. The model sees the failure and can say so, but the line still says "failed".
+- **Failures from before the Session's first check.** That check runs after the agent's first changes, so it can't say whose failure it is. Knowing would mean running everything before the first change too, which doubles the wait.
+- **Which test failed.** The baseline compares counts. One test fixed and another broken looks like no change.
 - **Changes by `bash` where `/undo` doesn't see them**: without git installed, and in very big folders without git. There, only the file tools count as changes, and the line says that `bash` changes may be unchecked.
-- **A Turn that the user stopped, or that a limit cut off.** Nothing runs, and the line says so.
+- **A Turn that the user stopped, or that a limit cut off.** Nothing runs, and the line says so. That line isn't stored, so it is gone after reopening the Session.
 - **What the model writes.** It can still say "All done!" before the checks run. The line below it is the one to trust.
 
 ## Consequences
 
 - Turns that change files take longer, by as long as the checks take. The screen shows which one is running.
 - The server already charges a Turn when the model stops. If a check then fails and the Turn goes on, the rest is charged as a second event. The total is the same (ADR-0005), but "one event per Turn" no longer always holds.
-- The server must be deployed before the CLI that uses this. An older server ignores the new Part, so the model would never hear of the failure.
-- A flaky or slow test suite now costs users time and Credits. The two limits above bound it.
+- The server must be deployed before the CLI that uses this. An older server refuses a history with a Part it doesn't know, and an older CLI can't open a Session that has one.
+- A flaky or slow test suite now costs users time and Credits. The time limit and the two rounds bound it.
+- The check result goes to the model as a user-role message. The code that shortens a long history takes the last user message for the user's request, so it must tell the two apart, or the real request could be dropped.
+- Next-prompt suggestions must wait until the checks are done, or each Turn pays for one too early.
 - The eval runner must do exactly the same, or it measures a different product. So the logic goes in `newcode-ai/client`, used by both. To measure it: the same Haiku tasks before and after, comparing pass rate, cost, and Turns that end unchecked, plus one new task where the obvious fix breaks the typecheck.
