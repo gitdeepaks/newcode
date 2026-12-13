@@ -141,6 +141,17 @@ Added 2026-12-13. Not built yet, on purpose.
 3. **Production environment.** A separate production Polar (not the sandbox),
    its own database, and Clerk production keys, before real users pay. Steps
    are under launch blocker 3.
+4. **Git detection misses repos set by `GIT_DIR`.** `findGitRoot`
+   (`packages/ai/src/project-context/discover.ts`) looks for `.git` in the
+   workspace and its parents. A bare dotfiles repo, used through `GIT_DIR` and
+   `GIT_WORK_TREE`, has none, so the model is told there is no git, though the
+   git tools work there. Ask git instead: `git rev-parse --is-inside-work-tree`,
+   plus `--show-toplevel` for the root, which decides where instruction files
+   are read from. Test a worktree, a submodule and `GIT_DIR`/`GIT_WORK_TREE`.
+   - Checked 2026-12-13: worktrees and submodules are detected today, since a
+     `.git` file counts too. Their tests guard against a regression.
+   - For dotfiles the root is the home folder. Listing untracked files there,
+     as the file tree does now, could be slow and fill the prompt.
 
 ## Next
 
