@@ -1,3 +1,4 @@
 [test]
+preload = ["./scripts/test-preload.ts"]
 # Eval fixtures hold deliberately failing tests; the harness runs them itself.
 pathIgnorePatterns = ["evals/tasks/**"]

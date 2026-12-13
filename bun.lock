@@ -92,6 +92,8 @@
         "pg": "^8.13.1",
       },
       "devDependencies": {
+        "@electric-sql/pglite": "0.4.1",
+        "@electric-sql/pglite-socket": "0.1.1",
         "@types/bun": "latest",
         "@types/pg": "^8.11.10",
         "prisma": "^7.0.0",

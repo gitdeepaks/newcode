@@ -17,8 +17,13 @@ model Session {
   /// Provider cost of every model call in the session, compactions included.
   totalCostUsd Decimal @default(0) @db.Decimal(12, 6)
 
+  /// Credits the session may spend before it refuses new turns. Null: no cap.
+  budgetCredits Int?
+
   messages Message[]
   events   SessionEvent[]
+  turns    Turn[]
+  usage    UsageRecord[]
 
   @@index([userId, updatedAt(sort: Desc)])
 }
@@ -38,6 +43,57 @@ model Message {
   session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+}
+
+/// What one turn costs the user. Written once the model has replied, so a
+/// turn that fails before that has no row and no charge.
+model Turn {
+  /// The id of the user message that started the turn.
+  id             String   @id
+  sessionId      String
+  /// The model that gave the latest reply.
+  model          String
+  mode           Mode
+  /// What the turn's usage comes to so far.
+  credits        Int      @default(0)
+  /// What has been sent to Polar: behind `credits` while the turn runs, or
+  /// until a send that failed is retried.
+  chargedCredits Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  session Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  usage   UsageRecord[]
+
+  @@index([sessionId, createdAt])
+}
+
+/// Tokens and provider cost of one request's model calls. Only ever added to.
+model UsageRecord {
+  id        String    @id @default(cuid())
+  sessionId String
+  /// The turn that pays for it. Null for a compaction or a suggestion until
+  /// the session's next reply, whose turn takes it on.
+  turnId    String?
+  kind      UsageKind
+  model     String
+
+  inputTokens       Int
+  cachedInputTokens Int
+  cacheWriteTokens  Int
+  outputTokens      Int
+  reasoningTokens   Int
+  costUsd           Decimal @db.Decimal(12, 6)
+
+  /// A call the user stopped midway: the provider reports no count for it.
+  estimated Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  turn    Turn?   @relation(fields: [turnId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@index([turnId])
 }
 
 model SessionEvent {
@@ -62,6 +118,12 @@ enum MessageRole {
 enum Mode {
   build
   plan
+}
+
+enum UsageKind {
+  reply
+  compaction
+  suggestion
 }
 
 enum SessionEventKind {
