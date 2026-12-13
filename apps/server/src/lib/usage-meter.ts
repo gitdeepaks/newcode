@@ -1,8 +1,14 @@
-import type { LanguageModelUsage, TextStreamPart, ToolSet } from "ai";
+import type {
+  FinishReason,
+  LanguageModelUsage,
+  TextStreamPart,
+  ToolSet,
+} from "ai";
 import {
   addUsage,
   type CodingModelConfig,
   type MessageMetadata,
+  type ModelCost,
   NO_USAGE,
   type TokenUsage,
   toTokenUsage,
@@ -29,13 +35,17 @@ const CHARS_PER_TOKEN = 4;
 export function createUsageMeter({
   model,
   previousUsage,
-  previousSessionCostUsd,
+  sessionCredits,
+  limitedByBalance,
   compactionId,
   context,
 }: {
   model: CodingModelConfig;
   previousUsage: TokenUsage;
-  previousSessionCostUsd: number;
+  /** The session's credits, given what this request has cost. */
+  sessionCredits: (request: ModelCost) => number;
+  /** Whether the balance, not the model, set how long a reply can get. */
+  limitedByBalance: boolean;
   compactionId: string | null;
   /** The size of the history sent, for calls that end without a count. */
   context: {
@@ -49,7 +59,10 @@ export function createUsageMeter({
   /** The call under way, once the provider has started answering it. */
   let openCall: { outputChars: number } | null = null;
 
-  function record(usage: LanguageModelUsage): MessageMetadata {
+  function record(
+    usage: LanguageModelUsage,
+    finishReason: FinishReason,
+  ): MessageMetadata {
     const call = toTokenUsage(usage, model);
     const contextTokens = call.inputTokens + call.outputTokens;
     requestUsage = addUsage(requestUsage, call);
@@ -58,7 +71,13 @@ export function createUsageMeter({
     return {
       usage: addUsage(previousUsage, requestUsage),
       contextTokens,
-      sessionCostUsd: previousSessionCostUsd + requestUsage.costUsd,
+      sessionCredits: sessionCredits({
+        modelId: model.id,
+        costUsd: requestUsage.costUsd,
+      }),
+      ...(finishReason === "length"
+        ? { cutOffBy: limitedByBalance ? "balance" : "model_limit" }
+        : {}),
       compactionId,
     };
   }
@@ -72,7 +91,7 @@ export function createUsageMeter({
       part: TextStreamPart<TOOLS>,
     ): MessageMetadata | undefined {
       if (part.type === "finish-step") {
-        return record(part.usage);
+        return record(part.usage, part.finishReason);
       }
       if (ANSWER_PARTS.has(part.type)) {
         openCall ??= { outputChars: 0 };

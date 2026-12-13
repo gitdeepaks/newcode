@@ -18,7 +18,8 @@ export function ContextMeter({
       <span fg={view.nearlyFull ? theme.warn : theme.text}>{view.context}</span>
       <span fg={theme.textMuted}>
         {" "}
-        · {view.tokens} · {view.cost}
+        · {view.tokens}
+        {view.cost === null ? "" : ` · ${view.cost}`}
       </span>
     </text>
   );

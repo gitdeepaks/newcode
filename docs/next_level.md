@@ -546,8 +546,8 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 
 > **Status: complete (2026-12-13).** Merged to `master` in PR #22 (`7953162`). Details in `docs/handoffs/day-05.md`.
 >
-> - Differs from the plan: the user message's id names the turn, so the client sends no `turnId`; and charges are floored at 1 credit, not at `minimumCredits`, which is only what it takes to start a turn (ADR-0005).
-> - **Blocks launch**, recorded in the handoff and not built: charges carry no margin, and the credit check before a turn strands the end of a pack.
+> - Differs from the plan: the user message's id names the turn, so the client sends no `turnId`; and charges are floored at 1 credit, not at `minimumCredits`, which is gone (ADR-0005).
+> - **Blocks launch**: production still uses Polar's sandbox, and shares its database and sign-in keys with development. Two earlier blockers, the missing margin and a credit check that stranded the end of a pack, are fixed.
 > - The four decisions from Day 4's handoff are still open.
 
 **Goal:** charge for what we use, once per user turn, and let users cap spend.

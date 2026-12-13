@@ -92,13 +92,8 @@ const codingModelFields = {
       .optional(),
   }),
   creditCost: z.object({
-    /**
-     * Credits a user must have to start a turn. Covers the dearest single
-     * call: a full context budget written to the cache, and the longest
-     * reply. Never charged: a turn costs what it used (`creditsForUsage`).
-     */
-    minimumCredits: z.number().int().positive(),
-    targetGrossMargin: z.number().min(0).max(1),
+    /** A call is charged its provider cost / (1 - this). */
+    targetGrossMargin: z.number().min(0).lt(1),
   }),
 };
 
@@ -132,6 +127,12 @@ const OPENAI_LONG_PROMPT = {
   outputMultiplier: 1.5,
 };
 
+/**
+ * The share of what users pay that isn't the provider's. Set 2026-12-13, to
+ * be revisited once there is real usage to look at.
+ */
+export const TARGET_GROSS_MARGIN = 0.5;
+
 // Limits and prices, read 2026-12-12: OpenAI's model and pricing pages
 // (developers.openai.com/api/docs/models/<id>, /api/docs/pricing, standard
 // tier) and Anthropic's model docs. OpenAI's window holds at most 922k input.
@@ -156,10 +157,7 @@ const codingModels = [
       outputUsdPerMillionTokens: 10,
       longPrompt: OPENAI_LONG_PROMPT,
     },
-    creditCost: {
-      minimumCredits: 79,
-      targetGrossMargin: 0.7,
-    },
+    creditCost: { targetGrossMargin: TARGET_GROSS_MARGIN },
   },
   {
     id: "gpt-6.3-astra",
@@ -178,10 +176,7 @@ const codingModels = [
       outputUsdPerMillionTokens: 40,
       longPrompt: OPENAI_LONG_PROMPT,
     },
-    creditCost: {
-      minimumCredits: 316,
-      targetGrossMargin: 0.7,
-    },
+    creditCost: { targetGrossMargin: TARGET_GROSS_MARGIN },
   },
   {
     id: "gpt-6.1-terra",
@@ -200,10 +195,7 @@ const codingModels = [
       outputUsdPerMillionTokens: 5,
       longPrompt: OPENAI_LONG_PROMPT,
     },
-    creditCost: {
-      minimumCredits: 40,
-      targetGrossMargin: 0.7,
-    },
+    creditCost: { targetGrossMargin: TARGET_GROSS_MARGIN },
   },
   {
     id: "gpt-6-luna",
@@ -222,10 +214,7 @@ const codingModels = [
       outputUsdPerMillionTokens: 0.5,
       longPrompt: OPENAI_LONG_PROMPT,
     },
-    creditCost: {
-      minimumCredits: 4,
-      targetGrossMargin: 0.7,
-    },
+    creditCost: { targetGrossMargin: TARGET_GROSS_MARGIN },
   },
   {
     id: "claude-sonnet-5-5",
@@ -243,10 +232,7 @@ const codingModels = [
       cacheWriteUsdPerMillionTokens: 2.5,
       outputUsdPerMillionTokens: 10,
     },
-    creditCost: {
-      minimumCredits: 79,
-      targetGrossMargin: 0.7,
-    },
+    creditCost: { targetGrossMargin: TARGET_GROSS_MARGIN },
   },
   {
     id: "claude-opus-5-5",
@@ -264,10 +250,7 @@ const codingModels = [
       cacheWriteUsdPerMillionTokens: 5,
       outputUsdPerMillionTokens: 20,
     },
-    creditCost: {
-      minimumCredits: 158,
-      targetGrossMargin: 0.7,
-    },
+    creditCost: { targetGrossMargin: TARGET_GROSS_MARGIN },
   },
   {
     id: "claude-haiku-5-5",
@@ -290,10 +273,7 @@ const codingModels = [
         outputMultiplier: 5,
       },
     },
-    creditCost: {
-      minimumCredits: 4,
-      targetGrossMargin: 0.7,
-    },
+    creditCost: { targetGrossMargin: TARGET_GROSS_MARGIN },
   },
 ] as const satisfies readonly CodingModelConfig[];
 

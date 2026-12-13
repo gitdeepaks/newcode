@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { getCodingModel } from "../models";
 import { call, result, user } from "../testing/messages";
 import {
+  billableContextTokens,
   contextTokenBudget,
   estimateContextTokens,
   shouldCompact,
@@ -60,5 +61,35 @@ describe("estimateContextTokens", () => {
 
     expect(tokens).toBeGreaterThan(1_000);
     expect(tokens).toBeLessThan(1_150);
+  });
+});
+
+describe("billableContextTokens", () => {
+  test("rounds up only what no provider has counted", () => {
+    // 10,000 counted, 1,000 new ones that could be 1,700.
+    expect(
+      billableContextTokens(
+        { contextTokens: 11_000, reportedTokens: 10_000 },
+        SONNET,
+      ),
+    ).toBe(11_700);
+  });
+
+  test("adds the system prompt to a first call", () => {
+    expect(
+      billableContextTokens(
+        { contextTokens: 1_000, reportedTokens: null },
+        SONNET,
+      ),
+    ).toBe(5_700);
+  });
+
+  test("counts no more history than the model is sent", () => {
+    expect(
+      billableContextTokens(
+        { contextTokens: 500_000, reportedTokens: 500_000 },
+        SONNET,
+      ),
+    ).toBe(120_000);
   });
 });

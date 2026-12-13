@@ -9,7 +9,11 @@ import {
   type ChatError,
   type CodingModelConfig,
   type CodingModelId,
+  creditsForCall,
   creditsForUsage,
+  MIN_CONTINUED_REPLY_TOKENS,
+  MIN_REPLY_TOKENS,
+  type ModelCost,
   type TokenUsage,
 } from "newcode-ai";
 import { getPaymentsService } from "./payments";
@@ -23,9 +27,6 @@ import { getPaymentsService } from "./payments";
 /** A turn silent for this long isn't coming back, so it is charged. */
 const ABANDONED_AFTER_MS = 60 * 60_000;
 
-/** Credits to keep a turn going. Starting one takes `minimumCredits`. */
-const CREDITS_TO_CONTINUE = 1;
-
 type Refusal = Extract<
   ChatError,
   { kind: "insufficient_credits" | "budget_exceeded" }
@@ -37,63 +38,90 @@ type BilledSession = {
   budgetCredits: number | null;
 };
 
+/** A model call about to be made, and the shortest reply worth making it for. */
+type PlannedCall = {
+  model: CodingModelConfig;
+  contextTokens: number;
+  replyTokens: number;
+};
+
+export type Admission =
+  | { ok: true; spendableCredits: number }
+  | { ok: false; refusal: Refusal };
+
 /**
- * Why a turn's next request may not go ahead, or null if it may.
+ * Whether a turn's next request may go ahead, and what it may spend.
  *
- * Starting a turn takes enough credits for the model's dearest call, and
- * room in the session's budget. It also charges turns left open before it.
- * A turn under way only needs some credit left, so it isn't cut off with
- * credits in hand; one call's cost is the most it can overdraw.
+ * It takes credits for what will be sent and a short reply: shorter still
+ * for a turn under way, so it isn't stopped with credits in hand. The caller
+ * must then keep the reply within `spendableCredits`. A new turn also needs
+ * room in the session's budget, and charges turns left open before it.
  */
 export async function admitTurn(
   session: BilledSession,
   turnId: string,
-  model: CodingModelConfig,
-): Promise<Refusal | null> {
+  call: Omit<PlannedCall, "replyTokens">,
+): Promise<Admission> {
   const underWay = await prisma.turn.findFirst({
     where: { id: turnId, sessionId: session.id },
     select: { id: true },
   });
   if (underWay === null) {
     await chargeEarlierTurns(session, turnId);
-    return admitSideCall(session, model);
+    return admitSideCall(session, { ...call, replyTokens: MIN_REPLY_TOKENS });
   }
-  const refusal = await refuseForCredits(session.userId, CREDITS_TO_CONTINUE);
-  if (refusal !== null) {
+  const admission = await admitForCredits(session.userId, {
+    ...call,
+    replyTokens: MIN_CONTINUED_REPLY_TOKENS,
+  });
+  if (!admission.ok) {
     await chargeTurn(turnId);
   }
-  return refusal;
+  return admission;
 }
 
 /** The check for spending that isn't a turn: `/compact` and suggestions. */
 export async function admitSideCall(
   session: BilledSession,
-  model: CodingModelConfig,
-): Promise<Refusal | null> {
-  return (
-    (await refuseForCredits(session.userId, model.creditCost.minimumCredits)) ??
-    (await refuseForBudget(session))
-  );
+  call: PlannedCall,
+): Promise<Admission> {
+  const admission = await admitForCredits(session.userId, call);
+  if (!admission.ok) {
+    return admission;
+  }
+  const refusal = await refuseForBudget(session);
+  return refusal === null ? admission : { ok: false, refusal };
 }
 
-/** What the user has used but not yet been charged counts as spent. */
-async function refuseForCredits(
+async function admitForCredits(
   userId: string,
-  requiredCredits: number,
-): Promise<Refusal | null> {
+  call: PlannedCall,
+): Promise<Admission> {
+  const { spendableCredits } = await creditBalance(userId);
+  const requiredCredits = creditsForCall(call);
+  return spendableCredits >= requiredCredits
+    ? { ok: true, spendableCredits }
+    : {
+        ok: false,
+        refusal: {
+          kind: "insufficient_credits",
+          requiredCredits,
+          remainingCredits: spendableCredits,
+          message: "Insufficient credits",
+        },
+      };
+}
+
+/**
+ * The user's balance at Polar, and what of it is left to spend: usage not
+ * charged yet counts as spent.
+ */
+export async function creditBalance(userId: string) {
   const [balance, pendingCredits] = await Promise.all([
     getPaymentsService().getCreditBalance({ externalCustomerId: userId }),
     unchargedCredits(userId),
   ]);
-  const remainingCredits = balance.remaining - pendingCredits;
-  return remainingCredits >= requiredCredits
-    ? null
-    : {
-        kind: "insufficient_credits",
-        requiredCredits,
-        remainingCredits,
-        message: "Insufficient credits",
-      };
+  return { ...balance, spendableCredits: balance.remaining - pendingCredits };
 }
 
 async function refuseForBudget(
@@ -120,6 +148,28 @@ export async function sessionSpentCredits(sessionId: string): Promise<number> {
     _sum: { credits: true },
   });
   return sum(_sum.credits);
+}
+
+/**
+ * Counts what a session has come to while a turn runs: its other turns, what
+ * this one and any waiting side usage have used, and the `request` passed in.
+ */
+export async function createSessionTally(
+  sessionId: string,
+  turnId: string | null,
+): Promise<(request: ModelCost) => number> {
+  const [turns, open] = await Promise.all([
+    prisma.turn.aggregate({
+      where: { sessionId, ...(turnId === null ? {} : { id: { not: turnId } }) },
+      _sum: { credits: true },
+    }),
+    costByModel(prisma, {
+      sessionId,
+      OR: [{ turnId: null }, ...(turnId === null ? [] : [{ turnId }])],
+    }),
+  ]);
+  return (request) =>
+    sum(turns._sum.credits) + creditsForUsage([...open, request]);
 }
 
 type CallUsage = { modelId: CodingModelId; usage: TokenUsage };
@@ -171,13 +221,9 @@ export async function recordReplyUsage(
       where: { sessionId, turnId: null },
       data: { turnId: id },
     });
-    const { _sum } = await db.usageRecord.aggregate({
-      where: { turnId: id },
-      _sum: { costUsd: true },
-    });
     await db.turn.update({
       where: { id },
-      data: { credits: creditsForUsage({ costUsd: sum(_sum.costUsd) }) },
+      data: { credits: creditsForUsage(await costByModel(db, { turnId: id })) },
     });
   });
 }
@@ -278,16 +324,29 @@ async function unchargedCredits(userId: string): Promise<number> {
       where: { session, credits: { gt: prisma.turn.fields.chargedCredits } },
       _sum: { credits: true, chargedCredits: true },
     }),
-    prisma.usageRecord.aggregate({
-      where: { session, turnId: null },
-      _sum: { costUsd: true },
-    }),
+    costByModel(prisma, { session, turnId: null }),
   ]);
   return (
     sum(turns._sum.credits) -
     sum(turns._sum.chargedCredits) +
-    creditsForUsage({ costUsd: sum(sideUsage._sum.costUsd) })
+    creditsForUsage(sideUsage)
   );
+}
+
+/** Margins are per model, so costs are added up per model. */
+async function costByModel(
+  db: Prisma.TransactionClient,
+  where: Prisma.UsageRecordWhereInput,
+): Promise<ModelCost[]> {
+  const rows = await db.usageRecord.groupBy({
+    by: ["model"],
+    where,
+    _sum: { costUsd: true },
+  });
+  return rows.map(({ model, _sum }) => ({
+    modelId: model,
+    costUsd: sum(_sum.costUsd),
+  }));
 }
 
 async function addRecord(

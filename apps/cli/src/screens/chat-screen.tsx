@@ -1,15 +1,12 @@
 import { useChat } from "@ai-sdk/react";
 import { useTerminalDimensions } from "@opentui/react";
-import {
-  type ChatAddToolOutputFunction,
-  DefaultChatTransport,
-  lastAssistantMessageIsCompleteWithToolCalls,
-} from "ai";
+import { type ChatAddToolOutputFunction, DefaultChatTransport } from "ai";
 import {
   type CodingModelId,
   codingModelIdSchema,
   DEFAULT_MODE,
   describeChatError,
+  FRESH_CONTEXT_TOKENS,
   getCodingModel,
   getNextMode,
   type Mode,
@@ -29,12 +26,14 @@ import { ContextMeter } from "../components/context-meter";
 import { PromptTextArea } from "../components/prompt-text-area";
 import { toast } from "../components/toast";
 
+import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useCompactSession } from "../hooks/use-compact-session";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useSessionBudget } from "../hooks/use-session-budget";
 import { client, getAuthHeaders } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
+import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -187,7 +186,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   } = useChat<CodingAgentUIMessage>({
     id: sessionId,
     transport,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    sendAutomaticallyWhen: shouldContinueTurn,
     onToolCall,
     onFinish: ({ message, messages, finishReason }) => {
       if (finishReason === "content-filter") {
@@ -391,7 +390,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       !hydrated ||
       status !== "ready" ||
       !awaitingRecommendedPromptRef.current ||
-      lastAssistantMessageIsCompleteWithToolCalls({ messages })
+      shouldContinueTurn({ messages })
     ) {
       return;
     }
@@ -436,6 +435,14 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const willCompact =
     latestMetadata !== undefined &&
     shouldCompact(latestMetadata, getCodingModel(modelId));
+  const lowBalance = useBalanceNotice({
+    modelId,
+    contextTokens:
+      latestMetadata === undefined
+        ? FRESH_CONTEXT_TOKENS
+        : latestMetadata.contextTokens,
+    ready: hydrated && !isBusy && !compacting,
+  });
 
   useEffect(() => {
     if (!error || lastToastedErrorRef.current === error) {
@@ -591,8 +598,18 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       <box
         height={CHAT_COMPOSER_GAP}
         flexShrink={0}
+        flexDirection="row"
+        justifyContent="center"
         backgroundColor={theme.bg}
-      />
+      >
+        {lowBalance === null ? null : (
+          <box width={composerWidth}>
+            <text fg={theme.warn} wrapMode="none">
+              {lowBalance}
+            </text>
+          </box>
+        )}
+      </box>
 
       <box
         width={width}

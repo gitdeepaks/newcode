@@ -6,7 +6,13 @@ import {
   toJsonPayload,
 } from "@newcode/db";
 import { generateId, type ModelMessage } from "ai";
-import type { ChatError, CodingModelConfig, HistoryAnchor } from "newcode-ai";
+import type {
+  ChatError,
+  CodingModelConfig,
+  HistoryAnchor,
+  ModelCost,
+  Mode as NewcodeMode,
+} from "newcode-ai";
 import {
   type CodingAgentUIMessage,
   compactedHistory,
@@ -15,7 +21,7 @@ import {
   toChatError,
   toModelHistory,
 } from "newcode-ai/server";
-import { recordSideUsage } from "./billing";
+import { createSessionTally, recordSideUsage } from "./billing";
 import { fromDbMode } from "./mode-mapping";
 import { locateCompaction, type StoredCompaction } from "./stored-compaction";
 
@@ -34,10 +40,13 @@ export type SessionHistory = {
  * come from the database: one the client sends
  * is ignored, and one whose place is missing from the sent history (an old
  * client, a trimmed list) doesn't apply.
+ *
+ * `newMessage` is the one being sent now, whose mode isn't stored yet.
  */
 export async function loadSessionHistory(
   sessionId: string,
   uiMessages: readonly CodingAgentUIMessage[],
+  newMessage?: { id: string; mode: NewcodeMode },
 ): Promise<SessionHistory> {
   const [stored, row] = await Promise.all([
     prisma.message.findMany({
@@ -50,10 +59,11 @@ export async function loadSessionHistory(
       select: { payload: true },
     }),
   ]);
-  const history = await toModelHistory(
-    uiMessages,
-    new Map(stored.map(({ id, mode }) => [id, fromDbMode(mode)])),
-  );
+  const modes = new Map(stored.map(({ id, mode }) => [id, fromDbMode(mode)]));
+  if (newMessage !== undefined && !modes.has(newMessage.id)) {
+    modes.set(newMessage.id, newMessage.mode);
+  }
+  const history = await toModelHistory(uiMessages, modes);
   return {
     ...history,
     compaction: locateCompaction(row?.payload, history.anchors),
@@ -65,7 +75,8 @@ export type StoreCompactionResult =
       ok: true;
       compaction: StoredCompaction;
       message: CodingAgentUIMessage;
-      sessionCostUsd: number;
+      /** What writing the summary cost. */
+      cost: ModelCost;
     }
   | { ok: false; reason: "nothing_to_compact" }
   | { ok: false; reason: "failed"; error: ChatError };
@@ -79,7 +90,7 @@ export async function compactStoredSession({
   minSummarizedTokens,
   abortSignal,
 }: {
-  session: { id: string; costUsd: number };
+  session: { id: string };
   history: SessionHistory;
   model: CodingModelConfig;
   mode: Mode;
@@ -119,7 +130,8 @@ export async function compactStoredSession({
     throw new Error("compaction cut falls outside the history");
   }
   const id = generateId();
-  const sessionCostUsd = session.costUsd + result.usage.costUsd;
+  const cost = { modelId: result.modelId, costUsd: result.usage.costUsd };
+  const sessionCredits = await createSessionTally(session.id, null);
   const message: CodingAgentUIMessage = {
     id,
     role: "system",
@@ -129,7 +141,7 @@ export async function compactStoredSession({
       contextTokens: estimateTokens(
         compactedHistory(history.messages, result.compaction),
       ),
-      sessionCostUsd,
+      sessionCredits: sessionCredits(cost),
       compactionId: id,
       compaction: { keepFrom },
     },
@@ -152,7 +164,7 @@ export async function compactStoredSession({
     ok: true,
     compaction: { ...result.compaction, id },
     message,
-    sessionCostUsd,
+    cost,
   };
 }
 

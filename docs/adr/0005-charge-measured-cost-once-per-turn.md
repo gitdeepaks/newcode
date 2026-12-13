@@ -1,13 +1,17 @@
-# Credits are charged at measured cost, once per turn
+# Credits are charged from measured cost, once per turn
 
-A Turn costs its user what its model calls cost the provider, at $0.02 a Credit, rounded up once to whole Credits. The server records every model call as a `UsageRecord` and sends Polar a single event when the Turn ends, is stopped, or is found abandoned. We chose this because the flat 1 Credit per request it replaces charged a ten-tool Turn ten times over, whatever the model, and charged the same for a $0.0001 call as for a $6 one.
+A Turn costs its user what its model calls cost the provider, divided by (1 − gross margin), at $0.02 a Credit, rounded up once to whole Credits. The margin is 50% (`TARGET_GROSS_MARGIN` in `models.ts`), chosen on 2026-12-13 to be revisited once there is real usage. The server records every model call as a `UsageRecord` and sends Polar a single event when the Turn ends, is stopped, or is found abandoned. We chose this because the flat 1 Credit per request it replaces charged a ten-tool Turn ten times over, whatever the model, and charged the same for a $0.0001 call as for a $6 one.
+
+The balance limits the reply. Before each request the server works out the longest reply the user's Credits can pay for, on top of what will be sent, and gives the provider that as its output limit. So the last Credits of a pack can be spent, and a Turn doesn't overdraw.
 
 A Turn is identified by the id of the user Message that starts it. The CLI already sends that id with every request and the server already stores it, so no separate `turnId` crosses the wire and older CLIs are billed correctly too.
 
 ## Considered Options
 
-- **Flooring each charge at the model's `minimumCredits`**, as the sprint plan first said: the minimums cover the dearest possible call, so an ordinary $0.005 call would cost 79 Credits. `minimumCredits` is instead what a user must have to start a Turn, and is never charged.
-- **Adding the 70% target margin to the price**: left out for now, so a Credit sold for $0.02 buys $0.02 of provider cost. The margin would be one factor in `creditsForUsage`.
+- **Flooring each charge at the dearest possible call**, as the sprint plan first said: an ordinary $0.005 call on Claude Sonnet 5.5 would cost 79 Credits.
+- **Requiring Credits for the dearest possible call before a Turn**: how this first shipped. It stranded the end of every pack: at a 50% margin, the last 157 Credits couldn't start a Sonnet Turn that usually costs 1 to 3.
+- **A small capped overdraft**: nothing would be cut off, but the cap only holds if the reply is limited too, and whoever never buys again never pays.
+- **A lower output limit for everyone**: brings back the truncated files that C2 fixed, for users with plenty of Credit too.
 - **Charging every request and rounding up each**: simpler, with no Turn to track, but a Turn of many small calls pays the rounding many times.
 - **Making suggestions opt-in**: they cost about $0.0001 each, less than the choice is worth to a user. They are metered instead.
 
@@ -17,6 +21,9 @@ A Turn is identified by the id of the user Message that starts it. The CLI alrea
 - Compactions and suggestions wait for the Session's next reply, whose Turn pays for them. They never cause a charge of their own.
 - A call the user stops midway is **estimated**, because providers report no count for one: the history sent, with what was sent before priced as cached, plus a token per four characters received. The estimate leans low, and the record is marked `estimated`.
 - The CLI runs tools, so the server can't see a Turn being abandoned during one. The user's next Turn charges it: at once in the same Session, after an hour in another. Until then it counts as spent when credit is checked.
-- Starting a Turn takes `minimumCredits`; going on takes 1 Credit. A Turn can therefore overdraw a balance, by one call at most.
+- Starting a Turn takes Credits for what will be sent plus an 8,000-token reply; going on takes 1,000 tokens' worth. Context is priced as if none of it were cached, so a long Session needs more to continue than it will probably use.
+- A reply can be cut off when Credits run low. The CLI warns before the Turn, and says afterwards which file was not changed. The Turn ends there: neither the server nor the CLI tries the call again.
+- A balance can still be overdrawn in two ways: Turns running in parallel each see all of it, and the size of text no provider has counted yet is an estimate. The estimate leans high.
+- Users see Credits, never provider cost. `UsageRecord.costUsd` and the cost sent to Polar stay the provider's, so the real margin can be measured.
 - Event ids are `<turn>:<credits already charged>`. Polar counts an id once, so a charge is safe to resend after a crash or an outage.
 - A Session's budget is checked when a Turn starts, so the last Turn can go past it.

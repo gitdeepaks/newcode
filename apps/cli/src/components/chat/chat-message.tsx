@@ -12,6 +12,7 @@ import {
 import { type CodingModelId, getCodingModel, type Mode } from "newcode-ai";
 import { getMarkdownSyntaxStyle } from "../../lib/markdown-style";
 import { getModeColor } from "../../lib/mode-style";
+import { describeCutOff, unfinishedToolCall } from "../../lib/reply-cut-off";
 import { useTheme } from "../../lib/theme";
 import { formatToolSummary } from "../../lib/tool-summary";
 
@@ -85,9 +86,17 @@ export function ChatMessage({
   ));
 
   if (!isUser) {
+    const cutOff = describeCutOff(message);
     return (
       <box flexDirection="column" width={width} paddingX={2} gap={2}>
         {parts}
+        {cutOff === null ? null : (
+          <box border={["left"]} borderColor={theme.warn} paddingLeft={1}>
+            <text fg={theme.warn} wrapMode="word" selectable>
+              {cutOff}
+            </text>
+          </box>
+        )}
         <AssistantMessageMeta
           mode={mode}
           modelId={modelId}
@@ -202,7 +211,7 @@ function MessagePart({ part, role, streaming }: MessagePartProps) {
     return <ReasoningPart part={part} />;
   }
   if (isToolUIPart(part)) {
-    return <ToolPart part={part} />;
+    return <ToolPart part={part} streaming={streaming} />;
   }
   return null;
 }
@@ -253,9 +262,25 @@ function ReasoningPart({ part }: { part: ReasoningUIPart }) {
   );
 }
 
-function ToolPart({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
+function ToolPart({
+  part,
+  streaming,
+}: {
+  part: ToolUIPart | DynamicToolUIPart;
+  streaming: boolean;
+}) {
   const theme = useTheme();
   const name = getToolName(part);
+  const unfinished = streaming ? null : unfinishedToolCall(part);
+  if (unfinished !== null) {
+    const target = unfinished.path === null ? "" : ` ${unfinished.path}`;
+    return (
+      <ToolLine
+        color={theme.danger}
+        summary={`[tool: ${name}]${target} not run: the call was incomplete`}
+      />
+    );
+  }
 
   switch (part.state) {
     case "input-available":

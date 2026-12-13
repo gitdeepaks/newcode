@@ -32,7 +32,7 @@ const TAIL_SHARE = 1 / 6;
  */
 const MIN_SUMMARIZED_SHARE = 1 / 8;
 
-const MAX_SUMMARY_OUTPUT_TOKENS = 16_000;
+export const COMPACTION_REPLY_TOKENS = 16_000;
 
 const COMPACTION_SYSTEM = `You summarize the earlier part of a coding session so an agent can carry on without it. The agent will see your summary and the most recent messages, nothing else.
 
@@ -156,7 +156,7 @@ export async function compactSession({
         compactedHistory(messages.slice(0, keepFrom), previous),
       )}\n</transcript>\n\nSummarize this transcript.`,
       output: Output.object({ schema: compactionSummarySchema }),
-      maxOutputTokens: MAX_SUMMARY_OUTPUT_TOKENS,
+      maxOutputTokens: COMPACTION_REPLY_TOKENS,
       maxRetries: 0,
       // Each provider reads only its own key.
       providerOptions: {

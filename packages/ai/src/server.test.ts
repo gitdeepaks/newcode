@@ -89,6 +89,63 @@ describe("createCodingAgent request to Anthropic", () => {
   });
 });
 
+describe("createCodingAgent with a spend limit", () => {
+  /** A whole reply that is one tool call, whose input misses its path. */
+  function invalidToolCall(stopReason: "tool_use" | "max_tokens") {
+    return Response.json({
+      id: "msg_test",
+      type: "message",
+      role: "assistant",
+      model: "claude-sonnet-5-5",
+      content: [{ type: "tool_use", id: "c1", name: "read_file", input: {} }],
+      stop_reason: stopReason,
+      stop_sequence: null,
+      usage: { input_tokens: 5_000, output_tokens: 4_000 },
+    });
+  }
+
+  async function sentLimits(
+    responses: (() => Response)[],
+    credits: number,
+  ): Promise<number[]> {
+    const provider = scriptedFetch(responses);
+    const agent = createCodingAgent("build", "claude-sonnet-5-5", {
+      fetch: provider.fetch,
+      spendLimit: { credits, contextTokens: 5_000 },
+    });
+    await agent.generate({ prompt: conversation });
+    return provider.requests.map(
+      ({ body }) => anthropicRequestSchema.parse(JSON.parse(body)).max_tokens,
+    );
+  }
+
+  test("limits each call to what the ones before it left", async () => {
+    // 20 credits buy $0.20. First call: less 5,000 × $2.50/M, at $10/M.
+    // It used 5,000 × $2/M + 4,000 × $10/M = $0.05, and the next one sends
+    // 9,000 tokens: $0.20 − $0.05 − $0.0225 = $0.1275.
+    expect(
+      await sentLimits(
+        [() => invalidToolCall("tool_use"), () => anthropicMessage()],
+        20,
+      ),
+    ).toEqual([18_750, 12_750]);
+  });
+
+  test("stops when the rest won't pay for another call", async () => {
+    // 8 credits buy $0.08, of which the first call uses $0.05 and sending
+    // the next would take $0.0225: 750 tokens are left for it.
+    expect(
+      await sentLimits([() => invalidToolCall("tool_use")], 8),
+    ).toHaveLength(1);
+  });
+
+  test("doesn't try a cut-off tool call again", async () => {
+    expect(
+      await sentLimits([() => invalidToolCall("max_tokens")], 1_000),
+    ).toHaveLength(1);
+  });
+});
+
 describe("getCodingProviderOptions", () => {
   test("OpenAI models send their reasoning effort", () => {
     expect(getCodingProviderOptions(getCodingModel("gpt-6.2-sol"))).toEqual({

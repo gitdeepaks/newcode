@@ -8,7 +8,8 @@ type ReplyUsage = {
 
 type ReplyContent =
   | { text: string }
-  | { tool: string; toolCallId: string; input: object };
+  | { tool: string; toolCallId: string; input: object }
+  | { tool: string; toolCallId: string; partialInput: string };
 
 /** A whole streamed reply: one text block, or one tool call. */
 export function streamedReply(
@@ -24,6 +25,26 @@ export function streamedReply(
         stop_reason: "tool" in content ? "tool_use" : "end_turn",
         stop_sequence: null,
       },
+      usage: { output_tokens: usage.output },
+    },
+    { type: "message_stop" },
+  ]);
+}
+
+/**
+ * A tool call that ran into `max_tokens` while its input was being written.
+ * The real API doesn't close the block either.
+ */
+export function cutOffToolCall(
+  tool: string,
+  partialInput: string,
+  usage: ReplyUsage,
+): Response {
+  return eventStream([
+    ...openingEvents({ tool, toolCallId: "call_cut", partialInput }, usage),
+    {
+      type: "message_delta",
+      delta: { stop_reason: "max_tokens", stop_sequence: null },
       usage: { output_tokens: usage.output },
     },
     { type: "message_stop" },
@@ -97,7 +118,10 @@ function openingEvents(
         "tool" in content
           ? {
               type: "input_json_delta",
-              partial_json: JSON.stringify(content.input),
+              partial_json:
+                "partialInput" in content
+                  ? content.partialInput
+                  : JSON.stringify(content.input),
             }
           : { type: "text_delta", text: content.text },
     },

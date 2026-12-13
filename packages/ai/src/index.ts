@@ -9,7 +9,7 @@ export {
   parseChatError,
 } from "./chat-error";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
-export { creditsForUsage, formatCredits } from "./credits";
+export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
 export { INIT_MODE, INIT_PROMPT } from "./init-prompt";
 export {
   getSystemInstructions,
@@ -50,6 +50,13 @@ export {
   type ProjectInstruction,
   projectContextSchema,
 } from "./project-context/schema";
+export {
+  affordableReplyTokens,
+  creditsForCall,
+  FRESH_CONTEXT_TOKENS,
+  MIN_CONTINUED_REPLY_TOKENS,
+  MIN_REPLY_TOKENS,
+} from "./reply-limit";
 export { allCodingTools, getCodingToolsForMode } from "./tools/registry";
 export * from "./tools/specs";
 export {
