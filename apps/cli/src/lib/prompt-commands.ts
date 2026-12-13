@@ -35,6 +35,10 @@ const promptCommands = definePromptCommands([
     description: "Summarize older history",
   },
   {
+    name: "/budget",
+    description: "Cap this session's credits",
+  },
+  {
     name: "/login",
     description: "Sign in with Clerk",
   },

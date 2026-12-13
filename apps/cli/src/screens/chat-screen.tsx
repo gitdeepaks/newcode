@@ -31,6 +31,7 @@ import { toast } from "../components/toast";
 
 import { useCompactSession } from "../hooks/use-compact-session";
 import { usePromptCommand } from "../hooks/use-prompt-command";
+import { useSessionBudget } from "../hooks/use-session-budget";
 import { client, getAuthHeaders } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
@@ -223,7 +224,13 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     onCompacted: (message) => setMessages((current) => [...current, message]),
   });
 
+  const { runBudgetCommand, offerToRaiseBudget } = useSessionBudget(sessionId);
+
   function handleChatCommand(command: PromptCommandInvocation) {
+    if (command.name === "/budget") {
+      void runBudgetCommand(command.args);
+      return;
+    }
     if (command.name === "/compact") {
       void compact({ messages, mode, modelId });
       return;
@@ -436,23 +443,23 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     }
 
     lastToastedErrorRef.current = error;
-    if (isInsufficientCreditsError(error)) {
-      toast.error("Insufficient credits", {
-        description:
-          "Run /upgrade to buy credits or /usage to view your balance.",
-        duration: 9000,
+    const chatError = parseChatError(error.message) ?? {
+      kind: "unknown",
+      message: error.message,
+    };
+    if (chatError.kind === "budget_exceeded") {
+      offerToRaiseBudget(chatError, () => {
+        pendingMessageStartedAtRef.current = Date.now();
+        // With no message, this sends the conversation as it stands: the
+        // refused message is still its last.
+        void sendMessage();
       });
       return;
     }
 
-    const { title, description } = describeChatError(
-      parseChatError(error.message) ?? {
-        kind: "unknown",
-        message: error.message,
-      },
-    );
+    const { title, description } = describeChatError(chatError);
     toast.error(title, { description, duration: 9000 });
-  }, [error]);
+  }, [error, offerToRaiseBudget, sendMessage]);
 
   useTuiLayer({
     onKey: useCallback(
@@ -655,15 +662,6 @@ function getResponseDurations(
   }
 
   return durations;
-}
-
-function isInsufficientCreditsError(error: Error) {
-  const message = error.message.toLowerCase();
-  return (
-    message.includes("insufficient credits") ||
-    message.includes("insufficient_credits") ||
-    message.includes("402")
-  );
 }
 
 function BusyIndicator({ label }: { label: string }) {

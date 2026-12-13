@@ -24,3 +24,11 @@ test("suggests /compact for /co", () => {
     "/compact",
   ]);
 });
+
+test("parses /budget with its argument", () => {
+  expect(parsePromptCommand("/budget 50")).toEqual({
+    name: "/budget",
+    args: ["50"],
+    input: "/budget 50",
+  });
+});
