@@ -58,21 +58,21 @@ Test counts are read from the output of common runners. If the CLI can't read th
 
 ## Decisions
 
-Decided by the user on 2026-12-13, except where marked.
+Decided by the user on 2026-12-13.
 
 **Ask first.** A cloned repository's `test` script is untrusted code. The first time in a project, the CLI asks "Run these checks after edits? [Always / Never]" and shows each command with the script behind it. Nothing is preselected, so a stray Enter doesn't approve anything. Esc means not now: nothing runs, and it asks again next time.
 
 - The answer is stored in the user's `~/.config/newcode/config.json`, under the Workspace's path. It is never stored in the repository or read from it.
 - It is stored as a Permissions rule: an effect (`allow` or `deny`) and, for `allow`, the exact commands. Permissions (§5.1, item 4) can then read it as one more source and take over changing it. Until then, deleting the project's entry makes the CLI ask again.
-- *Proposed, not decided yet:* "Always" covers only the commands and script texts that were shown. If one changes, after a `git pull` or because the agent edited `package.json`, the CLI asks again. It can't notice a change in a file the script calls.
+- "Always" covers only the commands and script texts that were shown. If one changes, after a `git pull` or because the agent edited `package.json`, the CLI asks again. It can't notice a change in a file the script calls.
 
 **Time limit.** 2 minutes for all checks together, and Esc skips them. A check that runs out of time reads "timed out, not verified", never "failed", and isn't sent to the model.
 
-- *Proposed, not decided yet:* the 2 minutes start again after each fix round. Otherwise a 90-second suite could never confirm a fix. The longest wait is then 6 minutes, with Esc at any time.
+- The 2 minutes start again after each fix round. Otherwise a 90-second suite could never confirm a fix. The longest wait is then 6 minutes, with Esc at any time.
 
 **Two rounds of fixing.** Their Credits are part of the Turn, so they count toward `/budget`. The line shows what they cost: the growth of the Session's Credits since the first failed check.
 
-- *Proposed, not decided yet:* a fix round doesn't start once the Session's Budget is spent. The CLI then offers to raise it, as it does for a new Turn.
+- A fix round doesn't start once the Session's Budget is spent. The CLI then offers to raise it, as it does for a new Turn.
 
 **Checks must not change files silently.** Each command is recorded like a tool call, so a `lint --fix` or a snapshot update shows up as changed files. The line names them, the model is told to read them again, and `/undo` covers them.
 
@@ -81,11 +81,12 @@ Decided by the user on 2026-12-13, except where marked.
 | Last known result of that command | The line says |
 | --- | --- |
 | Passed, earlier in the Session | new: it passed earlier in this session |
-| Failed, in an earlier Turn | how many failed then, if the output says |
+| Failed, in an earlier Turn | 1 test was already failing; or, without a count, it was already failing before this turn |
 | None, or the user ran `/undo` since | may have been failing before this turn |
 
 - It is the last result and not always the first: once a failure is fixed, the same check failing again is new.
-- *Proposed, not decided yet:* a check that failed before this Turn, with no more failures than then, doesn't start a fix round. Otherwise a repository with one broken test would cost Credits on every Turn.
+- A check that failed before this Turn, with no more failures than then, doesn't start a fix round. Otherwise a repository with one broken test would cost Credits on every Turn. If the output gives no count, the CLI can't tell, so it does start one.
+- Old failures are never hidden: the line lists them each time, e.g. "1 of 14 failed (1 test was already failing)".
 
 ## What it doesn't cover
 

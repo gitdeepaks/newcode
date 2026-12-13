@@ -167,6 +167,15 @@ Added 2026-12-13. Not built yet, on purpose.
    knows its path too. `snapshotFiles` in
    `packages/ai/src/checkpoints/shadow-repo.ts` already does this for big
    folders without git.
+7. **Unknown message parts.** Make the server tolerate parts from newer CLIs
+   instead of refusing the conversation, so server and CLI don't need lockstep
+   deploys. Today `validateHistory` in `apps/server/src/routes/chat.ts` answers
+   400 for a `data-*` part it has no schema for (checked against `ai@7.1.5`).
+   - The CLI has the same gap the other way round: `validateCodingAgentMessages`
+     in `packages/ai/src/client.ts` throws, so an older CLI can't open a session
+     that has a newer part.
+   - Leaving a part out must not lose it: the server stores the whole reply
+     again on each request, so it has to keep what it doesn't understand.
 
 ## Next
 
