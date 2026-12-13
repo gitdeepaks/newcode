@@ -6,7 +6,7 @@ import type {
 } from "ai";
 import { validateUIMessages } from "ai";
 import type { Checkpoints } from "./checkpoints/checkpoints";
-import { undoNoteSchema } from "./checkpoints/undo-note";
+import { messageDataSchemas } from "./message-data";
 import { messageMetadataSchema } from "./message-metadata";
 import type { Mode } from "./modes";
 import type { CodingAgentUIMessage } from "./server";
@@ -20,6 +20,13 @@ export {
   openCheckpoints,
   type UndoResult,
 } from "./checkpoints/checkpoints";
+export type { FoundCheck } from "./checks/find-checks";
+export { allowChecks, evaluateChecks } from "./checks/rule";
+export {
+  type AllowChecks,
+  createTurnChecker,
+  type TurnEnd,
+} from "./checks/turn-checker";
 export {
   type DiscoverProjectContextOptions,
   discoverProjectContext,
@@ -94,7 +101,7 @@ export async function validateCodingAgentMessages(
   return validateUIMessages<CodingAgentUIMessage>({
     messages,
     metadataSchema: messageMetadataSchema.optional(),
-    dataSchemas: { undo: undoNoteSchema },
+    dataSchemas: messageDataSchemas,
     tools: allCodingTools,
   });
 }

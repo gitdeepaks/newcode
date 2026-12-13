@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { generateText, type ModelMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
+import { checksMessage } from "../checks/note";
 import { getCodingModel } from "../models";
 import {
   call,
@@ -261,5 +262,74 @@ describe("a long task through the real SDK loop", () => {
     expect(model.doGenerateCalls).toHaveLength(21);
     expect(lastPrompt).toContain(original);
     expect(lastPrompt).toContain("contents of file 1");
+  });
+});
+
+describe("a check's result", () => {
+  function checkResult(): ModelMessage {
+    const message = checksMessage({
+      runs: [
+        {
+          kind: "test",
+          command: "bun run test",
+          folder: "",
+          outcome: "failed",
+          tests: null,
+          problems: null,
+          before: null,
+          output: "FAILED",
+          changed: { paths: [], total: 0 },
+          changesKnown: true,
+        },
+      ],
+      missing: [],
+      notRun: null,
+      mayHaveMissed: false,
+      sentBack: true,
+      sessionCredits: null,
+    });
+    if (message === null) {
+      throw new Error("a check that ran has a message");
+    }
+    return message;
+  }
+
+  test("isn't taken for the user's request when history is dropped", () => {
+    const messages = [
+      ...turn("first", 2, 2_000),
+      ...turn("second", 2, 2_000),
+      ...turn("current", 1, 2_000),
+      checkResult(),
+      reply("fixed"),
+    ];
+
+    const context = buildModelContext({
+      messages,
+      model: MODEL,
+      budgetTokens: 300,
+    });
+
+    expect(context).toContainEqual(user("current: do the thing"));
+    expect(context).not.toContainEqual(user("second: do the thing"));
+  });
+
+  test("brings the request along when a compaction cuts right before it", () => {
+    const messages = [
+      ...turn("current", 1, 2_000),
+      checkResult(),
+      reply("fixed"),
+    ];
+
+    const context = buildModelContext({
+      messages,
+      model: MODEL,
+      compaction: { summary: "S", keepFrom: messages.length - 2 },
+    });
+
+    expect(context.slice(1)).toEqual([
+      user("current: do the thing"),
+      checkResult(),
+      reply("fixed"),
+    ]);
   });
 });

@@ -301,3 +301,24 @@ describe("getSystemInstructions", () => {
     expect(prompt).toContain('path="odd &quot;dir&quot;/AGENTS.md"');
   });
 });
+
+describe("when the CLI runs the project's checks", () => {
+  const prompt = (runsChecks: boolean, mode: "build" | "plan" = "build") =>
+    getSystemInstructions({
+      mode,
+      model: { provider: "anthropic" },
+      projectContext: null,
+      runsChecks,
+    });
+
+  test("the model is told not to run them all itself", () => {
+    expect(prompt(true)).toContain("newcode runs them itself when you stop");
+    expect(prompt(true)).not.toContain("Verify after you edit.");
+    expect(prompt(false)).toContain("Verify after you edit.");
+    expect(prompt(false)).not.toContain("newcode runs them itself");
+  });
+
+  test("plan mode, which changes nothing, isn't", () => {
+    expect(prompt(true, "plan")).toBe(prompt(false, "plan"));
+  });
+});

@@ -8,7 +8,21 @@ export {
   describeChatError,
   parseChatError,
 } from "./chat-error";
-export { type UndoNote, undoNoteSchema } from "./checkpoints/undo-note";
+export {
+  nameFiles,
+  type UndoNote,
+  undoNoteSchema,
+} from "./checkpoints/undo-note";
+export {
+  type CheckRun,
+  type Checks,
+  checkHistory,
+  checksIn,
+  checksSchema,
+  describeFailure,
+  describeOrigin,
+} from "./checks/result";
+export { type ChecksRule, checksRuleSchema } from "./checks/rule";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
 export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
 export { INIT_MODE, INIT_PROMPT } from "./init-prompt";
@@ -16,6 +30,7 @@ export {
   getSystemInstructions,
   type SystemInstructionsOptions,
 } from "./instructions";
+export { messageDataSchemas } from "./message-data";
 export {
   type HistoryAnchor,
   type MessageMetadata,
