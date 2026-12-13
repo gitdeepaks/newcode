@@ -17,7 +17,7 @@
 - Tools execute in the CLI, not on the server: the server's agent declares tools without `execute`, and the CLI runs them through `useChat` `onToolCall`. To add a tool, change `packages/ai/src/tools/specs.ts` → `runners.ts` → `registry.ts` → the mode's `allowedTools` in `modes/index.ts` → `apps/cli/src/lib/tool-summary.ts`.
 - `@newcode/db` is Prisma 7 on PostgreSQL; the client is generated into the ignored `packages/db/generated` (on install and by `bun run db:generate`). After editing `schema.prisma`, add a migration under `packages/db/prisma/migrations` (applied with `bun run db:deploy`) and run `db:generate` before typechecking.
 - `@newcode/payments` wraps Polar credits; get the service from `getPaymentsService()` in `apps/server/src/lib/payments.ts` instead of constructing a Polar client.
-- Billing lives in `apps/server/src/lib/billing.ts` (ADR-0005): every model call must leave a `UsageRecord`, and Polar gets one event per turn.
+- Billing lives in `apps/server/src/lib/billing.ts` (ADR-0005): every model call must leave a `UsageRecord`, Polar gets one event per turn, and the agent needs a `spendLimit` so a reply stays within the user's credits. `costUsd` is always provider cost; users are shown credits.
 - The `dev`/`start` scripts load the root `.env` into both apps, so the CLI process (and its `bash` tool) currently sees server secrets. Never print or log env values.
 
 ## API Requests

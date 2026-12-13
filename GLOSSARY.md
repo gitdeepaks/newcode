@@ -69,13 +69,17 @@ _Avoid_: backup, save point
 ## Billing
 
 **Credit**:
-The unit users buy and spend on **Turns**; 1,000 Credits cost $20. A Turn costs what its model calls cost the provider, rounded up to whole Credits, charged once when it ends.
+The unit users buy and spend on **Turns**; 1,000 Credits cost $20. A Turn costs what its model calls cost the provider plus our margin, rounded up to whole Credits, charged once when it ends.
 _Avoid_: token (tokens are the model provider's unit), point
+
+**Cut-off**:
+A reply ended by a limit before the model finished it: the user's balance, or the longest reply the model can write. It ends the **Turn**, and a tool call it broke into is not run.
+_Avoid_: truncation, interruption (that is the user pressing Esc)
 
 **Budget**:
 The most **Credits** a **Session** may spend before it refuses new **Turns**. Set by the user with `/budget`; there is none by default.
 _Avoid_: limit, quota, **Context Budget** (that one counts tokens)
 
 **Usage Record**:
-The tokens and provider cost of one request's model calls: a reply, a **Compaction** or a next-prompt suggestion. A **Turn**'s cost is the sum of its Usage Records.
+The tokens and provider cost of one request's model calls: a reply, a **Compaction** or a next-prompt suggestion. A **Turn**'s Credits come from the sum of its Usage Records.
 _Avoid_: usage event (that is what Polar receives, one per **Turn**)

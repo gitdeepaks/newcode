@@ -327,9 +327,9 @@ Configure the same redirect URI in Clerk and in `.env`. When you run `/login` in
 
 ## Billing
 
-Billing is implemented with Polar credits. A turn costs what its model calls cost the provider, at $0.02 a credit, rounded up to whole credits and charged once when the turn ends. A turn the model never answers costs nothing. Starting a turn takes the model's `minimumCredits` (`packages/ai/src/models.ts`), which covers its dearest possible call and is never itself charged.
+Billing is implemented with Polar credits. A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET_GROSS_MARGIN` in `packages/ai/src/models.ts`), at $0.02 a credit, rounded up to whole credits and charged once when the turn ends. A turn the model never answers costs nothing. The balance limits how long a reply can get, so a turn can start with a few credits; the CLI warns when that limit applies, and says so if it cuts a reply off.
 
-`/budget 50` caps a session at 50 credits, and `/usage` shows the last week's cost by model and session. The reasoning is in `docs/adr/0005-charge-measured-cost-once-per-turn.md`.
+`/budget 50` caps a session at 50 credits, and `/usage` shows the last week's credits by model and session. The reasoning is in `docs/adr/0005-charge-measured-cost-once-per-turn.md`.
 
 For local development, use Polar sandbox credentials and set `POLAR_SERVER=sandbox`.
 
@@ -359,7 +359,7 @@ The CLI includes slash commands for common actions:
 | `/model` | Open the model picker. |
 | `/theme` | Open the theme picker. |
 | `/upgrade` | Open Polar checkout. |
-| `/usage` | Show your credits and the last week's cost. |
+| `/usage` | Show your credits and where the last week's went. |
 | `/exit` | Quit the CLI. |
 
 ## License
