@@ -1679,3 +1679,21 @@ Command: `bun run eval`
 | whitespace-edit | 4 | 1 | 1 | ok | stop | 7,136 | 2 | 6,227 | 907 | 304 | 9,998,000 | 2,000,000 | 1.9s |  |
 
 </details>
+
+## 2026-12-13 · `80a4d2c`
+
+Command: `bun run eval --runs 20 --checks on --checks off --task coupon-expiry --task return-fee --task opening-hours`
+
+| Model | Checks | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ------ | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | on | 128,000 | 60/60 (100%) | 2,074,444 | 938 | 126,508 | $0.11 | 12m 32s | 0 | 0 |
+| claude-haiku-5-5 | off | 128,000 | 36/60 (60%) | 1,445,505 | 652 | 108,157 | $0.10 | 9m 58s | 0 | 0 |
+
+| Task | Model | Checks | Passed | First check failed | Fixed after it | Cost per run (USD) | Time per run |
+| ---- | ----- | ------ | ------ | ------------------ | -------------- | ------------------ | ------------ |
+| coupon-expiry | claude-haiku-5-5 | on | 20/20 (100%) | 20 | 20 | $0.0020 | 12.6s |
+| coupon-expiry | claude-haiku-5-5 | off | 1/20 (5%) | - | - | $0.0012 | 7.2s |
+| opening-hours | claude-haiku-5-5 | on | 20/20 (100%) | 8 | 8 | $0.0016 | 12.0s |
+| opening-hours | claude-haiku-5-5 | off | 20/20 (100%) | - | - | $0.0016 | 11.2s |
+| return-fee | claude-haiku-5-5 | on | 20/20 (100%) | 20 | 20 | $0.0021 | 13.0s |
+| return-fee | claude-haiku-5-5 | off | 15/20 (75%) | - | - | $0.0019 | 11.6s |
