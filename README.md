@@ -333,6 +333,14 @@ Billing is implemented with Polar credits. A turn costs twice what its model cal
 
 For local development, use Polar sandbox credentials and set `POLAR_SERVER=sandbox`.
 
+## Undoing Changes
+
+`/undo` puts back every file the agent changed in its last turn, including what its shell commands changed. Run it again to go back another turn, up to seven days. Files you changed since are left alone.
+
+**It restores files only.** Commits, installs and migrations the agent ran are not undone. It needs git installed, but works in folders that aren't git repositories.
+
+The snapshots are in `~/.local/share/newcode/checkpoints`, take up to about 1 GB, and never leave your machine. They include small ignored files such as `.env`, so only your user can read the folder. Deleting it is safe. The limits and reasons are in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`.
+
 ## Agent Modes
 
 newcode supports two agent modes:
@@ -353,6 +361,7 @@ The CLI includes slash commands for common actions:
 | `/login` | Start Clerk OAuth login. |
 | `/logout` | Revoke tokens and clear local auth state. |
 | `/new` | Start a new session. |
+| `/undo` | Put back the files the agent changed in its last turn. |
 | `/compact` | Summarize older history to free up context. |
 | `/budget` | Cap the session's credits: `/budget 50`, or `/budget off`. |
 | `/sessions` | Browse previous sessions. |

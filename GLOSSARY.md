@@ -63,7 +63,7 @@ A named configuration of the agent that selects its instructions and its allowed
 _Avoid_: persona, profile
 
 **Checkpoint**:
-A snapshot of the **Workspace** taken before the agent changes it, so the change can be undone. (Planned for sprint Day 7.)
+A snapshot of the **Workspace**'s files. The CLI takes one before and one after each tool call that can change files, so `/undo` can put back what a **Turn** changed. It holds files only, not commits or installs.
 _Avoid_: backup, save point
 
 ## Billing

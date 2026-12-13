@@ -75,12 +75,12 @@
       "dependencies": {
         "@ai-sdk/anthropic": "^4.0.120",
         "@ai-sdk/openai": "^4.0.134",
+        "@newcode/shared": "workspace:*",
         "@vscode/ripgrep": "^1.18.0",
         "ai": "^7.1.5",
         "zod": "^4.4.3",
       },
       "devDependencies": {
-        "@newcode/shared": "workspace:*",
         "@types/bun": "latest",
         "typescript": "^5.9.3",
       },

@@ -5,6 +5,8 @@ import type {
   UIMessage,
 } from "ai";
 import { validateUIMessages } from "ai";
+import type { Checkpoints } from "./checkpoints/checkpoints";
+import { undoNoteSchema } from "./checkpoints/undo-note";
 import { messageMetadataSchema } from "./message-metadata";
 import type { Mode } from "./modes";
 import type { CodingAgentUIMessage } from "./server";
@@ -12,6 +14,12 @@ import type { ToolOutput } from "./tools/definition";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
 import { isToolName, type ToolName, type toolSpecs } from "./tools/specs";
 
+export {
+  type CheckpointNotice,
+  type Checkpoints,
+  openCheckpoints,
+  type UndoResult,
+} from "./checkpoints/checkpoints";
 export {
   type DiscoverProjectContextOptions,
   discoverProjectContext,
@@ -86,6 +94,7 @@ export async function validateCodingAgentMessages(
   return validateUIMessages<CodingAgentUIMessage>({
     messages,
     metadataSchema: messageMetadataSchema.optional(),
+    dataSchemas: { undo: undoNoteSchema },
     tools: allCodingTools,
   });
 }
@@ -96,10 +105,13 @@ export async function validateCodingAgentMessages(
 export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   workspaceRoot,
   mode,
+  checkpoints,
   getAddToolOutput,
 }: {
   workspaceRoot: string;
   mode: Mode;
+  /** Records what the tools change, for `/undo`. */
+  checkpoints: Checkpoints;
   getAddToolOutput: () => ChatAddToolOutputFunction<UI_MESSAGE>;
 }): ChatOnToolCallCallback<UI_MESSAGE> {
   const runTool = createRunTool({ workspaceRoot, mode });
@@ -111,7 +123,11 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
 
     const addToolOutput = getAddToolOutput();
     try {
-      const output = await runTool(toolCall.toolName, toolCall.input);
+      const output = await checkpoints.record(
+        toolCall.toolName,
+        toolCall.input,
+        () => runTool(toolCall.toolName, toolCall.input),
+      );
       // No await — avoids potential deadlocks per AI SDK guidance.
       addToolOutput({
         tool: toolCall.toolName,

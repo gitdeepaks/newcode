@@ -1,4 +1,5 @@
 import { convertToModelMessages, type ModelMessage } from "ai";
+import { formatUndoNote } from "../checkpoints/undo-note";
 import type { HistoryAnchor } from "../message-metadata";
 import type { Mode } from "../modes";
 import type { CodingAgentUIMessage } from "../server";
@@ -19,6 +20,8 @@ import { modeChangeNote } from "./mode-change-note";
  * describes the current mode, so the model would otherwise take its own
  * earlier edits for rule breaking. The note is part of the history rather
  * than added to the latest request, so the prompt cache holds.
+ *
+ * A `data-undo` part, from a message sent after `/undo`, becomes a note too.
  */
 export async function toModelHistory(
   messages: readonly CodingAgentUIMessage[],
@@ -47,9 +50,16 @@ export async function toModelHistory(
             ...message,
             parts: [{ type: "text", text: note }, ...message.parts],
           };
-    const converted = await convertToModelMessages([noted], {
-      tools: allCodingTools,
-    });
+    const converted = await convertToModelMessages<CodingAgentUIMessage>(
+      [noted],
+      {
+        tools: allCodingTools,
+        convertDataPart: ({ data }) => ({
+          type: "text",
+          text: formatUndoNote(data),
+        }),
+      },
+    );
     history.push(...converted);
     anchors.push(
       ...converted.map((_, offset) => ({ messageId: message.id, offset })),

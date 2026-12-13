@@ -8,6 +8,7 @@ export {
   describeChatError,
   parseChatError,
 } from "./chat-error";
+export { type UndoNote, undoNoteSchema } from "./checkpoints/undo-note";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
 export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
 export { INIT_MODE, INIT_PROMPT } from "./init-prompt";

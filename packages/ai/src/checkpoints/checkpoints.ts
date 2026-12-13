@@ -1,0 +1,734 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, realpathSync, rmSync } from "node:fs";
+import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
+import { type CleanUpLimits, cleanUpCheckpoints } from "./clean-up";
+import { isOnDisk, removeFile, restoreFile } from "./disk-files";
+import {
+  type Fate,
+  fileNameFor,
+  type Journal,
+  journalsDir,
+  type Recording,
+  readJournal,
+  reposDir,
+  saveJournal,
+  type Turn,
+} from "./journal";
+import {
+  type FileChange,
+  hasGit,
+  openShadowRepo,
+  type ShadowRepo,
+  type Snapshot,
+  type SnapshotLimits,
+  TooMuchToRecordError,
+} from "./shadow-repo";
+import { filesChangedBy } from "./tool-files";
+import { listFiles, type UndoNote } from "./undo-note";
+
+export type CheckpointLimits = SnapshotLimits &
+  CleanUpLimits & {
+    /** Repositories inside the Workspace that get snapshots too. */
+    maxNestedRepos: number;
+  };
+
+const MB = 1024 * 1024;
+
+export const CHECKPOINT_LIMITS: CheckpointLimits = {
+  // Without git: there, the first snapshot has to read every file.
+  maxFiles: 10_000,
+  maxBytes: 500 * MB,
+  maxFileBytes: 50 * MB,
+  maxNestedRepos: 10,
+  maxAgeMs: 7 * 24 * 60 * 60 * 1000,
+  maxTotalBytes: 1024 * MB,
+  // Longer than any tool runs.
+  graceMs: 10 * 60 * 1000,
+};
+
+/** Clean up at most this often, unless this much was recorded since. */
+const CLEAN_UP_EVERY_MS = 60 * 60 * 1000;
+const CLEAN_UP_AFTER_BYTES = 100 * MB;
+const RESTORE_BATCH_BYTES = 64 * MB;
+
+/** Why undo covers less than everything; said once each. */
+export type CheckpointNotice =
+  /** Git isn't installed, so nothing can be undone. */
+  | "no-git"
+  /** Too much to record: only files our own tools name are covered. */
+  | "named-files-only"
+  /** A snapshot failed. */
+  | "snapshot-failed";
+
+export type UndoResult =
+  | { outcome: "nothing-to-undo" }
+  | { outcome: "no-git" }
+  /** Nothing was done yet: some files changed since the agent left them. */
+  | {
+      outcome: "changed-since";
+      prompt: string;
+      changed: string[];
+      /** How many files can still be undone. */
+      undoable: number;
+    }
+  | {
+      outcome: "undone";
+      prompt: string;
+      restored: string[];
+      deleted: string[];
+      /** Changed since, so left alone. */
+      kept: string[];
+      /** Couldn't be written or deleted, for example for want of permission. */
+      failed: string[];
+      /** What changed and isn't covered, such as files that are too big. */
+      uncovered: string[];
+      /** Some of what the Turn changed may be missing from the lists. */
+      incomplete: boolean;
+      /** Commits that are still there, newest first. */
+      commits: string[];
+    };
+
+export type Checkpoints = ReturnType<typeof openCheckpoints>;
+
+/** One snapshot of every repository that is covered. */
+type Snapshots = {
+  /** False when it only holds the files our own tools named. */
+  coversAll: boolean;
+  byRepo: ReadonlyMap<string, Snapshot>;
+};
+type Change = FileChange & { repo: string };
+
+/**
+ * Records what the agent's tools change in a Session, Turn by Turn, and puts
+ * it back. Everything is kept under `dir`, so it outlives the process.
+ */
+export function openCheckpoints({
+  workspaceRoot,
+  sessionId,
+  dir,
+  onNotice = () => {},
+  limits = CHECKPOINT_LIMITS,
+  now = Date.now,
+}: {
+  workspaceRoot: string;
+  sessionId: string;
+  /** Private to the user, because it holds copies of their files. */
+  dir: string;
+  onNotice?: (notice: CheckpointNotice) => void;
+  limits?: CheckpointLimits;
+  now?: () => number;
+}) {
+  const root = realpathSync(workspaceRoot);
+  const workspaceDir = path.join(dir, fileNameFor(root));
+  const journalFile = path.join(
+    journalsDir(workspaceDir),
+    `${fileNameFor(sessionId)}.json`,
+  );
+  const journal: Journal = readJournal(journalFile);
+  const repos = new Map<string, ShadowRepo>();
+  const named = new Map<string, Set<string>>();
+  const noticed = new Set<CheckpointNotice>();
+  const isEnabled = hasGit();
+  let isCoveringAll =
+    !isWithin(root, path.resolve(dir)) && !isWithin(root, homedir());
+  /** Too many, or too big. */
+  const skippedRepos = new Set<string>();
+  let turn: Turn | null = null;
+  let bytesSinceCleanUp = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** One at a time, so an undo waits for a tool that is still running. */
+  function enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const result = queue.then(work);
+    queue = result.catch(() => {});
+    return result;
+  }
+
+  function notice(kind: CheckpointNotice): void {
+    if (!noticed.has(kind)) {
+      noticed.add(kind);
+      onNotice(kind);
+    }
+  }
+
+  async function repoAt(repo: string): Promise<ShadowRepo> {
+    const open = repos.get(repo);
+    if (open !== undefined) {
+      return open;
+    }
+    await mkdir(reposDir(workspaceDir), { recursive: true, mode: 0o700 });
+    // It may have been there before, with other permissions.
+    await chmod(dir, 0o700);
+    const opened = await openShadowRepo({
+      root: path.join(root, repo),
+      dir: path.join(reposDir(workspaceDir), fileNameFor(repo)),
+      limits,
+      startFromUserIndex: isCoveringAll,
+    });
+    repos.set(repo, opened);
+    return opened;
+  }
+
+  function closeRepos(): void {
+    for (const { indexFile } of repos.values()) {
+      rmSync(indexFile, { force: true });
+    }
+    repos.clear();
+  }
+
+  /** The repository each file is in, going by what is on disk. */
+  function byRepository(files: readonly string[]): Map<string, string[]> {
+    const byRepo = new Map<string, string[]>();
+    for (const file of files) {
+      let repo = path.posix.dirname(file);
+      while (repo !== "." && !existsSync(path.join(root, repo, ".git"))) {
+        repo = path.posix.dirname(repo);
+      }
+      const key = repo === "." ? "" : repo;
+      const known = byRepo.get(key) ?? [];
+      known.push(key === "" ? file : file.slice(key.length + 1));
+      byRepo.set(key, known);
+    }
+    return byRepo;
+  }
+
+  /**
+   * Records the Workspace, `files` included even if they are ignored. Those
+   * stay covered for the rest of the Session.
+   */
+  async function takeSnapshot(
+    files: ReadonlyMap<string, readonly string[]>,
+  ): Promise<Snapshots> {
+    for (const [repo, paths] of files) {
+      named.set(repo, new Set([...(named.get(repo) ?? []), ...paths]));
+    }
+    if (isCoveringAll) {
+      try {
+        return { coversAll: true, byRepo: await snapshotAll() };
+      } catch (error) {
+        if (!(error instanceof TooMuchToRecordError)) {
+          throw error;
+        }
+        isCoveringAll = false;
+        closeRepos();
+      }
+    }
+    notice("named-files-only");
+    const workspace = await repoAt("");
+    const snapshot = await workspace.snapshotFiles(
+      [...named].flatMap(([repo, paths]) =>
+        [...paths].map((file) => joinPath(repo, file)),
+      ),
+    );
+    bytesSinceCleanUp += snapshot.bytes;
+    return { coversAll: false, byRepo: new Map([["", snapshot]]) };
+  }
+
+  async function snapshotAll(): Promise<Snapshots["byRepo"]> {
+    const snapshots = new Map<string, Snapshot>();
+    const waiting = ["", ...named.keys()];
+    while (waiting.length > 0) {
+      const repo = waiting.shift() ?? "";
+      const isGone = repo !== "" && !existsSync(path.join(root, repo, ".git"));
+      if (snapshots.has(repo) || skippedRepos.has(repo) || isGone) {
+        continue;
+      }
+      if (snapshots.size > limits.maxNestedRepos) {
+        skippedRepos.add(repo);
+        continue;
+      }
+      try {
+        const shadow = await repoAt(repo);
+        const snapshot = await shadow.snapshot([...(named.get(repo) ?? [])]);
+        snapshots.set(repo, snapshot);
+        bytesSinceCleanUp += snapshot.bytes;
+        waiting.push(...snapshot.nested.map((path) => joinPath(repo, path)));
+      } catch (error) {
+        if (repo === "" || !(error instanceof TooMuchToRecordError)) {
+          throw error;
+        }
+        skippedRepos.add(repo);
+      }
+    }
+    return snapshots;
+  }
+
+  async function compare(
+    { byRepo: before }: Snapshots,
+    { byRepo: after }: Snapshots,
+  ): Promise<{
+    recording: Recording;
+    uncovered: string[];
+    headMoves: Turn["headMoves"];
+  }> {
+    const recording: Recording = { trees: [], changes: [] };
+    const uncovered: string[] = [];
+    const headMoves: Turn["headMoves"] = [];
+    for (const repo of new Set([...before.keys(), ...after.keys()])) {
+      const from = before.get(repo);
+      const to = after.get(repo);
+      if (from === undefined || to === undefined) {
+        uncovered.push(`${repo}/`);
+        continue;
+      }
+      const shadow = await repoAt(repo);
+      const changes = await shadow.changesBetween(from, to);
+      if (changes.length > 0) {
+        recording.trees.push({ repo, before: from.tree, after: to.tree });
+        recording.changes.push(
+          ...changes.map((change) => ({ ...change, repo })),
+        );
+      }
+      for (const file of new Set([
+        ...from.tooBig.keys(),
+        ...to.tooBig.keys(),
+      ])) {
+        if (from.tooBig.get(file) !== to.tooBig.get(file)) {
+          uncovered.push(joinPath(repo, file));
+        }
+      }
+      if (to.head !== null && from.head !== to.head) {
+        headMoves.push({ repo, from: from.head, to: to.head });
+      }
+    }
+    return { recording, uncovered, headMoves };
+  }
+
+  /** The Turn in the journal, which a clean-up may have read again. */
+  function inJournal(of: Turn): Turn {
+    const known = journal.turns.find(({ id }) => id === of.id);
+    if (known !== undefined) {
+      return known;
+    }
+    journal.turns.push(of);
+    return of;
+  }
+
+  const save = () => saveJournal(journalFile, journal);
+
+  async function cleanUpIfDue(): Promise<void> {
+    const marker = path.join(dir, "cleaned-up");
+    const last = await stat(marker).catch(() => null);
+    const isDue =
+      last === null ||
+      now() - last.mtimeMs > CLEAN_UP_EVERY_MS ||
+      bytesSinceCleanUp > CLEAN_UP_AFTER_BYTES;
+    if (isDue) {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await writeFile(marker, "");
+      await cleanUp();
+    }
+  }
+
+  async function cleanUp(): Promise<void> {
+    bytesSinceCleanUp = 0;
+    await cleanUpCheckpoints({
+      dir,
+      ownJournal: journalFile,
+      limits,
+      now: now(),
+    });
+    journal.turns = readJournal(journalFile).turns;
+  }
+
+  /** Adds what changed since `before`; false if that isn't everything. */
+  async function recordCall(
+    entry: Turn,
+    before: Snapshots,
+    { files, anything }: { files: string[]; anything: boolean },
+  ): Promise<boolean> {
+    const byRepo = byRepository(files);
+    const after = await takeSnapshot(byRepo);
+    if (before.coversAll !== after.coversAll) {
+      // Too much to record now: there is nothing to compare with.
+      return false;
+    }
+    const { recording, uncovered, headMoves } = await compare(before, after);
+    if (recording.changes.length > 0) {
+      entry.calls.push(recording);
+    }
+    entry.uncovered.push(...uncovered);
+    entry.headMoves.push(...headMoves);
+    return anything
+      ? after.coversAll && skippedRepos.size === 0
+      : [...byRepo.keys()].every((repo) => !skippedRepos.has(repo));
+  }
+
+  async function finishCall(
+    entry: Turn,
+    before: Snapshots | null,
+    target: { files: string[]; anything: boolean },
+    wasIncomplete: boolean,
+  ): Promise<void> {
+    try {
+      const isComplete =
+        before !== null && (await recordCall(entry, before, target));
+      entry.incomplete = wasIncomplete || !isComplete;
+      if (before === null) {
+        notice("snapshot-failed");
+      }
+    } catch {
+      notice("snapshot-failed");
+    }
+    forgetIfEmpty(entry);
+    await save().catch(() => {});
+  }
+
+  function forgetIfEmpty(entry: Turn): void {
+    const isEmpty =
+      entry.calls.length === 0 &&
+      entry.uncovered.length === 0 &&
+      entry.headMoves.length === 0 &&
+      !entry.incomplete;
+    if (isEmpty) {
+      journal.turns = journal.turns.filter(({ id }) => id !== entry.id);
+    }
+  }
+
+  function startTurn(prompt: string): Turn {
+    return {
+      id: randomUUID(),
+      prompt: prompt.trim().split("\n")[0]?.slice(0, 80) ?? "",
+      startedAt: now(),
+      calls: [],
+      uncovered: [],
+      incomplete: false,
+      headMoves: [],
+      undo: null,
+    };
+  }
+
+  /** How each file of a Turn stands now, against what the agent left. */
+  async function inspect(changes: readonly Change[]) {
+    const byFile = new Map<string, [Change, ...Change[]]>();
+    for (const change of changes) {
+      const key = joinPath(change.repo, change.path);
+      const earlier = byFile.get(key);
+      if (earlier === undefined) {
+        byFile.set(key, [change]);
+      } else {
+        earlier.push(change);
+      }
+    }
+    const files = await Promise.all(
+      [...byFile].map(async ([file, [first, ...rest]]) => {
+        const last = rest.at(-1) ?? first;
+        // Changed by someone else between two of the agent's changes.
+        const isMixed = rest.some(
+          ({ before }, index) =>
+            !isSameState(before, [first, ...rest][index]?.after ?? null),
+        );
+        const isBack = await isOnDisk(root, file, first.before);
+        const isAsLeft = !isMixed && (await isOnDisk(root, file, last.after));
+        return { file, first, last, isBack, isAsLeft };
+      }),
+    );
+    return {
+      toUndo: files.filter(({ isBack, isAsLeft }) => !isBack && isAsLeft),
+      changed: files
+        .filter(({ isBack, isAsLeft }) => !isBack && !isAsLeft)
+        .map(({ file }) => file),
+    };
+  }
+
+  type ToUndo = Awaited<ReturnType<typeof inspect>>["toUndo"];
+
+  /** Throws unless everything needed to restore `files` is still there. */
+  async function sizesOf(files: ToUndo): Promise<Map<string, number>> {
+    const sizes = new Map<string, number>();
+    for (const repo of new Set(files.map(({ first }) => first.repo))) {
+      const oids = files.flatMap(({ first }) =>
+        first.repo === repo && first.before !== null ? [first.before.oid] : [],
+      );
+      const found = await (await repoAt(repo)).sizesOf(oids);
+      const missing = oids.filter((oid) => !found.has(oid)).length;
+      if (missing > 0) {
+        throw new Error(
+          `${missing} of the recorded files are gone, so nothing was changed.`,
+        );
+      }
+      for (const [oid, size] of found) {
+        sizes.set(oid, size);
+      }
+    }
+    return sizes;
+  }
+
+  /** Puts `files` back, reading many contents at a time but not all at once. */
+  async function restoreAll(
+    files: ToUndo,
+    sizes: ReadonlyMap<string, number>,
+    onDone: (file: string, fate: Fate) => void,
+  ): Promise<void> {
+    const batches: ToUndo[] = [];
+    let batchBytes = 0;
+    for (const file of files) {
+      const size = sizes.get(file.first.before?.oid ?? "") ?? 0;
+      const batch = batches.at(-1);
+      if (
+        batch === undefined ||
+        batch[0]?.first.repo !== file.first.repo ||
+        batchBytes + size > RESTORE_BATCH_BYTES
+      ) {
+        batches.push([file]);
+        batchBytes = size;
+      } else {
+        batch.push(file);
+        batchBytes += size;
+      }
+    }
+    for (const batch of batches) {
+      const repo = batch[0]?.first.repo ?? "";
+      const contents = await (await repoAt(repo)).contentsOf(
+        batch.flatMap(({ first }) =>
+          first.before === null ? [] : [first.before.oid],
+        ),
+      );
+      for (const { file, first, last } of batch) {
+        const content =
+          first.before === null ? undefined : contents.get(first.before.oid);
+        const { before } = first;
+        if (before === null || content === undefined) {
+          continue;
+        }
+        // Checked again: the user may have saved it just now.
+        onDone(
+          file,
+          (await isOnDisk(root, file, last.after))
+            ? await attempt("restored", () =>
+                restoreFile(root, file, before, content, last.after),
+              )
+            : "kept",
+        );
+      }
+    }
+  }
+
+  async function undoTurn(
+    target: Turn,
+    confirmed: boolean,
+  ): Promise<UndoResult> {
+    const { toUndo, changed } = await inspect(
+      target.calls.flatMap(({ changes }) => changes),
+    );
+    if (changed.length > 0 && !confirmed) {
+      return {
+        outcome: "changed-since",
+        prompt: target.prompt,
+        changed,
+        undoable: toUndo.length,
+      };
+    }
+    const sizes = await sizesOf(toUndo);
+
+    // First, so that even an undo that is cut short can be reversed.
+    const files = new Map<string, string[]>();
+    for (const { first } of toUndo) {
+      files.set(first.repo, [...(files.get(first.repo) ?? []), first.path]);
+    }
+    const before = await takeSnapshot(files);
+    target.undo = {
+      at: now(),
+      finished: false,
+      trees: [...before.byRepo].map(([repo, { tree }]) => ({
+        repo,
+        before: tree,
+        after: tree,
+      })),
+      changes: [],
+    };
+    await save();
+
+    const fates = new Map<string, Fate>(changed.map((file) => [file, "kept"]));
+    // Deleting comes first: a folder may stand where a file was.
+    for (const change of toUndo.filter(({ first }) => first.before === null)) {
+      fates.set(
+        change.file,
+        (await isOnDisk(root, change.file, change.last.after))
+          ? await attempt("deleted", () => removeFile(root, change.file))
+          : "kept",
+      );
+    }
+    await restoreAll(
+      toUndo.filter(({ first }) => first.before !== null),
+      sizes,
+      (file, fate) => fates.set(file, fate),
+    );
+
+    const after = await takeSnapshot(files);
+    if (before.coversAll === after.coversAll) {
+      const { recording } = await compare(before, after);
+      target.undo = { at: now(), finished: true, ...recording };
+    } else {
+      target.undo = { ...target.undo, finished: true };
+    }
+    for (const [file, fate] of fates) {
+      journal.untold[file] = fate;
+    }
+    await save();
+
+    const withFate = (fate: Fate) =>
+      [...fates].flatMap(([file, its]) => (its === fate ? [file] : [])).sort();
+    const later = journal.turns.slice(journal.turns.indexOf(target));
+    return {
+      outcome: "undone",
+      prompt: target.prompt,
+      restored: withFate("restored"),
+      deleted: withFate("deleted"),
+      kept: withFate("kept"),
+      failed: withFate("failed"),
+      uncovered: [...new Set(target.uncovered)].sort(),
+      incomplete: later.some(
+        ({ incomplete, undo }) =>
+          incomplete && (undo === null || undo === target.undo),
+      ),
+      commits: await commitsOf(target),
+    };
+  }
+
+  async function commitsOf({ headMoves }: Turn): Promise<string[]> {
+    const found = await Promise.all(
+      [...new Set(headMoves.map(({ repo }) => repo))].map(async (repo) => {
+        const moves = headMoves.filter((move) => move.repo === repo);
+        const first = moves[0];
+        const last = moves.at(-1);
+        return first === undefined || last === undefined
+          ? []
+          : (await repoAt(repo))
+              .commitsBetween(first.from, last.to)
+              .catch(() => []);
+      }),
+    );
+    return found.flat();
+  }
+
+  return {
+    /** Call it when the user sends a message: what follows is a new Turn. */
+    beginTurn(prompt: string): void {
+      turn = startTurn(prompt);
+      if (!isEnabled) {
+        notice("no-git");
+        return;
+      }
+      // Ahead of the first tool, which would otherwise wait for it.
+      enqueue(async () => {
+        await cleanUpIfDue().catch(() => {});
+        await takeSnapshot(new Map());
+      }).catch(() => notice("snapshot-failed"));
+    },
+
+    /**
+     * Runs a tool and records the files it changes. The tool runs, and its
+     * result or error comes back, even when recording fails.
+     */
+    async record<T>(
+      tool: string,
+      input: unknown,
+      run: () => Promise<T>,
+    ): Promise<T> {
+      const target = filesChangedBy(root, tool, input);
+      if (target === null || !isEnabled) {
+        return run();
+      }
+      const startedIn = turn ?? startTurn("");
+      turn = startedIn;
+
+      return enqueue(async () => {
+        const entry = inJournal(startedIn);
+        const wasIncomplete = entry.incomplete;
+        const before = await takeSnapshot(byRepository(target.files)).catch(
+          () => null,
+        );
+        // In case the process ends before the tool does.
+        entry.incomplete = true;
+        await save().catch(() => {});
+        try {
+          return await run();
+        } finally {
+          await finishCall(entry, before, target, wasIncomplete);
+        }
+      });
+    },
+
+    /**
+     * Undoes the latest Turn that changed files and wasn't undone yet. If some
+     * of them changed since, it does nothing until called with `confirmed`,
+     * and then leaves those alone.
+     *
+     * It restores files only. Commits, installs and migrations stay.
+     */
+    undo({
+      confirmed = false,
+    }: {
+      confirmed?: boolean;
+    } = {}): Promise<UndoResult> {
+      if (!isEnabled) {
+        return Promise.resolve({ outcome: "no-git" });
+      }
+      return enqueue(async () => {
+        const oldest = now() - limits.maxAgeMs;
+        const target = journal.turns.findLast(
+          ({ calls, uncovered, undo, startedAt }) =>
+            (calls.length > 0 || uncovered.length > 0) &&
+            undo?.finished !== true &&
+            startedAt >= oldest,
+        );
+        return target === undefined
+          ? { outcome: "nothing-to-undo" }
+          : undoTurn(target, confirmed);
+      });
+    },
+
+    /** What was undone since the last message, for the next one; once. */
+    takeNote(): UndoNote | null {
+      const files = Object.entries(journal.untold).sort(([a], [b]) =>
+        a < b ? -1 : 1,
+      );
+      if (files.length === 0) {
+        return null;
+      }
+      journal.untold = {};
+      enqueue(save).catch(() => {});
+      const withFate = (fate: Fate) =>
+        files.flatMap(([file, its]) => (its === fate ? [file] : []));
+      return {
+        restored: listFiles(withFate("restored")),
+        deleted: listFiles(withFate("deleted")),
+        kept: listFiles([...withFate("kept"), ...withFate("failed")].sort()),
+      };
+    },
+
+    /** Deletes what is too old, or over the disk limit. Runs by itself too. */
+    cleanUp: () => enqueue(cleanUp),
+
+    /** Synchronous, so it can run while the process exits. */
+    close: closeRepos,
+  };
+}
+
+/** One file that can't be undone must not stop the others. */
+async function attempt(fate: Fate, work: () => Promise<void>): Promise<Fate> {
+  try {
+    await work();
+    return fate;
+  } catch {
+    return "failed";
+  }
+}
+
+function isSameState(a: FileChange["before"], b: FileChange["before"]) {
+  return a === null || b === null
+    ? a === b
+    : a.oid === b.oid && a.mode === b.mode && a.permissions === b.permissions;
+}
+
+function joinPath(repo: string, file: string): string {
+  return repo === "" ? file : `${repo}/${file}`;
+}
+
+function isWithin(folder: string, file: string): boolean {
+  const relative = path.relative(folder, file);
+  return !relative.startsWith("..") && !path.isAbsolute(relative);
+}

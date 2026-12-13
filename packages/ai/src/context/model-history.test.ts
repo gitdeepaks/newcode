@@ -116,3 +116,36 @@ Everything you did before this point was in Build mode and was allowed there, so
   // Notes go inside a message, so stored compactions still find their place.
   expect(anchors).toEqual(plain.anchors);
 });
+
+test("what the user undid is told before their next message", async () => {
+  const { messages } = await toModelHistory([
+    ...conversation,
+    {
+      id: "u2",
+      role: "user",
+      parts: [
+        {
+          type: "data-undo",
+          data: {
+            restored: { paths: ["a.ts", "b.ts"], total: 12 },
+            deleted: { paths: ["new.ts"], total: 1 },
+            kept: { paths: [], total: 0 },
+          },
+        },
+        { type: "text", text: "Try again" },
+      ],
+    },
+  ]);
+  const last = messages.at(-1);
+  const texts = Array.isArray(last?.content)
+    ? last.content.map((part) => (part.type === "text" ? part.text : ""))
+    : [];
+
+  expect(texts).toHaveLength(2);
+  expect(texts[0]).toContain(
+    "Back to how they were before you changed them: a.ts, b.ts, and 10 more.",
+  );
+  expect(texts[0]).toContain("Created by you, now deleted: new.ts.");
+  expect(texts[0]).not.toContain("Not undone");
+  expect(texts[1]).toBe("Try again");
+});

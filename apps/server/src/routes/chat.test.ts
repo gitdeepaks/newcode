@@ -414,6 +414,27 @@ test("the model is told when the new message switches mode", async () => {
   expect(lastRequest.messages).toMatch(/plan mode/i);
 });
 
+test("the model is told what the user undid", async () => {
+  replies = [says(1_000, 10)];
+  const none = { paths: [], total: 0 };
+  function undid(restored: unknown) {
+    const data = { restored, deleted: none, kept: none };
+    return {
+      id: "u1",
+      role: "user",
+      parts: [
+        { type: "data-undo", data },
+        { type: "text", text: "Go" },
+      ],
+    };
+  }
+
+  await readReply(await chat([undid({ paths: ["src/a.ts"], total: 1 })]));
+
+  expect(lastRequest.messages).toMatch(/undid file changes.*src\/a\.ts/s);
+  expect((await chat([undid("everything")])).status).toBe(400);
+});
+
 test("a session refuses turns past its budget until it is raised", async () => {
   const budget = `/sessions/${sessionId}/budget`;
   expect(

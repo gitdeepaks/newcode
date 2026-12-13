@@ -30,6 +30,7 @@ import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useCompactSession } from "../hooks/use-compact-session";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useSessionBudget } from "../hooks/use-session-budget";
+import { useUndo } from "../hooks/use-undo";
 import { client, getAuthHeaders } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
@@ -118,6 +119,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     });
   }, [sessionId]);
 
+  const { checkpoints, undoing, undo } = useUndo(sessionId);
+
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
   // through a ref. The factory captures the ref's getter; the assignment
@@ -129,13 +132,14 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       createOnToolCall<CodingAgentUIMessage>({
         workspaceRoot,
         mode,
+        checkpoints,
         getAddToolOutput: () => {
           const fn = addToolOutputRef.current;
           if (!fn) throw new Error("addToolOutput not bound yet");
           return fn;
         },
       }),
-    [mode],
+    [mode, checkpoints],
   );
 
   const loadRecommendedNextPrompt = useCallback(
@@ -234,6 +238,10 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       void compact({ messages, mode, modelId });
       return;
     }
+    if (command.name === "/undo") {
+      void undo();
+      return;
+    }
     handleCommand(command);
   }
 
@@ -248,9 +256,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       pendingMessageModeRef.current = modeRef.current;
       pendingMessageModelRef.current = modelIdRef.current;
       pendingMessageStartedAtRef.current = Date.now();
-      void sendMessage({ text });
+      checkpoints.beginTurn(text);
+      const parts: CodingAgentUIMessage["parts"] = [{ type: "text", text }];
+      const undone = checkpoints.takeNote();
+      if (undone !== null) {
+        parts.unshift({ type: "data-undo", data: undone });
+      }
+      void sendMessage({ parts });
     },
-    [sendMessage],
+    [sendMessage, checkpoints],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is a deliberate trigger; switching sessions clears suggestion state.
@@ -581,6 +595,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                 />
               ))}
 
+              {undoing ? <BusyIndicator label="Undoing..." /> : null}
+
               {status === "submitted" || compacting ? (
                 <BusyIndicator
                   label={
@@ -625,7 +641,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         <PromptTextArea
           width={composerWidth}
           clearOnSubmit
-          disabled={isBusy || compacting || !hydrated}
+          disabled={isBusy || compacting || undoing || !hydrated}
           placeholder={recommendedPrompt || "Send a message…"}
           mode={mode}
           modelId={modelId}
