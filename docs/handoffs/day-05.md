@@ -129,9 +129,14 @@ Added 2026-12-13. Not built yet, on purpose.
    server, but nobody runs its migrations: three had to be applied by hand
    before a merge in two days (`token_usage`, `turn_billing`,
    `usage_reported_at`). Forget one, and every chat request fails until it runs.
-   - Railway also deploys a preview server for each PR. Check which database
-     those use first: if it is production's, the command would apply a PR's
-     migration before anyone has approved it. Run it only in production then.
+   - Railway also deploys a preview server for each PR, and it uses
+     production's database. With the command in place, opening a PR would apply
+     its migration to production before anyone has approved it. So, in this
+     order:
+     1. **Give previews their own database**, e.g. a Neon branch for each PR
+        that is deleted with it.
+     2. **Check it on a PR**: its preview's `DATABASE_URL` isn't production's.
+     3. **Only then add the pre-deploy command.**
    - The old server keeps running while the new one starts, so a migration must
      still work for the code before it. All three did.
 2. **Concurrent turns can overdraw.** Each turn checks the full balance, then
