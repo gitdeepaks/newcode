@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@newcode/shared": "workspace:*",
     "ai": "^7.1.5",
     "newcode-ai": "workspace:*",
     "zod": "^4.4.3"

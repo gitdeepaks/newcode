@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import { ZodError } from "zod";
 import { createRunTool } from "./client";
 
@@ -198,6 +199,7 @@ describe("git_status", () => {
   test("names the branch of a repository without commits", async () => {
     const init = Bun.spawn(["git", "init", "-q", "-b", "main"], {
       cwd: workspace,
+      env: withoutGitEnv(),
     });
     expect(await init.exited).toBe(0);
     await writeWorkspaceFile("a.txt", "a");

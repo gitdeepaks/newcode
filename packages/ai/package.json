@@ -15,6 +15,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@newcode/shared": "workspace:*",
     "@types/bun": "latest",
     "typescript": "^5.9.3"
   },

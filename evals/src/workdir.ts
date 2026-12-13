@@ -1,6 +1,7 @@
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import type { EvalTask } from "./task";
 
 /**
@@ -37,6 +38,7 @@ async function git(cwd: string, args: string[]): Promise<void> {
   const proc = Bun.spawn({
     cmd: ["git", ...GIT_OVERRIDES, ...args],
     cwd,
+    env: withoutGitEnv(),
     stdout: "ignore",
     stderr: "pipe",
   });
