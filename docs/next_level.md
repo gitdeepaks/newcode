@@ -314,7 +314,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
 3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and built as it says.
 4. **Permissions** (Day 6). Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
 5. **Then:**
-   - first, Railway's pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
+   - first, a separate database for Railway's PR previews, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
    - a Windows test;
    - internal items: credit reservation, the low-balance warning and `GIT_DIR` detection (`day-05.md`, backlog 2, 3 and 5); removing `db:push`, and `~` on the context meter's estimate (`day-04.md`, backlog 2 and 3).
