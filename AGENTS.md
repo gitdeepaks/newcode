@@ -17,6 +17,7 @@
 - Tools execute in the CLI, not on the server: the server's agent declares tools without `execute`, and the CLI runs them through `useChat` `onToolCall`. To add a tool, change `packages/ai/src/tools/specs.ts` → `runners.ts` → `registry.ts` → the mode's `allowedTools` in `modes/index.ts` → `apps/cli/src/lib/tool-summary.ts`.
 - `@newcode/db` is Prisma 7 on PostgreSQL; the client is generated into the ignored `packages/db/generated` (on install and by `bun run db:generate`). After editing `schema.prisma`, add a migration under `packages/db/prisma/migrations` (applied with `bun run db:deploy`) and run `db:generate` before typechecking.
 - `@newcode/payments` wraps Polar credits; get the service from `getPaymentsService()` in `apps/server/src/lib/payments.ts` instead of constructing a Polar client.
+- Billing lives in `apps/server/src/lib/billing.ts` (ADR-0005): every model call must leave a `UsageRecord`, and Polar gets one event per turn.
 - The `dev`/`start` scripts load the root `.env` into both apps, so the CLI process (and its `bash` tool) currently sees server secrets. Never print or log env values.
 
 ## API Requests
@@ -78,7 +79,7 @@ Single-context: `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/agent
 
 - Before declaring work done, run `bun run verify` from the repo root: `bun run check` (server, CLI and every package), `bun run lint` (Biome lint, format and import order), `bun test`, then both builds. All must pass.
 - `bun run format` applies Biome fixes. Biome's `a11y` rules are off for `apps/cli` because OpenTUI elements are not DOM.
-- Tests are `*.test.ts` files next to the module they cover; run one with `bun test <path>`. Test public interfaces against real temp directories; don't mock internals.
+- Tests are `*.test.ts` files next to the module they cover; run one with `bun test <path>`. Test public interfaces against real temp directories; don't mock internals. Tests that need the database await `startTestDatabase()` from `@newcode/db/testing` (in-memory Postgres, real migrations) before they `await import` anything that loads `@newcode/db`; see `apps/server/src/routes/chat.test.ts`.
 - CI (`.github/workflows/ci.yml`) runs the same steps on every PR and on pushes to `master`. A Husky pre-commit hook runs lint-staged (Biome on staged files), `bun run check` and `bun test`.
 - Agents in Claude Code are blocked by `.claude/hooks/block-dangerous-git.sh` from force pushes, direct pushes to `master`/`main`, `reset --hard`, `clean -f`, `branch -D`, and `checkout .`/`restore .`. Push feature branches and open a PR.
 - Build output goes to ignored `dist/` directories.
