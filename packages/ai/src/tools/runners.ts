@@ -120,7 +120,8 @@ export async function editFile(
 
     const updated = input.replaceAll
       ? original.split(input.oldString).join(input.newString)
-      : original.replace(input.oldString, input.newString);
+      : // A function, since `replace` gives `$&` and `$$` in a string meaning.
+        original.replace(input.oldString, () => input.newString);
 
     await replaceFile(realPath, updated);
     return { replacements: input.replaceAll ? occurrences : 1 };

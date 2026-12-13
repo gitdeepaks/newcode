@@ -163,6 +163,20 @@ describe("edit_file", () => {
 
     await expect(attempt).rejects.toThrow("oldString not found in a.ts");
   });
+
+  test("inserts newString as it is, special replacement patterns included", async () => {
+    await writeWorkspaceFile("a.ts", "const price = OLD;\n");
+
+    await buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "OLD",
+      newString: '`$${amount}` + "$&"',
+    });
+
+    expect(await readWorkspaceFile("a.ts")).toBe(
+      'const price = `$${amount}` + "$&";\n',
+    );
+  });
 });
 
 describe("writes to the same file at the same time", () => {
