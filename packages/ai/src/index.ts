@@ -9,6 +9,7 @@ export {
   parseChatError,
 } from "./chat-error";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
+export { creditsForUsage, formatCredits } from "./credits";
 export { INIT_MODE, INIT_PROMPT } from "./init-prompt";
 export {
   getSystemInstructions,

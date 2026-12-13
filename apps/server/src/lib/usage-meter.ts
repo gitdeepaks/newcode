@@ -1,4 +1,4 @@
-import type { LanguageModelUsage } from "ai";
+import type { LanguageModelUsage, TextStreamPart, ToolSet } from "ai";
 import {
   addUsage,
   type CodingModelConfig,
@@ -6,7 +6,20 @@ import {
   NO_USAGE,
   type TokenUsage,
   toTokenUsage,
+  usageCostUsd,
 } from "newcode-ai";
+
+/** Parts that only arrive once the provider is answering a call. */
+const ANSWER_PARTS = new Set([
+  "reasoning-start",
+  "reasoning-delta",
+  "text-start",
+  "text-delta",
+  "tool-input-start",
+  "tool-input-delta",
+]);
+
+const CHARS_PER_TOKEN = 4;
 
 /**
  * Adds up one chat request's model calls. A reply spans many requests (one
@@ -18,29 +31,94 @@ export function createUsageMeter({
   previousUsage,
   previousSessionCostUsd,
   compactionId,
+  context,
 }: {
   model: CodingModelConfig;
   previousUsage: TokenUsage;
   previousSessionCostUsd: number;
   compactionId: string | null;
+  /** The size of the history sent, for calls that end without a count. */
+  context: {
+    tokens: number;
+    /** How much of it earlier calls already sent, so is likely cached. */
+    seenTokens: number;
+  };
 }) {
   let requestUsage = NO_USAGE;
+  let callContext = context;
+  /** The call under way, once the provider has started answering it. */
+  let openCall: { outputChars: number } | null = null;
+
+  function record(usage: LanguageModelUsage): MessageMetadata {
+    const call = toTokenUsage(usage, model);
+    const contextTokens = call.inputTokens + call.outputTokens;
+    requestUsage = addUsage(requestUsage, call);
+    callContext = { tokens: contextTokens, seenTokens: contextTokens };
+    openCall = null;
+    return {
+      usage: addUsage(previousUsage, requestUsage),
+      contextTokens,
+      sessionCostUsd: previousSessionCostUsd + requestUsage.costUsd,
+      compactionId,
+    };
+  }
 
   return {
-    /** Counts a finished model call; returns the reply's new metadata. */
-    record(usage: LanguageModelUsage): MessageMetadata {
-      const call = toTokenUsage(usage, model);
-      requestUsage = addUsage(requestUsage, call);
-      return {
-        usage: addUsage(previousUsage, requestUsage),
-        contextTokens: call.inputTokens + call.outputTokens,
-        sessionCostUsd: previousSessionCostUsd + requestUsage.costUsd,
-        compactionId,
-      };
+    /**
+     * Watches every part of the stream. Returns the reply's new metadata
+     * when a model call has finished.
+     */
+    track<TOOLS extends ToolSet>(
+      part: TextStreamPart<TOOLS>,
+    ): MessageMetadata | undefined {
+      if (part.type === "finish-step") {
+        return record(part.usage);
+      }
+      if (ANSWER_PARTS.has(part.type)) {
+        openCall ??= { outputChars: 0 };
+        openCall.outputChars += streamedChars(part);
+      }
+      return undefined;
     },
-    /** What this request alone used. */
+    /** What this request's finished calls used. */
     requestUsage: () => requestUsage,
     /** What the whole reply has used so far. */
     messageUsage: () => addUsage(previousUsage, requestUsage),
+    /**
+     * An estimate for a call cut off after the provider began to answer:
+     * it bills for one, but reports no count. Null if there is none. It
+     * leans low: the system prompt and hidden reasoning aren't counted, and
+     * history sent before is priced as cached.
+     */
+    interruptedUsage(): TokenUsage | null {
+      if (openCall === null) {
+        return null;
+      }
+      const tokens = {
+        inputTokens: callContext.tokens,
+        cachedInputTokens: Math.min(callContext.seenTokens, callContext.tokens),
+        cacheWriteTokens: 0,
+        outputTokens: Math.ceil(openCall.outputChars / CHARS_PER_TOKEN),
+      };
+      return {
+        ...tokens,
+        reasoningTokens: 0,
+        costUsd: usageCostUsd(model.pricing, tokens),
+      };
+    },
   };
+}
+
+function streamedChars<TOOLS extends ToolSet>(
+  part: TextStreamPart<TOOLS>,
+): number {
+  switch (part.type) {
+    case "text-delta":
+    case "reasoning-delta":
+      return part.text.length;
+    case "tool-input-delta":
+      return part.delta.length;
+    default:
+      return 0;
+  }
 }

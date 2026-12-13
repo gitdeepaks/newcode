@@ -1,15 +1,11 @@
 import type { Polar } from "@polar-sh/sdk";
 import { z } from "zod";
 import type {
-  AssertHasCreditsInput,
-  CanStartGenerationInput,
   CreditBalance,
   GetCreditBalanceInput,
   IngestUsageInput,
-  IngestUsageResult,
   PaymentsConfig,
 } from "./types";
-import { InsufficientCreditsError } from "./types";
 
 const metadataSchema = z.record(
   z.string(),
@@ -21,7 +17,8 @@ const ingestUsageSchema = z.object({
     .string()
     .trim()
     .min(1, "externalCustomerId is required"),
-  credits: z.number().int().positive().default(1),
+  credits: z.number().int().positive(),
+  eventId: z.string().min(1),
   metadata: metadataSchema.optional(),
 });
 
@@ -32,23 +29,16 @@ const getCreditBalanceSchema = z.object({
     .min(1, "externalCustomerId is required"),
 });
 
-const assertHasCreditsSchema = z.object({
-  externalCustomerId: z
-    .string()
-    .trim()
-    .min(1, "externalCustomerId is required"),
-  requiredCredits: z.number().int().positive().default(1),
-});
-
 export async function ingestUsage(
   client: Polar,
   input: IngestUsageInput,
-): Promise<IngestUsageResult> {
+): Promise<void> {
   const parsed = ingestUsageSchema.parse(input);
-  const event = await client.events.ingest({
+  await client.events.ingest({
     events: [
       {
         name: "newcode_usage",
+        externalId: parsed.eventId,
         externalCustomerId: parsed.externalCustomerId,
         metadata: {
           ...parsed.metadata,
@@ -57,8 +47,6 @@ export async function ingestUsage(
       },
     ],
   });
-
-  return "id" in event && typeof event.id === "string" ? { id: event.id } : {};
 }
 
 export async function getCreditBalance(
@@ -83,32 +71,4 @@ export async function getCreditBalance(
     used: meter.consumedUnits,
     remaining: meter.balance,
   };
-}
-
-export async function assertHasCredits(
-  client: Polar,
-  config: PaymentsConfig,
-  input: AssertHasCreditsInput,
-): Promise<CreditBalance> {
-  const parsed = assertHasCreditsSchema.parse(input);
-  const balance = await getCreditBalance(client, config, {
-    externalCustomerId: parsed.externalCustomerId,
-  });
-
-  if (balance.remaining < parsed.requiredCredits) {
-    throw new InsufficientCreditsError(balance, parsed.requiredCredits);
-  }
-
-  return balance;
-}
-
-export async function canStartGeneration(
-  client: Polar,
-  config: PaymentsConfig,
-  input: CanStartGenerationInput,
-): Promise<CreditBalance> {
-  return assertHasCredits(client, config, {
-    externalCustomerId: input.externalCustomerId,
-    requiredCredits: 1,
-  });
 }

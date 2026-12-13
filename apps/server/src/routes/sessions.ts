@@ -3,17 +3,18 @@ import { prisma } from "@newcode/db";
 import { Hono } from "hono";
 import { isEmptyMessage } from "newcode-ai";
 import { z } from "zod";
+import { sessionSpentCredits } from "../lib/billing";
 import { fromDbMode } from "../lib/mode-mapping";
+import { SESSION_TITLE_SELECT, sessionTitle } from "../lib/session-title";
 import type { AuthVariables } from "../middleware/auth";
 
+/** Fits the database's integer column, with room to spare. */
+const MAX_BUDGET_CREDITS = 1_000_000;
+
 const sessionParamSchema = z.object({ id: z.string().min(1) });
-const messagePreviewPayloadSchema = z.object({
-  parts: z.array(
-    z.object({
-      type: z.literal("text"),
-      text: z.string().trim().min(1),
-    }),
-  ),
+const budgetRequestSchema = z.object({
+  /** Null removes the budget. */
+  budgetCredits: z.number().int().positive().max(MAX_BUDGET_CREDITS).nullable(),
 });
 
 export const sessionRoutes = new Hono<AuthVariables>()
@@ -23,26 +24,13 @@ export const sessionRoutes = new Hono<AuthVariables>()
     const sessions = await prisma.session.findMany({
       where: { userId },
       orderBy: { updatedAt: "desc" },
-      select: {
-        id: true,
-        title: true,
-        updatedAt: true,
-        messages: {
-          where: { role: "user" },
-          orderBy: { createdAt: "asc" },
-          take: 1,
-          select: { payload: true },
-        },
-      },
+      select: { id: true, updatedAt: true, ...SESSION_TITLE_SELECT },
     });
 
     return c.json({
       sessions: sessions.map((session) => ({
         id: session.id,
-        title: getSessionTitle(
-          session.title,
-          getMessagePreview(session.messages[0]?.payload),
-        ),
+        title: sessionTitle(session),
         updatedAt: session.updatedAt,
       })),
     });
@@ -84,21 +72,41 @@ export const sessionRoutes = new Hono<AuthVariables>()
           payload: m.payload,
         })),
     });
-  });
-
-function getMessagePreview(payload: unknown) {
-  const result = messagePreviewPayloadSchema.safeParse(payload);
-  if (!result.success) {
-    return null;
-  }
-
-  return result.data.parts[0]?.text ?? null;
-}
-
-function getSessionTitle(title: string | null, messagePreview: string | null) {
-  if (title && title !== "Session") {
-    return title;
-  }
-
-  return messagePreview ?? title;
-}
+  })
+  .get("/:id/budget", zValidator("param", sessionParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
+    const session = await prisma.session.findFirst({
+      where: { id, userId: c.get("userId") },
+      select: { budgetCredits: true },
+    });
+    if (!session) {
+      return c.json({ error: "Session not found" }, 404);
+    }
+    return c.json(
+      {
+        budgetCredits: session.budgetCredits,
+        spentCredits: await sessionSpentCredits(id),
+      },
+      200,
+    );
+  })
+  .put(
+    "/:id/budget",
+    zValidator("param", sessionParamSchema),
+    zValidator("json", budgetRequestSchema),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const { budgetCredits } = c.req.valid("json");
+      const { count } = await prisma.session.updateMany({
+        where: { id, userId: c.get("userId") },
+        data: { budgetCredits },
+      });
+      if (count === 0) {
+        return c.json({ error: "Session not found" }, 404);
+      }
+      return c.json(
+        { budgetCredits, spentCredits: await sessionSpentCredits(id) },
+        200,
+      );
+    },
+  );

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { InferUIMessageChunk } from "ai";
+import type { FinishReason, InferUIMessageChunk } from "ai";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
-import { chatErrorStatus, openChatStream } from "./chat-stream";
+import { chatErrorStatus, isTurnOver, openChatStream } from "./chat-stream";
 
 type Chunk = InferUIMessageChunk<CodingAgentUIMessage>;
 
@@ -56,6 +56,66 @@ describe("openChatStream", () => {
     if (opened.ok) {
       expect(await readAll(opened.stream)).toEqual(chunks);
     }
+  });
+});
+
+describe("isTurnOver", () => {
+  const toolCall: CodingAgentUIMessage["parts"][number] = {
+    type: "tool-read_file",
+    toolCallId: "c1",
+    state: "input-available",
+    input: { path: "a.ts" },
+  };
+  const text: CodingAgentUIMessage["parts"][number] = {
+    type: "text",
+    text: "Done",
+  };
+  function message(
+    ...parts: CodingAgentUIMessage["parts"]
+  ): CodingAgentUIMessage {
+    return { id: "a1", role: "assistant", parts };
+  }
+
+  test("no, while the last step waits for tool results", () => {
+    expect(
+      isTurnOver({
+        responseMessage: message({ type: "step-start" }, text, toolCall),
+        isAborted: false,
+        finishReason: "tool-calls",
+      }),
+    ).toBe(false);
+  });
+
+  test("yes, when only an earlier step called tools", () => {
+    expect(
+      isTurnOver({
+        responseMessage: message(
+          { type: "step-start" },
+          toolCall,
+          { type: "step-start" },
+          text,
+        ),
+        isAborted: false,
+        finishReason: "stop",
+      }),
+    ).toBe(true);
+  });
+
+  test.each<{
+    name: string;
+    isAborted: boolean;
+    finishReason?: FinishReason;
+  }>([
+    { name: "stopped", isAborted: true },
+    { name: "failed", isAborted: false, finishReason: "error" },
+  ])("yes, when it was $name at a tool call", ({ isAborted, finishReason }) => {
+    expect(
+      isTurnOver({
+        responseMessage: message({ type: "step-start" }, toolCall),
+        isAborted,
+        finishReason,
+      }),
+    ).toBe(true);
   });
 });
 

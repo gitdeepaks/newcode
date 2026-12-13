@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
-import type { LanguageModelUsage } from "ai";
+import { describe, expect, test } from "bun:test";
+import type { LanguageModelUsage, TextStreamPart, ToolSet } from "ai";
 import { getCodingModel, NO_USAGE } from "newcode-ai";
 import { createUsageMeter } from "./usage-meter";
 
-function call(input: number, output: number): LanguageModelUsage {
+const NO_CONTEXT = { tokens: 0, seenTokens: 0 };
+
+function usage(input: number, output: number): LanguageModelUsage {
   return {
     inputTokens: input,
     inputTokenDetails: {
@@ -14,6 +16,28 @@ function call(input: number, output: number): LanguageModelUsage {
     outputTokens: output,
     outputTokenDetails: { textTokens: output, reasoningTokens: 0 },
     totalTokens: input + output,
+  };
+}
+
+/** A model call that ran to its end. */
+function finished(input: number, output: number): TextStreamPart<ToolSet> {
+  return {
+    type: "finish-step",
+    response: { id: "r", modelId: "m", timestamp: new Date(0), headers: {} },
+    usage: usage(input, output),
+    performance: {
+      effectiveOutputTokensPerSecond: 0,
+      outputTokensPerSecond: undefined,
+      inputTokensPerSecond: undefined,
+      effectiveTotalTokensPerSecond: 0,
+      stepTimeMs: 0,
+      responseTimeMs: 0,
+      toolExecutionMs: {},
+      timeToFirstOutputMs: undefined,
+    },
+    finishReason: "stop",
+    rawFinishReason: "end_turn",
+    providerMetadata: undefined,
   };
 }
 
@@ -29,12 +53,16 @@ test("adds each call to the reply and the session, and reports the last call's s
     },
     previousSessionCostUsd: 2,
     compactionId: "c1",
+    context: NO_CONTEXT,
   });
 
   // 10,000 × $0.10/M + 1,000 × $0.50/M = $0.0015.
-  meter.record(call(10_000, 1_000));
+  meter.track(finished(10_000, 1_000));
   // 12,000 × $0.10/M + 2,000 × $0.50/M = $0.0022.
-  const metadata = meter.record(call(12_000, 2_000));
+  const metadata = meter.track(finished(12_000, 2_000));
+  if (metadata === undefined) {
+    throw new Error("a finished call reports metadata");
+  }
 
   expect(metadata.contextTokens).toBe(14_000);
   expect(metadata.usage.inputTokens).toBe(422_000);
@@ -53,8 +81,51 @@ test("a request that never reached the model leaves the totals alone", () => {
     previousUsage: NO_USAGE,
     previousSessionCostUsd: 0,
     compactionId: null,
+    context: NO_CONTEXT,
   });
 
   expect(meter.requestUsage().costUsd).toBe(0);
   expect(meter.messageUsage()).toEqual(NO_USAGE);
+});
+
+describe("interruptedUsage", () => {
+  function meter() {
+    return createUsageMeter({
+      model: getCodingModel("claude-sonnet-5-5"),
+      previousUsage: NO_USAGE,
+      previousSessionCostUsd: 0,
+      compactionId: null,
+      context: { tokens: 50_000, seenTokens: 40_000 },
+    });
+  }
+
+  test("prices a call cut off midway: what was sent before as cached", () => {
+    const usageMeter = meter();
+    usageMeter.track({ type: "text-start", id: "t" });
+    usageMeter.track({ type: "text-delta", id: "t", text: "x".repeat(4_000) });
+
+    // 10,000 × $2/M + 40,000 × $0.10/M + 1,000 × $10/M
+    // = $0.02 + $0.004 + $0.01 = $0.034
+    expect(usageMeter.interruptedUsage()).toEqual({
+      inputTokens: 50_000,
+      cachedInputTokens: 40_000,
+      cacheWriteTokens: 0,
+      outputTokens: 1_000,
+      reasoningTokens: 0,
+      costUsd: 0.034,
+    });
+    // An estimate never counts as measured.
+    expect(usageMeter.requestUsage()).toEqual(NO_USAGE);
+  });
+
+  test("is null when the provider never answered, or the call finished", () => {
+    const usageMeter = meter();
+    usageMeter.track({ type: "start" });
+    usageMeter.track({ type: "abort" });
+    expect(usageMeter.interruptedUsage()).toBeNull();
+
+    usageMeter.track({ type: "text-start", id: "t" });
+    usageMeter.track(finished(1_000, 10));
+    expect(usageMeter.interruptedUsage()).toBeNull();
+  });
 });
