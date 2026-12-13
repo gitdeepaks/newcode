@@ -49,4 +49,15 @@ describe("describeChatError", () => {
         "This conversation no longer fits the model's context window. Run /compact to summarize it, or start a new session with /new.",
     });
   });
+
+  test("says how many credits are needed and how many are left", () => {
+    expect(
+      describeChatError({
+        kind: "insufficient_credits",
+        requiredCredits: 79,
+        remainingCredits: 50,
+        message: "Insufficient credits",
+      }).description,
+    ).toStartWith("This needs 79 credits available and you have 50.");
+  });
 });

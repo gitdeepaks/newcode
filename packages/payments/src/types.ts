@@ -20,24 +20,13 @@ export type UsageMetadata = Record<string, string | number | boolean>;
 
 export type IngestUsageInput = {
   externalCustomerId: string;
-  credits?: number;
+  credits: number;
+  /** Polar counts an event id once, so sending it again is safe. */
+  eventId: string;
   metadata?: UsageMetadata;
 };
 
-export type IngestUsageResult = {
-  id?: string;
-};
-
 export type GetCreditBalanceInput = {
-  externalCustomerId: string;
-};
-
-export type AssertHasCreditsInput = {
-  externalCustomerId: string;
-  requiredCredits?: number;
-};
-
-export type CanStartGenerationInput = {
   externalCustomerId: string;
 };
 
@@ -52,20 +41,5 @@ export type PaymentsService = {
     input: CreateCreditCheckoutInput,
   ): Promise<CreateCreditCheckoutResult>;
   getCreditBalance(input: GetCreditBalanceInput): Promise<CreditBalance>;
-  assertHasCredits(input: AssertHasCreditsInput): Promise<CreditBalance>;
-  canStartGeneration(input: CanStartGenerationInput): Promise<CreditBalance>;
-  ingestUsage(input: IngestUsageInput): Promise<IngestUsageResult>;
+  ingestUsage(input: IngestUsageInput): Promise<void>;
 };
-
-export class InsufficientCreditsError extends Error {
-  readonly code = "INSUFFICIENT_CREDITS";
-  readonly balance: CreditBalance;
-
-  constructor(balance: CreditBalance, requiredCredits: number) {
-    super(
-      `Insufficient credits: ${requiredCredits} required, ${balance.remaining} remaining`,
-    );
-    this.name = "InsufficientCreditsError";
-    this.balance = balance;
-  }
-}

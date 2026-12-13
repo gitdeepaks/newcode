@@ -15,6 +15,7 @@ import { Hono } from "hono";
 import {
   allCodingTools,
   availableCodingModelIdSchema,
+  contextTokenBudget,
   getCodingModel,
   isEmptyMessage,
   messageMetadataSchema,
@@ -31,24 +32,35 @@ import {
   buildModelContext,
   type CodingAgentUIMessage,
   compactedHistory,
+  compactionModel,
   createCodingAgent,
   estimateContextTokens,
   generateRecommendedNextPrompt,
+  suggestionModel,
   toChatError,
 } from "newcode-ai/server";
 import { z } from "zod";
-import { chatErrorStatus, openChatStream } from "../lib/chat-stream";
+import {
+  admitSideCall,
+  admitTurn,
+  chargeTurn,
+  recordReplyUsage,
+  recordSideUsage,
+} from "../lib/billing";
+import {
+  chatErrorStatus,
+  isTurnOver,
+  openChatStream,
+} from "../lib/chat-stream";
 import {
   compactionFailedRecently,
   compactStoredSession,
   loadSessionHistory,
 } from "../lib/compaction";
 import { toDbMode } from "../lib/mode-mapping";
-import { getPaymentsService } from "../lib/payments";
 import { reportedContextTokens } from "../lib/stored-compaction";
 import { createUsageMeter } from "../lib/usage-meter";
 import type { AuthVariables } from "../middleware/auth";
-import { type CreditVariables, requireCredits } from "../middleware/credits";
 
 const chatParamSchema = z.object({ sessionId: z.string().min(1) });
 const chatRequestSchema = z.object({
@@ -68,10 +80,9 @@ const compactRequestSchema = placeholderRequestSchema;
 /** Below this, the summary `/compact` writes could outweigh what it saves. */
 const MIN_MANUAL_COMPACTION_TOKENS = 2_000;
 
-export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
+export const chatRoutes = new Hono<AuthVariables>()
   .post(
     "/:sessionId",
-    requireCredits(1),
     zValidator("param", chatParamSchema),
     zValidator("json", chatRequestSchema),
     async (c) => {
@@ -119,22 +130,46 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         );
       }
 
-      // Persist only the tail of the messages array — the rest is prior history
-      // already written on previous turns. Upsert keyed by UIMessage.id so a
-      // client retry stays idempotent.
-      const lastMessage = validation.data.at(-1);
-      if (lastMessage && lastMessage.role === "user") {
-        await prisma.message.upsert({
-          where: { id: lastMessage.id },
-          create: {
-            id: lastMessage.id,
-            sessionId: session.id,
-            role: MessageRole.user,
-            mode: toDbMode(mode),
-            payload: toJsonPayload(lastMessage),
+      // The turn is everything since the last user message, whose id names
+      // it: this request may start it or bring the results of a tool call.
+      const userMessage = validation.data.findLast(
+        (message) => message.role === "user",
+      );
+      if (userMessage === undefined) {
+        return c.json(
+          { error: "Invalid messages", message: "No user message" },
+          400,
+        );
+      }
+      const turnId = userMessage.id;
+      const refusal = await admitTurn(session, turnId, model);
+      if (refusal !== null) {
+        return c.json(refusal, chatErrorStatus(refusal));
+      }
+
+      // Persist only the user message — the rest is prior history already
+      // written on previous turns. Upsert keyed by UIMessage.id so a client
+      // retry stays idempotent.
+      const storedMessage = await prisma.message.upsert({
+        where: { id: turnId },
+        create: {
+          id: turnId,
+          sessionId: session.id,
+          role: MessageRole.user,
+          mode: toDbMode(mode),
+          payload: toJsonPayload(userMessage),
+        },
+        update: {},
+        select: { sessionId: true },
+      });
+      if (storedMessage.sessionId !== session.id) {
+        return c.json(
+          {
+            error: "Invalid messages",
+            message: "The user message belongs to another session",
           },
-          update: {},
-        });
+          400,
+        );
       }
 
       await prisma.sessionEvent.create({
@@ -171,11 +206,22 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         }
       }
 
+      const seenTokens = reportedContextTokens(validation.data, compaction);
       const usageMeter = createUsageMeter({
         model,
-        previousUsage: await storedUsage(session.id, lastMessage),
+        previousUsage: await storedUsage(session.id, validation.data.at(-1)),
         previousSessionCostUsd: sessionCostUsd,
         compactionId: compaction === null ? null : compaction.id,
+        context: {
+          tokens: Math.min(
+            estimateContextTokens(
+              compactedHistory(history.messages, compaction),
+              seenTokens,
+            ),
+            contextTokenBudget(model),
+          ),
+          seenTokens: seenTokens === null ? 0 : seenTokens,
+        },
       });
 
       const agent = createCodingAgent(mode, modelId, { projectContext });
@@ -194,10 +240,7 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         generateMessageId: generateId,
         // After each model call, so a turn stopped midway keeps the count
         // of the calls that finished.
-        messageMetadata: ({ part }) =>
-          part.type === "finish-step"
-            ? usageMeter.record(part.usage)
-            : undefined,
+        messageMetadata: ({ part }) => usageMeter.track(part),
         onFinish: async ({ responseMessage, isAborted, finishReason }) => {
           // Preserve the original UI messages for id reuse on automatic tool
           // roundtrips; buildModelContext trims only what the model sees.
@@ -222,13 +265,18 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
               },
             });
           }
-          const { costUsd } = usageMeter.requestUsage();
-          if (costUsd > 0) {
-            await prisma.session.update({
-              where: { id: session.id },
-              data: { totalCostUsd: { increment: costUsd } },
-            });
-          }
+          const turn = {
+            id: turnId,
+            sessionId: session.id,
+            mode: toDbMode(mode),
+          };
+          const interrupted = isAborted ? usageMeter.interruptedUsage() : null;
+          await recordReplyUsage(turn, modelId, [
+            { usage: usageMeter.requestUsage(), estimated: false },
+            ...(interrupted === null
+              ? []
+              : [{ usage: interrupted, estimated: true }]),
+          ]);
           await prisma.sessionEvent.create({
             data: {
               sessionId: session.id,
@@ -239,30 +287,8 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
             },
           });
 
-          if (!isAborted) {
-            try {
-              await getPaymentsService().ingestUsage({
-                externalCustomerId: userId,
-                credits: 1,
-                metadata: {
-                  sessionId: session.id,
-                  modelId,
-                  mode,
-                  finishReason: finishReason ?? "unknown",
-                  aborted: false,
-                },
-              });
-            } catch (error) {
-              const message =
-                error instanceof Error ? error.message : String(error);
-              await prisma.sessionEvent.create({
-                data: {
-                  sessionId: session.id,
-                  kind: SessionEventKind.stream_error,
-                  payload: { message, source: "usage_ingestion" },
-                },
-              });
-            }
+          if (isTurnOver({ responseMessage, isAborted, finishReason })) {
+            await chargeTurn(turnId);
           }
         },
         // The error text is a ChatError as JSON, which the CLI parses.
@@ -324,14 +350,25 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         );
       }
 
+      const refusal = await admitSideCall(session, suggestionModel);
+      if (refusal !== null) {
+        return c.json(refusal, chatErrorStatus(refusal));
+      }
+
       try {
         const history = await loadSessionHistory(session.id, validation.data);
-        const placeholder = await generateRecommendedNextPrompt({
+        const { prompt, usage } = await generateRecommendedNextPrompt({
           messages: compactedHistory(history.messages, history.compaction),
           abortSignal: c.req.raw.signal,
         });
+        await prisma.$transaction((db) =>
+          recordSideUsage(db, session.id, "suggestion", {
+            modelId: suggestionModel.id,
+            usage,
+          }),
+        );
 
-        return c.json({ placeholder: placeholder.trim() });
+        return c.json({ placeholder: prompt });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await prisma.sessionEvent.create({
@@ -347,7 +384,6 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
   )
   .post(
     "/:sessionId/compact",
-    requireCredits(1),
     zValidator("param", chatParamSchema),
     zValidator("json", compactRequestSchema),
     async (c) => {
@@ -369,10 +405,16 @@ export const chatRoutes = new Hono<AuthVariables & CreditVariables>()
         );
       }
 
+      const model = getCodingModel(modelId);
+      const refusal = await admitSideCall(session, compactionModel(model));
+      if (refusal !== null) {
+        return c.json(refusal, chatErrorStatus(refusal));
+      }
+
       const compacted = await compactStoredSession({
         session: { id: session.id, costUsd: session.totalCostUsd.toNumber() },
         history: await loadSessionHistory(session.id, validation.data),
-        model: getCodingModel(modelId),
+        model,
         mode: toDbMode(mode),
         // The user asked, so a smaller saving than usual is still worth it.
         minSummarizedTokens: MIN_MANUAL_COMPACTION_TOKENS,

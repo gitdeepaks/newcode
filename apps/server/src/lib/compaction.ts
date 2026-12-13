@@ -15,6 +15,7 @@ import {
   toChatError,
   toModelHistory,
 } from "newcode-ai/server";
+import { recordSideUsage } from "./billing";
 import { fromDbMode } from "./mode-mapping";
 import { locateCompaction, type StoredCompaction } from "./stored-compaction";
 
@@ -133,8 +134,8 @@ export async function compactStoredSession({
       compaction: { keepFrom },
     },
   };
-  await prisma.$transaction([
-    prisma.message.create({
+  await prisma.$transaction(async (db) => {
+    await db.message.create({
       data: {
         id,
         sessionId: session.id,
@@ -144,12 +145,9 @@ export async function compactStoredSession({
         payload: toJsonPayload(message),
         usage: result.usage,
       },
-    }),
-    prisma.session.update({
-      where: { id: session.id },
-      data: { totalCostUsd: { increment: result.usage.costUsd } },
-    }),
-  ]);
+    });
+    await recordSideUsage(db, session.id, "compaction", result);
+  });
   return {
     ok: true,
     compaction: { ...result.compaction, id },

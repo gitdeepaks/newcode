@@ -1,0 +1,51 @@
+import { formatCredits } from "newcode-ai";
+import { useTheme } from "../lib/theme";
+import { useTuiLayer } from "../lib/tui-layer-manager";
+import { Dialog } from "./dialog";
+
+/** Asks whether a session that reached its budget may go on. */
+export function RaiseBudgetDialog({
+  spentCredits,
+  budgetCredits,
+  raisedCredits,
+  onConfirm,
+}: {
+  spentCredits: number;
+  budgetCredits: number;
+  /** What the budget becomes if the user agrees. */
+  raisedCredits: number;
+  onConfirm: () => void;
+}) {
+  const theme = useTheme();
+  useTuiLayer({
+    // Takes the keyboard from the prompt behind it.
+    takesFocus: true,
+    onKey: (key) => {
+      if (key.name !== "return" && key.name !== "enter") {
+        return false;
+      }
+      onConfirm();
+      return true;
+    },
+  });
+
+  return (
+    <Dialog title="Session budget reached" maxWidth={64}>
+      <box flexDirection="column" gap={1}>
+        <text fg={theme.text} wrapMode="word">
+          {`This session has spent ${formatCredits(spentCredits)} and its budget is ${budgetCredits}, so your message wasn't sent.`}
+        </text>
+        <text onMouseDown={onConfirm}>
+          <strong>enter</strong>
+          <span fg={theme.textSecondary}>
+            {` raise the budget to ${formatCredits(raisedCredits)} and send`}
+          </span>
+        </text>
+        <text>
+          <strong>esc</strong>
+          <span fg={theme.textSecondary}> keep the budget</span>
+        </text>
+      </box>
+    </Dialog>
+  );
+}

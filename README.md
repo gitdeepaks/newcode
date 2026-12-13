@@ -80,7 +80,7 @@ bun run db:studio
 
 ### `@newcode/payments`
 
-Payments and credits package backed by Polar. It loads Polar configuration, creates credit checkouts, reads customer credit balances, asserts credit availability, and ingests usage events.
+Payments and credits package backed by Polar. It loads Polar configuration, creates credit checkouts, reads customer credit balances, and ingests usage events.
 
 ### `@newcode/shared`
 
@@ -327,7 +327,9 @@ Configure the same redirect URI in Clerk and in `.env`. When you run `/login` in
 
 ## Billing
 
-Billing is implemented with Polar credits. The server checks credit availability before generation, opens checkout links for upgrades, reads credit balances, and records usage after successful assistant turns.
+Billing is implemented with Polar credits. A turn costs what its model calls cost the provider, at $0.02 a credit, rounded up to whole credits and charged once when the turn ends. A turn the model never answers costs nothing. Starting a turn takes the model's `minimumCredits` (`packages/ai/src/models.ts`), which covers its dearest possible call and is never itself charged.
+
+`/budget 50` caps a session at 50 credits, and `/usage` shows the last week's cost by model and session. The reasoning is in `docs/adr/0005-charge-measured-cost-once-per-turn.md`.
 
 For local development, use Polar sandbox credentials and set `POLAR_SERVER=sandbox`.
 
@@ -352,11 +354,12 @@ The CLI includes slash commands for common actions:
 | `/logout` | Revoke tokens and clear local auth state. |
 | `/new` | Start a new session. |
 | `/compact` | Summarize older history to free up context. |
+| `/budget` | Cap the session's credits: `/budget 50`, or `/budget off`. |
 | `/sessions` | Browse previous sessions. |
 | `/model` | Open the model picker. |
 | `/theme` | Open the theme picker. |
 | `/upgrade` | Open Polar checkout. |
-| `/usage` | Show current credit usage. |
+| `/usage` | Show your credits and the last week's cost. |
 | `/exit` | Quit the CLI. |
 
 ## License

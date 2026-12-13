@@ -544,6 +544,11 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 
 ### Day 5: Honest billing (C5 C6)
 
+> **Status: built (2026-12-13) on `sprint/d5-honest-billing`.** Details in `docs/handoffs/day-05.md`.
+>
+> - Differs from the plan: the user message's id names the turn, so the client sends no `turnId`; and charges are floored at 1 credit, not at `minimumCredits`, which is only what it takes to start a turn (ADR-0005).
+> - The four decisions from Day 4's handoff are still open.
+
 **Goal:** charge for what we use, once per user turn, and let users cap spend.
 
 **Must ship**
@@ -852,7 +857,7 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 | 0002 | How are subagents modelled?      | Child sessions through the same `/chat` route                                  |
 | 0003 | How do MCP tools cross the wire? | The CLI sends JSON schemas; the server registers `dynamicTool` without execute |
 | 0004 | Local persistence                | `bun:sqlite` behind a `SessionStore` contract                                  |
-| 0005 | Billing unit                     | Per-token credits, ingested once per turn, floored at `minimumCredits`         |
+| 0005 | Billing unit                     | Measured cost in credits, charged once per turn (decided: `docs/adr/0005-*`)   |
 | 0006 | Lint/format tool                 | Biome (fast, one tool, Bun-friendly)                                           |
 
 Decisions already made but never recorded. These are backfilled on D16, so each ADR records what we chose and why:

@@ -2,6 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getPaymentsService } from "../lib/payments";
+import { recentUsage } from "../lib/usage-report";
 import type { AuthVariables } from "../middleware/auth";
 
 const checkoutRequestSchema = z.object({
@@ -18,11 +19,13 @@ export const paymentRoutes = new Hono<AuthVariables>()
     return c.json(balance);
   })
   .get("/usage", async (c) => {
-    const balance = await getPaymentsService().getCreditBalance({
-      externalCustomerId: c.get("userId"),
-    });
+    const userId = c.get("userId");
+    const [balance, recent] = await Promise.all([
+      getPaymentsService().getCreditBalance({ externalCustomerId: userId }),
+      recentUsage(userId),
+    ]);
 
-    return c.json({ ...balance, balance: balance.remaining });
+    return c.json({ ...balance, balance: balance.remaining, recent });
   })
   .post("/checkout", zValidator("json", checkoutRequestSchema), async (c) => {
     const { successUrl, cancelUrl } = c.req.valid("json");

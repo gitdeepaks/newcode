@@ -13,5 +13,5 @@ When a Session's context reaches the model's Context Budget, the server has a ch
 
 - A summary can be wrong or miss something, and the agent then acts on it. Requirements are quoted rather than paraphrased to limit this.
 - The request that triggers a Compaction waits for it (about 5 to 10 seconds) and loses its prompt cache once.
-- Compaction calls are part of the Session's cost (`Session.totalCostUsd`). They are not charged as Credits until per-token billing (sprint Day 5).
+- Compaction calls are part of the Session's cost (`Session.totalCostUsd`). The Session's next Turn pays for them (ADR-0005).
 - Old history must stay stored for as long as the Session exists.

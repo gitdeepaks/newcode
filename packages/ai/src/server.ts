@@ -31,6 +31,7 @@ import {
   systemClock,
 } from "./provider-retry";
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
+import { type TokenUsage, toTokenUsage } from "./usage";
 
 export { estimateContextTokens, estimateTokens } from "./context/budget";
 export {
@@ -133,19 +134,22 @@ export function createCodingAgent(
   });
 }
 
+/** The cheap model that writes next-prompt suggestions. */
+export const suggestionModel = getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID);
+
 export async function generateRecommendedNextPrompt({
   messages,
   abortSignal,
 }: {
   messages: ModelMessage[];
   abortSignal: AbortSignal;
-}) {
+}): Promise<{ prompt: string; usage: TokenUsage }> {
   const result = await generateText({
     model: createCodingLanguageModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
     system: RECOMMENDED_NEXT_PROMPT_SYSTEM,
     messages: buildModelContext({
       messages,
-      model: getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
+      model: suggestionModel,
     }),
     maxOutputTokens: 600,
     maxRetries: 0,
@@ -155,7 +159,10 @@ export async function generateRecommendedNextPrompt({
     providerOptions: openaiReasoning("none"),
   });
 
-  return toRecommendedNextPrompt(result);
+  return {
+    prompt: toRecommendedNextPrompt(result),
+    usage: toTokenUsage(result.usage, suggestionModel),
+  };
 }
 
 /**

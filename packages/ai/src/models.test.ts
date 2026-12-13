@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  availableCodingModelIdSchema,
-  availableCodingModels,
   type CodingModelId,
   codingModelIds,
   codingModelSchema,
@@ -51,7 +49,7 @@ describe("the model registry", () => {
   });
 });
 
-describe("flat billing guardrail, until per-token billing (Day 5)", () => {
+describe("minimumCredits", () => {
   // Budget × cache-write price + 128,000 × output price, at $0.02 a credit.
   // GPT-6.2 Sol: 120,000 × $2.50/M + 128,000 × $10/M = $1.58 = 79 credits.
   test.each<{ id: CodingModelId; credits: number }>([
@@ -65,18 +63,6 @@ describe("flat billing guardrail, until per-token billing (Day 5)", () => {
   ])("$id's minimum covers its dearest call", ({ id, credits }) => {
     expect(getCodingModel(id).creditCost.minimumCredits).toBe(credits);
   });
-
-  test("the dearest models can't be picked or requested", () => {
-    const ids = availableCodingModels.map((model) => model.id);
-    const dearest: CodingModelId[] = ["gpt-6.3-astra", "claude-opus-5-5"];
-    for (const id of dearest) {
-      expect(ids).not.toContain(id);
-      expect(availableCodingModelIdSchema.safeParse(id).success).toBe(false);
-    }
-    expect(availableCodingModelIdSchema.parse("gpt-6.2-sol")).toBe(
-      "gpt-6.2-sol",
-    );
-  });
 });
 
 describe("savedCodingModelIdSchema", () => {
@@ -84,9 +70,8 @@ describe("savedCodingModelIdSchema", () => {
     { saved: "claude-sonnet-4-6", loaded: "claude-sonnet-5-5" },
     { saved: "claude-haiku-4-5", loaded: "claude-haiku-5-5" },
     { saved: "gpt-5.5", loaded: "gpt-6.2-sol" },
-    { saved: "gpt-5.5-pro", loaded: "gpt-6.2-sol" },
-    { saved: "gpt-6.3-astra", loaded: "gpt-6.2-sol" },
-    { saved: "claude-opus-5-5", loaded: "claude-sonnet-5-5" },
+    { saved: "gpt-5.5-pro", loaded: "gpt-6.3-astra" },
+    { saved: "claude-opus-5-5", loaded: "claude-opus-5-5" },
     { saved: "gpt-6-luna", loaded: "gpt-6-luna" },
   ])("a saved $saved loads as $loaded", ({ saved, loaded }) => {
     expect(savedCodingModelIdSchema.parse(saved)).toBe(loaded);

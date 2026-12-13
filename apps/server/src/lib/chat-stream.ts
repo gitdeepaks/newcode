@@ -1,4 +1,4 @@
-import type { InferUIMessageChunk } from "ai";
+import { type FinishReason, type InferUIMessageChunk, isToolUIPart } from "ai";
 import type { ChatError } from "newcode-ai";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 
@@ -62,6 +62,29 @@ export async function openChatStream(
   };
 }
 
+/**
+ * Whether the turn is over, or its last step called tools and the CLI will
+ * be back with their results. Mirrors when the CLI's `useChat` sends again.
+ */
+export function isTurnOver({
+  responseMessage,
+  isAborted,
+  finishReason,
+}: {
+  responseMessage: CodingAgentUIMessage;
+  isAborted: boolean;
+  finishReason?: FinishReason | undefined;
+}): boolean {
+  if (isAborted || finishReason === undefined || finishReason === "error") {
+    return true;
+  }
+  const { parts } = responseMessage;
+  const lastStep = parts.slice(
+    parts.findLastIndex((part) => part.type === "step-start") + 1,
+  );
+  return !lastStep.some(isToolUIPart);
+}
+
 /** The HTTP status for a pre-stream ChatError. */
 export function chatErrorStatus(error: ChatError) {
   switch (error.kind) {
@@ -76,6 +99,9 @@ export function chatErrorStatus(error: ChatError) {
     case "auth":
       // The server's provider key failed, not the user's credentials.
       return 502;
+    case "insufficient_credits":
+    case "budget_exceeded":
+      return 402;
     case "unknown":
       return 500;
   }

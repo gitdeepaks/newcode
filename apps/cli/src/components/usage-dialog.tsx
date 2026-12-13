@@ -1,19 +1,16 @@
+import type { InferResponseType } from "hono/client";
 import { useEffect, useState } from "react";
 import { client } from "../lib/client";
+import { formatCost } from "../lib/format-cost";
 import { useTheme } from "../lib/theme";
 import { Dialog } from "./dialog";
 
 type UsageState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | {
-      status: "success";
-      usage: {
-        granted: number;
-        used: number;
-        remaining: number;
-      };
-    };
+  | { status: "success"; usage: Usage };
+
+type Usage = InferResponseType<typeof client.payments.usage.$get, 200>;
 
 export function UsageDialog() {
   const theme = useTheme();
@@ -84,6 +81,8 @@ export function UsageDialog() {
           <UsageLine label="Credits used" value={state.usage.used} />
           <UsageLine label="Credits granted" value={state.usage.granted} />
 
+          <RecentUsage recent={state.usage.recent} />
+
           <box flexDirection="column" paddingTop={1} gap={1}>
             <text fg={theme.textMuted} wrapMode="word">
               Usage can take a moment to update after checkout or generation.
@@ -93,6 +92,68 @@ export function UsageDialog() {
         </box>
       ) : null}
     </Dialog>
+  );
+}
+
+function RecentUsage({ recent }: { recent: Usage["recent"] }) {
+  const theme = useTheme();
+  if (recent.models.length === 0) {
+    return (
+      <text fg={theme.textMuted}>
+        {`Nothing used in the last ${recent.days} days.`}
+      </text>
+    );
+  }
+
+  return (
+    <box flexDirection="column" paddingTop={1} gap={1}>
+      <CostTable
+        title={`By model, last ${recent.days} days (${formatCost(recent.totalCostUsd)})`}
+        rows={recent.models.map(({ label, costUsd }) => ({
+          id: label,
+          label,
+          costUsd,
+        }))}
+      />
+      <CostTable
+        title="Top sessions"
+        rows={recent.sessions.map(({ id, title, costUsd }) => ({
+          id,
+          label: title ?? "Untitled session",
+          costUsd,
+        }))}
+      />
+    </box>
+  );
+}
+
+function CostTable({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: { id: string; label: string; costUsd: number }[];
+}) {
+  const theme = useTheme();
+
+  return (
+    <box flexDirection="column">
+      <text>
+        <strong>{title}</strong>
+      </text>
+      {rows.map(({ id, label, costUsd }) => (
+        <box key={id} flexDirection="row" gap={2}>
+          <box flexGrow={1} flexShrink={1} height={1} overflow="hidden">
+            <text fg={theme.textSecondary} wrapMode="none">
+              {label.replaceAll("\n", " ")}
+            </text>
+          </box>
+          <text fg={theme.text} flexShrink={0}>
+            {formatCost(costUsd)}
+          </text>
+        </box>
+      ))}
+    </box>
   );
 }
 

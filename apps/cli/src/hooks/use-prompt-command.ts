@@ -148,9 +148,10 @@ export function usePromptCommand() {
         void startSession({ prompt: INIT_PROMPT, mode: INIT_MODE });
         return;
       case "/compact":
-        // The chat screen handles this itself; elsewhere there is no session.
+      case "/budget":
+        // The chat screen handles these itself; elsewhere there is no session.
         toast.info("No open session", {
-          description: "Run /compact inside a session.",
+          description: `Run ${command.name} inside a session.`,
         });
         return;
       case "/sessions":

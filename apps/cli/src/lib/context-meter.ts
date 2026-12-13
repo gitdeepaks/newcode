@@ -4,6 +4,7 @@ import {
   getCodingModel,
   type MessageMetadata,
 } from "newcode-ai";
+import { formatCost } from "./format-cost";
 
 /** From this share of the budget on, the meter warns. */
 const WARNING_PERCENT = 80;
@@ -37,8 +38,4 @@ export function contextMeterView(
 
 function formatTokens(tokens: number): string {
   return tokens < 1_000 ? `${tokens}` : `${(tokens / 1_000).toFixed(1)}k`;
-}
-
-function formatCost(usd: number): string {
-  return usd > 0 && usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`;
 }

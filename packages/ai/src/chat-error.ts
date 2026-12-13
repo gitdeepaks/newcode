@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatCredits } from "./credits";
 
 /**
  * Why a chat request failed, as the server reports it and the CLI shows
@@ -17,6 +18,19 @@ export const chatErrorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("timeout"), message: z.string() }),
   z.object({ kind: z.literal("context_overflow"), message: z.string() }),
   z.object({ kind: z.literal("auth"), message: z.string() }),
+  z.object({
+    kind: z.literal("insufficient_credits"),
+    requiredCredits: z.number().int().positive(),
+    /** What the user can still spend. Below zero after an overdraft. */
+    remainingCredits: z.number(),
+    message: z.string(),
+  }),
+  z.object({
+    kind: z.literal("budget_exceeded"),
+    budgetCredits: z.number().int().positive(),
+    spentCredits: z.number().int().nonnegative(),
+    message: z.string(),
+  }),
   z.object({ kind: z.literal("unknown"), message: z.string() }),
 ]);
 
@@ -70,6 +84,16 @@ export function describeChatError(error: ChatError): {
         title: "Provider key rejected",
         description:
           "The server's API key for this model was rejected; it needs fixing on the server. Switch models with /model meanwhile.",
+      };
+    case "insufficient_credits":
+      return {
+        title: "Insufficient credits",
+        description: `This needs ${formatCredits(error.requiredCredits)} available and you have ${Math.max(0, Math.floor(error.remainingCredits))}. You are only charged for what a turn uses. Run /upgrade to buy more, or switch to a cheaper model with /model.`,
+      };
+    case "budget_exceeded":
+      return {
+        title: "Session budget reached",
+        description: `This session has spent ${error.spentCredits} of its ${formatCredits(error.budgetCredits)}. Raise the budget with /budget, or remove it with /budget off.`,
       };
     case "unknown":
       return {

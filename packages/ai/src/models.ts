@@ -93,12 +93,11 @@ const codingModelFields = {
   }),
   creditCost: z.object({
     /**
-     * Covers the dearest single call: a full context budget written to the
-     * cache, and the longest reply. Nothing charges it yet: every call costs
-     * a flat 1 credit until per-token billing (sprint Day 5).
+     * Credits a user must have to start a turn. Covers the dearest single
+     * call: a full context budget written to the cache, and the longest
+     * reply. Never charged: a turn costs what it used (`creditsForUsage`).
      */
     minimumCredits: z.number().int().positive(),
-    usdPerCredit: z.number().positive(),
     targetGrossMargin: z.number().min(0).max(1),
   }),
 };
@@ -139,9 +138,6 @@ const OPENAI_LONG_PROMPT = {
 //
 // Every model runs at "medium" effort, which both providers suggest as the
 // starting point for agentic coding; the API defaults differ per model.
-//
-// GPT-6.3 Astra and Claude Opus 5.5 are unavailable until per-token billing:
-// one call can cost $6.32 and $3.16, and is charged 1 credit ($0.02).
 const codingModels = [
   {
     id: "gpt-6.2-sol",
@@ -162,7 +158,6 @@ const codingModels = [
     },
     creditCost: {
       minimumCredits: 79,
-      usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
@@ -172,7 +167,7 @@ const codingModels = [
     provider: "openai",
     label: "GPT-6.3 Astra",
     description: "Most capable OpenAI model, for the hardest tasks.",
-    available: false,
+    available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: false },
     defaultReasoningEffort: "medium",
@@ -185,7 +180,6 @@ const codingModels = [
     },
     creditCost: {
       minimumCredits: 316,
-      usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
@@ -208,7 +202,6 @@ const codingModels = [
     },
     creditCost: {
       minimumCredits: 40,
-      usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
@@ -231,7 +224,6 @@ const codingModels = [
     },
     creditCost: {
       minimumCredits: 4,
-      usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
@@ -253,7 +245,6 @@ const codingModels = [
     },
     creditCost: {
       minimumCredits: 79,
-      usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
@@ -263,7 +254,7 @@ const codingModels = [
     provider: "anthropic",
     label: "Claude Opus 5.5",
     description: "Most capable Anthropic model here, for complex tasks.",
-    available: false,
+    available: true,
     limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
     capabilities: { reasoning: true, vision: true, promptCache: true },
     defaultReasoningEffort: "medium",
@@ -275,7 +266,6 @@ const codingModels = [
     },
     creditCost: {
       minimumCredits: 158,
-      usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
@@ -302,7 +292,6 @@ const codingModels = [
     },
     creditCost: {
       minimumCredits: 4,
-      usdPerCredit: 0.02,
       targetGrossMargin: 0.7,
     },
   },
