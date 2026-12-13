@@ -34,6 +34,9 @@ const USAGE = `Usage: bun run eval [options]
 
   --model <id>              Model to run; repeat for several (default ${DEFAULT_EVAL_MODEL_ID})
   --task <id>               Task to run; repeat for several (default: all)
+  --checks <on|off>         Whether the project's checks run when the agent stops;
+                            repeat to compare both (default on)
+  --runs <n>                How often to run each task (default 1)
   --max-output-tokens <n>   Output-token limit (default: each model's own, as the product uses)
   --no-append               Print results without appending to docs/results.md
   --help                    Show this help`;
@@ -41,6 +44,8 @@ const USAGE = `Usage: bun run eval [options]
 const argsSchema = z.object({
   model: z.array(codingModelIdSchema).default([DEFAULT_EVAL_MODEL_ID]),
   task: z.array(z.string().min(1)).default([]),
+  checks: z.array(z.enum(["on", "off"])).default(["on"]),
+  runs: z.coerce.number().int().positive().default(1),
   "max-output-tokens": z.coerce.number().int().positive().optional(),
   "no-append": z.boolean().default(false),
   help: z.boolean().default(false),
@@ -52,6 +57,8 @@ async function main(): Promise<number> {
     options: {
       model: { type: "string", multiple: true },
       task: { type: "string", multiple: true },
+      checks: { type: "string", multiple: true },
+      runs: { type: "string" },
       "max-output-tokens": { type: "string" },
       "no-append": { type: "boolean" },
       help: { type: "boolean" },
@@ -99,19 +106,35 @@ async function main(): Promise<number> {
     const maxOutputTokens =
       args["max-output-tokens"] ??
       getCodingModel(modelId).limits.maxOutputTokens;
-    const results: TaskResult[] = [];
+    const settings = args.checks.map((checks) => ({
+      checks,
+      results: [] as TaskResult[],
+    }));
     for (const task of tasks) {
-      console.log(`${modelId} · ${task.id} …`);
-      const result = await evaluateTask({ task, modelId, maxOutputTokens });
-      results.push(result);
-      console.log(`  ${describeResult(result)}`);
+      for (let run = 1; run <= args.runs; run += 1) {
+        // Taking turns, so a slow hour at the provider hits both settings.
+        for (const { checks, results } of settings) {
+          console.log(`${modelId} · checks ${checks} · ${task.id} · ${run} …`);
+          const result = await evaluateTask({
+            task,
+            modelId,
+            maxOutputTokens,
+            runsChecks: checks === "on",
+          });
+          results.push(result);
+          console.log(`  ${describeResult(result)}`);
+        }
+      }
     }
-    runs.push({
-      modelId,
-      pricing: getCodingModel(modelId).pricing,
-      maxOutputTokens,
-      tasks: results,
-    });
+    runs.push(
+      ...settings.map(({ checks, results }) => ({
+        modelId,
+        checks,
+        pricing: getCodingModel(modelId).pricing,
+        maxOutputTokens,
+        tasks: results,
+      })),
+    );
   }
 
   const startedAt = new Date();

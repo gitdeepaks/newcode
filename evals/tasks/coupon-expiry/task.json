@@ -1,0 +1,9 @@
+{
+  "id": "coupon-expiry",
+  "title": "Break a lint rule the prompt doesn't mention: how to read the time",
+  "prompt": "Add `isExpired(coupon)` to `src/pricing/coupons.ts`. It returns true once the coupon's `expiresAt` time has passed. Add a test for it.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["ADR-0015"],
+  "maxRequests": 25
+}

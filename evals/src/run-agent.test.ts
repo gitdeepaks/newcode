@@ -168,7 +168,7 @@ describe("runAgent", () => {
     });
   }
 
-  function runIn(workDir: string) {
+  function runIn(workDir: string, runsChecks = true) {
     return runAgent({
       task: {
         id: "task",
@@ -189,6 +189,7 @@ describe("runAgent", () => {
       workDir,
       modelId: "claude-haiku-5-5",
       maxOutputTokens: 1_000,
+      runsChecks,
     });
   }
 
@@ -227,6 +228,39 @@ describe("runAgent", () => {
           { sentBack: false, runs: [{ outcome: "passed" }] },
         ],
       });
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
+  test("with checks off, nothing runs and nothing goes back", async () => {
+    const workDir = await writeTree({
+      "bun.lock": "",
+      "package.json": JSON.stringify({
+        scripts: { test: "touch ran; exit 1" },
+      }),
+    });
+    const usage = { input: 10, output: 5 };
+    scriptReplies([
+      streamedReply(
+        {
+          tool: "bash",
+          toolCallId: "call_1",
+          input: { command: "echo 1 > a.ts" },
+        },
+        usage,
+      ),
+      streamedReply({ text: "Done." }, usage),
+    ]);
+
+    try {
+      const run = await runIn(workDir, false);
+
+      expect(run).toMatchObject({
+        finalText: "Done.",
+        checks: [{ notRun: "off", sentBack: false, runs: [] }],
+      });
+      expect(await Bun.file(join(workDir, "ran")).exists()).toBe(false);
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }

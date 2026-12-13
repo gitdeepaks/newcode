@@ -124,24 +124,34 @@ Balances don't move over from the sandbox.
 
 Added 2026-12-13. Not built yet, on purpose.
 
-1. **Concurrent turns can overdraw.** Each turn checks the full balance, then
+1. **Railway pre-deploy command: `bun run db:deploy`.** First since
+   2026-12-13, moved here from `day-04.md`. Merging to `master` deploys the
+   server, but nobody runs its migrations: three had to be applied by hand
+   before a merge in two days (`token_usage`, `turn_billing`,
+   `usage_reported_at`). Forget one, and every chat request fails until it runs.
+   - Railway also deploys a preview server for each PR. Check which database
+     those use first: if it is production's, the command would apply a PR's
+     migration before anyone has approved it. Run it only in production then.
+   - The old server keeps running while the new one starts, so a migration must
+     still work for the code before it. All three did.
+2. **Concurrent turns can overdraw.** Each turn checks the full balance, then
    spends: check-then-act, the same race as the eval runner's parallel tool
    calls (`day-04.md`). Two turns started together can each be allowed all of
    it. Reserve credits when a turn starts, and release the unused part when it
    ends. Checking and reserving must be one atomic step in our database, since
    Polar only hears of a turn at its end. A turn can also be abandoned during a
    tool, so a reservation needs an expiry.
-2. **The low-balance warning fires too early on expensive models.** It shows
+3. **The low-balance warning fires too early on expensive models.** It shows
    whenever the balance can't pay for the model's longest reply (128,000
    tokens): below about 520 credits on GPT-6.3 Astra, half a pack. Base it on a
    typical large turn instead, measured from `UsageRecord` once there is usage.
    It lives in `apps/cli/src/lib/balance-notice.ts`. The limit itself stays as
    it is, so a reply longer than typical could then be cut off unannounced; the
    message after a cut-off still covers that.
-3. **Production environment.** A separate production Polar (not the sandbox),
+4. **Production environment.** A separate production Polar (not the sandbox),
    its own database, and Clerk production keys, before real users pay. Steps
    are under launch blocker 3.
-4. **Git detection misses repos set by `GIT_DIR`.** `findGitRoot`
+5. **Git detection misses repos set by `GIT_DIR`.** `findGitRoot`
    (`packages/ai/src/project-context/discover.ts`) looks for `.git` in the
    workspace and its parents. A bare dotfiles repo, used through `GIT_DIR` and
    `GIT_WORK_TREE`, has none, so the model is told there is no git, though the
@@ -152,7 +162,7 @@ Added 2026-12-13. Not built yet, on purpose.
      `.git` file counts too. Their tests guard against a regression.
    - For dotfiles the root is the home folder. Listing untracked files there,
      as the file tree does now, could be slow and fill the prompt.
-5. **Concurrent `/undo` on one session.** Add a per-session lock on the
+6. **Concurrent `/undo` on one session.** Add a per-session lock on the
    snapshot store (`packages/ai/src/checkpoints/checkpoints.ts`), so a second
    undo fails with a clear message instead of racing. Within one CLI they
    already wait for each other; the race is between two CLIs with the same
@@ -161,13 +171,13 @@ Added 2026-12-13. Not built yet, on purpose.
      so the last one to save drops what the other recorded. Decide whether the
      lock covers that too.
    - A CLI that is killed must not leave the session locked.
-6. **Snapshot cost in large repositories**: 0.5 s per tool call at 50,000
+7. **Snapshot cost in large repositories**: 0.5 s per tool call at 50,000
    files. For tools that know their target path (`edit_file`, `write_file`),
    snapshot only that path; keep the full snapshot for `bash`. `delete_file`
    knows its path too. `snapshotFiles` in
    `packages/ai/src/checkpoints/shadow-repo.ts` already does this for big
    folders without git.
-7. **Unknown message parts.** Make the server tolerate parts from newer CLIs
+8. **Unknown message parts.** Make the server tolerate parts from newer CLIs
    instead of refusing the conversation, so server and CLI don't need lockstep
    deploys. Today `validateHistory` in `apps/server/src/routes/chat.ts` answers
    400 for a `data-*` part it has no schema for (checked against `ai@7.1.5`).

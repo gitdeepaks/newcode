@@ -517,6 +517,97 @@ test("a fix round goes on in the same reply, and counts as the same turn", async
   ]);
 });
 
+/** What Polar was told, added up, next to what the calls really cost. */
+async function reportedAndRealUsage() {
+  const { _sum: real } = await prisma.usageRecord.aggregate({
+    _sum: { costUsd: true, inputTokens: true, outputTokens: true },
+  });
+  const reported = (name: string) =>
+    polar.events.reduce(
+      (total, { metadata }) => total + Number(metadata?.[name]),
+      0,
+    );
+  return {
+    reported: {
+      costUsd: reported("costUsd").toFixed(6),
+      inputTokens: reported("inputTokens"),
+      outputTokens: reported("outputTokens"),
+    },
+    real: {
+      costUsd: Number(real.costUsd).toFixed(6),
+      inputTokens: Number(real.inputTokens),
+      outputTokens: Number(real.outputTokens),
+    },
+  };
+}
+
+/** Has the model answer, then once more per fix round, all in turn `u1`. */
+async function runTurnWithFixRounds(scripted: Reply[]) {
+  replies = scripted;
+  const rounds = scripted.length - 1;
+  const replyId = await readReply(await chat([user("u1")]));
+  for (let round = 0; round < rounds; round += 1) {
+    const reply = Object(await storeFailedChecks(replyId));
+    await readReply(await chat([user("u1"), reply]));
+  }
+}
+
+test("each charge of a turn with fix rounds reports only its own part", async () => {
+  // $0.10, then $0.05 and $0.03: at 1 cent of cost a credit, 10, 5 and 3.
+  await runTurnWithFixRounds([
+    says(50_000, 0),
+    says(20_000, 1_000),
+    says(10_000, 1_000),
+  ]);
+
+  expect(
+    polar.events.map(({ eventId, credits, metadata }) => [
+      eventId,
+      credits,
+      metadata?.costUsd,
+      metadata?.inputTokens,
+      metadata?.outputTokens,
+    ]),
+  ).toEqual([
+    ["u1:0", 10, 0.1, 50_000, 0],
+    ["u1:10", 5, 0.05, 20_000, 1_000],
+    ["u1:15", 3, 0.03, 10_000, 1_000],
+  ]);
+  const { reported, real } = await reportedAndRealUsage();
+  expect(reported).toEqual(real);
+});
+
+test("a fix round too cheap for a credit still reports its cost, for free", async () => {
+  // $0.015, $0.002, $0.002 and $0.002: 2 credits, and a third only at the end.
+  await runTurnWithFixRounds([
+    says(7_500, 0),
+    says(1_000, 0),
+    says(1_000, 0),
+    says(1_000, 0),
+  ]);
+
+  expect(polar.events.map(({ credits }) => credits)).toEqual([2, 0, 0, 1]);
+  expect(new Set(polar.events.map(({ eventId }) => eventId)).size).toBe(4);
+  const { reported, real } = await reportedAndRealUsage();
+  expect(reported).toEqual(real);
+});
+
+test("a fix round Polar missed is reported once, with the next turn", async () => {
+  replies = [says(7_500, 0), says(1_000, 0), says(50_000, 0)];
+  const replyId = await readReply(await chat([user("u1")]));
+  const reply = Object(await storeFailedChecks(replyId));
+  polar.setDown(true);
+  await readReply(await chat([user("u1"), reply]));
+  expect(polar.events).toHaveLength(1);
+
+  polar.setDown(false);
+  await readReply(await chat([user("u2")]));
+
+  expect(polar.events.map(({ credits }) => credits)).toEqual([2, 0, 10]);
+  const { reported, real } = await reportedAndRealUsage();
+  expect(reported).toEqual(real);
+});
+
 test("a fix round doesn't start once the budget is spent, until it is raised", async () => {
   const budget = `/sessions/${sessionId}/budget`;
   await post(budget, { budgetCredits: 10 }, { method: "PUT" });

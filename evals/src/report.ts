@@ -16,6 +16,8 @@ export type UsageTotals = {
 
 export type ModelRun = {
   modelId: CodingModelId;
+  /** Whether the project's checks ran when the agent stopped. */
+  checks: "on" | "off";
   pricing: CodingModelConfig["pricing"];
   maxOutputTokens: number;
   tasks: TaskResult[];
@@ -151,26 +153,60 @@ export function formatRunReport(report: RunReport): string {
     "",
     `Command: \`${report.command}\``,
     "",
-    "| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |",
-    "| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |",
+    "| Model | Checks | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |",
+    "| ----- | ------ | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |",
   ];
   for (const run of report.runs) {
     const summary = summarizeModelRun(run);
     lines.push(
-      `| ${run.modelId} | ${formatCount(run.maxOutputTokens)} | ${summary.passed}/${summary.total} (${formatPercent(summary.passed, summary.total)}) | ${formatCount(summary.usage.inputTokens)} | ${formatCount(summary.usage.uncachedInputTokens)} | ${formatCount(summary.usage.outputTokens)} | $${summary.costUsd.toFixed(2)} | ${formatDuration(summary.wallTimeMs)} | ${summary.rateLimited} | ${summary.lengthStops} |`,
+      `| ${run.modelId} | ${run.checks} | ${formatCount(run.maxOutputTokens)} | ${summary.passed}/${summary.total} (${formatPercent(summary.passed, summary.total)}) | ${formatCount(summary.usage.inputTokens)} | ${formatCount(summary.usage.uncachedInputTokens)} | ${formatCount(summary.usage.outputTokens)} | $${summary.costUsd.toFixed(2)} | ${formatDuration(summary.wallTimeMs)} | ${summary.rateLimited} | ${summary.lengthStops} |`,
     );
   }
 
-  for (const run of report.runs) {
-    lines.push("", ...formatModelDetails(run));
+  const isRepeated = report.runs.some(
+    ({ tasks }) => new Set(tasks.map((t) => t.taskId)).size < tasks.length,
+  );
+  if (isRepeated) {
+    // Every request of every run would be thousands of rows.
+    lines.push("", ...formatTaskAverages(report.runs));
+  } else {
+    for (const run of report.runs) {
+      lines.push("", ...formatModelDetails(run));
+    }
   }
 
   return `${lines.join("\n")}\n`;
 }
 
+/** One row per task and setting, for tasks that ran several times. */
+function formatTaskAverages(runs: readonly ModelRun[]): string[] {
+  const lines = [
+    "| Task | Model | Checks | Passed | First check failed | Fixed after it | Cost per run (USD) | Time per run |",
+    "| ---- | ----- | ------ | ------ | ------------------ | -------------- | ------------------ | ------------ |",
+  ];
+  const taskIds = new Set(
+    runs.flatMap(({ tasks }) => tasks.map(({ taskId }) => taskId)),
+  );
+  for (const taskId of taskIds) {
+    for (const run of runs) {
+      const tasks = run.tasks.filter((task) => task.taskId === taskId);
+      const { passed, total, costUsd, wallTimeMs } = summarizeModelRun({
+        ...run,
+        tasks,
+      });
+      const sentBack = tasks.filter(({ checks }) => checks[0]?.sentBack);
+      const fixed = sentBack.filter((task) => task.passed);
+      lines.push(
+        `| ${taskId} | ${run.modelId} | ${run.checks} | ${passed}/${total} (${formatPercent(passed, total)}) | ${run.checks === "on" ? sentBack.length : "-"} | ${run.checks === "on" ? fixed.length : "-"} | $${(costUsd / total).toFixed(4)} | ${formatDuration(wallTimeMs / total)} |`,
+      );
+    }
+  }
+  return lines;
+}
+
 function formatModelDetails(run: ModelRun): string[] {
   const lines: string[] = [
-    `<details><summary>${run.modelId}, max output ${formatCount(run.maxOutputTokens)}: tasks and per-request data</summary>`,
+    `<details><summary>${run.modelId}, checks ${run.checks}, max output ${formatCount(run.maxOutputTokens)}: tasks and per-request data</summary>`,
     "",
     "| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | Checks | 429s | Wall time | Error |",
     "| ---- | ------ | ---------------------- | ------------------- | -------------------- | ------ | ---- | --------- | ----- |",
