@@ -1,14 +1,12 @@
----
-status: proposed
----
+# `/undo` reverts a Turn's files from snapshots in a shadow git repository
 
-# `/undo` reverts a Turn from snapshots in a shadow git repository
+`/undo` puts back every file the agent changed in a Turn, however it changed them. Before and after each tool call that can change files (`edit_file`, `write_file`, `delete_file`, `bash`), the CLI records the Workspace in a git repository of its own, under `~/.local/share/newcode/checkpoints/`. It never writes to the user's `.git`. We chose this because most of what the agent changes goes through `bash`: in five `move-module` runs on Haiku 5.5, each changing about 29 files, the agent used the file tools 10 times in total. An undo that only knows our own tools would miss nearly all of it.
 
-`/undo` puts back every file the agent changed in the last Turn, however it changed them. Before and after each tool call that can change files (`edit_file`, `write_file`, `delete_file`, `bash`), the CLI records the Workspace in a git repository of its own, under `~/.local/share/newcode/checkpoints/`. It never writes to the user's `.git`. We chose this because most of what the agent changes goes through `bash`: in five `move-module` runs on Haiku 5.5, each changing about 29 files, the agent used the file tools 10 times in total. An undo that only knows our own tools would miss nearly all of it.
+**Undo restores files only.** Commits, installs and migrations the agent ran are not undone, nor is anything else outside the Workspace's files. The CLI says so each time.
 
 ## Considered Options
 
-| | Shadow git (proposed) | `git stash` | Our own file copies |
+| | Shadow git (chosen) | `git stash` | Our own file copies |
 | --- | --- | --- | --- |
 | Changes made by `bash` | Yes | Yes | No, unless everything is copied first |
 | Folders without git | Yes | No | Yes |
@@ -25,12 +23,13 @@ status: proposed
 
 1. **Recording.** The first snapshot starts when the user sends a message, so it is usually ready before the first tool needs it. In a git repository it starts from a copy of the user's index and borrows their objects, so only changed files are read.
 2. **Whose change it was.** A file is the agent's if it differs between the two snapshots around one of its tool calls. A change between tool calls is the user's.
-3. **`/undo`** records the current state first, so nothing is lost for good. Then it restores the agent's files to how they were before the Turn, deletes files the agent created, and lists both.
-4. **Files you changed too.** If a file no longer matches what the agent left, or changed between its tool calls, undo doesn't touch it. It names those files and asks whether to undo the rest.
-5. **The conversation stays.** The next message tells the model which files were put back, so it doesn't assume its edits are still there. Credits already spent are not returned.
-6. **While the agent is working**, `/undo` asks the user to stop it first. A stopped Turn can be undone like any other.
+3. **What undo may delete.** Only a file that the snapshot before the tool shows wasn't there. Each snapshot also lists what it doesn't hold: ignored files, files too big or unreadable, repositories inside the Workspace. Without that list, an agent that took `node_modules` out of `.gitignore` would seem to have created all of it.
+4. **`/undo`** records the current state first, then restores the agent's files to how they were before the Turn and deletes the ones it created. It shows both lists.
+5. **Files you changed too.** If a file no longer matches what the agent left, or changed between its tool calls, undo doesn't touch it. It names those files and asks whether to undo the rest.
+6. **The conversation stays.** The next message tells the model which files were put back, so it doesn't assume its edits are still there. Credits already spent are not returned.
+7. **A tool that is still running** when the user stops a Turn finishes first; undo waits for it.
 
-Measured on an M-series Mac, with files of 2 KB:
+Measured on an M1 Pro, with files of 2 KB:
 
 | Folder | First snapshot | Each one after |
 | --- | --- | --- |
@@ -39,29 +38,30 @@ Measured on an M-series Mac, with files of 2 KB:
 | 5,000 files, no git | 2.5 s | 0.03 s |
 | 50,000 files, no git | 24 s | 0.1 s |
 
-## Decisions to approve
+## Limits
 
-1. **How far back**: repeating `/undo` goes back one Turn at a time, to the start of the Session, also after restarting the CLI. Snapshots are deleted after 7 days.
-2. **Big folders without git**: above 10,000 files (about 5 s), cover only the files our own tools name, and say so before the first change. This is what happens if someone starts newcode in their home folder.
-3. **Ignored files**: what `.gitignore` excludes (`node_modules`, build output) isn't recorded. An ignored file that a file tool changes, such as `.env`, is recorded by name just before.
-4. **No `/redo` in the first version.** The state from before each undo is kept, so it can be added later without changing the format.
+Decided 2026-12-13.
 
-## What undo will not cover
+- **How far back**: one Turn per `/undo`, back to the start of the Session, also after restarting the CLI. A Turn can be undone for 7 days; then its snapshots are deleted.
+- **Disk**: 1 GB for all snapshots on the machine. Past that, the Sessions used longest ago go first, then the oldest Turns of the current one.
+- **Big folders without git**: above 10,000 files, or 500 MB in a first snapshot of any folder, undo covers only the files our own tools name, and the CLI says so before the first change. The same goes for the home folder.
+- **Ignored files** aren't recorded, with one exception: small files that are hard to get back, such as `.env*` and `*.local`, keys and local credentials, up to 1 MB each. They are recorded whichever tool changes them. So is any file a file tool names. The list is in `packages/ai/src/checkpoints/precious-files.ts`.
+- **No `/redo` yet.** The state from before each undo is recorded in the same form as a tool's change, so a mistaken undo can be reversed later.
 
-The CLI says this where it matters, rather than leaving it to be found out:
+## What undo doesn't cover
 
-- **Anything outside the Workspace's files**: databases, pushes, deployments, installed packages. Asking before dangerous commands is the Permissions item's job.
-- **Git commits the agent made.** Files go back, the commit stays, and undo names it.
-- **Ignored files that `bash` changes or deletes.**
-- **Files over 50 MB.**
-- **A file the user saves while a tool is running** counts as the agent's. It can still be recovered, since undo records the state first.
+- **Anything that isn't a file in the Workspace**: commits, pushes, installs, migrations, deployments. If the agent moved the repository's `HEAD`, undo names the commits that stay. Asking before dangerous commands is the Permissions item's job.
+- **Other ignored files that `bash` changes or deletes**, such as `node_modules` and build output. Undo can't name these, because nothing recorded them.
+- **Files over 50 MB**, and a repository the agent added or removed inside the Workspace. Undo names them.
+- **A file the user saves while a tool is running** counts as the agent's. Its content is still in the snapshot taken before the undo.
 
 ## Consequences
 
-- Copies of the user's files, including untracked ones and any `.env` a tool edits, stay on their machine for up to 7 days, in a folder only they can read. They are never sent anywhere.
-- Git repositories inside the Workspace are invisible to the outer one: a test change inside one went unnoticed. Each needs a shadow repository of its own.
-- Git stores only whether a file is executable. A file the agent deleted comes back readable by others even if it was private (`0600`), so undo must record and restore the permissions of private files itself.
-- Line endings and Git LFS filters must be switched off in the shadow repository, or files would not come back byte for byte.
+- The snapshots hold copies of the user's files, **secrets included**. The folder is readable by its owner only (`0700`), and nothing in it is ever sent anywhere. Deleting `~/.local/share/newcode/checkpoints` is always safe and only loses the ability to undo.
+- Git repositories inside the Workspace are invisible to the outer one, so each gets a shadow repository of its own, up to 10.
+- Git stores only whether a file is executable. The CLI records the permissions of other private files itself, so a deleted `.env` doesn't come back readable by everyone.
+- Line endings and Git LFS filters are switched off in the shadow repository, and files they apply to aren't borrowed from the user's objects. Otherwise files would not come back byte for byte.
 - Borrowed objects can disappear if the user prunes their repository. Undo checks that it has everything before it changes any file.
 - Without git installed there is no undo. The CLI says so once.
-- It depends on tools running one at a time, which `chat-screen.test.ts` proves (PR #28).
+- If a snapshot fails, the tool still runs, and undo says the Turn isn't fully covered.
+- It depends on tools running one at a time, which `chat-screen.test.ts` proves.
