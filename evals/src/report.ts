@@ -172,8 +172,8 @@ function formatModelDetails(run: ModelRun): string[] {
   const lines: string[] = [
     `<details><summary>${run.modelId}, max output ${formatCount(run.maxOutputTokens)}: tasks and per-request data</summary>`,
     "",
-    "| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |",
-    "| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |",
+    "| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | Checks | 429s | Wall time | Error |",
+    "| ---- | ------ | ---------------------- | ------------------- | -------------------- | ------ | ---- | --------- | ----- |",
   ];
   for (const task of run.tasks) {
     const rateLimited = task.requests.filter(
@@ -188,7 +188,7 @@ function formatModelDetails(run: ModelRun): string[] {
       ({ result }) => result === null,
     ).length;
     lines.push(
-      `| ${task.taskId} | ${task.passed ? "yes" : "no"} | ${requestCount(task.requests)} (${task.requests.length}) | ${task.toolCalls.length} (${failedToolCalls}) | ${task.compactions.length} (${failedCompactions}) | ${rateLimited} | ${formatDuration(task.wallTimeMs)} | ${escapeCell(error)} |`,
+      `| ${task.taskId} | ${task.passed ? "yes" : "no"} | ${requestCount(task.requests)} (${task.requests.length}) | ${task.toolCalls.length} (${failedToolCalls}) | ${task.compactions.length} (${failedCompactions}) | ${checksOf(task)} | ${rateLimited} | ${formatDuration(task.wallTimeMs)} | ${escapeCell(error)} |`,
     );
   }
 
@@ -209,6 +209,22 @@ function formatModelDetails(run: ModelRun): string[] {
 
   lines.push("", "</details>");
   return lines;
+}
+
+/** How checking the last turn ended, e.g. `passed, 1 fix round`. */
+function checksOf({ checks }: TaskResult): string {
+  const last = checks.at(-1);
+  if (last === undefined) {
+    return "-";
+  }
+  const rounds = checks.filter(({ sentBack }) => sentBack).length;
+  const unsettled = last.runs.find(({ outcome }) => outcome !== "passed");
+  return [
+    last.notRun ?? unsettled?.outcome ?? "passed",
+    ...(rounds === 0
+      ? []
+      : [`${rounds} fix ${rounds === 1 ? "round" : "rounds"}`]),
+  ].join(", ");
 }
 
 /** The tool calls one model call made, e.g. `read_file, grep ✗`. */

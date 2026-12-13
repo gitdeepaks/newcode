@@ -30,7 +30,9 @@ For each task, the harness:
    each request ends at its tool calls, the tools run locally through
    `createRunTool`, one at a time, and the next request carries their results. Requests
    stream, go through `buildModelContext` and compact older history at the
-   context budget, as the chat route does. A task with `turns` gets its next
+   context budget, as the chat route does. When the agent stops after changing
+   files, the fixture's own lint, typecheck and test scripts run and a failure
+   goes back to it, as in the CLI (ADR-0015). A task with `turns` gets its next
    prompt when the agent finishes the one before;
 3. writes the agent's final reply to `answerFile`, if the task has one;
 4. copies `checks/` over the work dir, so the agent can neither see nor edit

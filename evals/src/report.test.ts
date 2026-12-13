@@ -52,6 +52,7 @@ function taskResult(
       },
     ],
     compactions: [],
+    checks: [],
     wallTimeMs: 10_000,
     score: {
       passed,
@@ -269,7 +270,7 @@ describe("formatRunReport", () => {
       "| claude-sonnet-5-5 | 1,024 | 0/1 (0%) | 1,000 | 1,000 | 100 | $0.00 | 10.0s | 0 | 0 |",
     );
     expect(section).toContain(
-      "| long-file | no | 1 (1) | 2 (1) | 0 (0) | 0 | 10.0s |  |",
+      "| long-file | no | 1 (1) | 2 (1) | 0 (0) | - | 0 | 10.0s |  |",
     );
     expect(section).toContain(
       "| long-file | 1 | 1 | 1 | ok | tool-calls | 1,000 | 1,000 | 0 | 0 | 100 | 29,000 | 7,900 | 1.5s | read_file, edit_file ✗ |",

@@ -1603,3 +1603,79 @@ Command: `bun run eval --model claude-haiku-5-5 --task move-module --no-append`
 | move-module | 10 | 1 | 1 | ok | stop | 11,270 | 2 | 10,907 | 361 | 405 | 9,996,000 | 2,000,000 | 1.9s |  |
 
 </details>
+
+## 2026-12-13 · `726b298-dirty`
+
+Command: `bun run eval`
+
+| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | 128,000 | 9/9 (100%) | 363,060 | 120 | 26,319 | $0.03 | 2m 20s | 0 | 0 |
+
+<details><summary>claude-haiku-5-5, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | Checks | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ------ | ---- | --------- | ----- |
+| config-question | yes | 4 (4) | 8 (0) | 0 (0) | - | 0 | 6.2s |  |
+| fix-failing-test | yes | 3 (3) | 3 (0) | 0 (0) | passed | 0 | 5.1s |  |
+| long-file | yes | 4 (4) | 4 (0) | 0 (0) | no-tests | 0 | 13.0s |  |
+| missing-user | yes | 5 (5) | 12 (0) | 0 (0) | passed | 0 | 12.5s |  |
+| move-module | yes | 11 (11) | 10 (0) | 1 (0) | passed | 0 | 52.2s |  |
+| multi-turn | yes | 8 (8) | 14 (0) | 0 (0) | passed | 0 | 20.6s |  |
+| rename-across-files | yes | 6 (6) | 7 (0) | 0 (0) | passed | 0 | 10.1s |  |
+| shapes-perimeter | yes | 4 (4) | 11 (0) | 0 (0) | passed | 0 | 10.9s |  |
+| whitespace-edit | yes | 4 (4) | 5 (0) | 0 (0) | passed | 0 | 9.5s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| config-question | 1 | 1 | 1 | ok | tool-calls | 2,571 | 4 | 0 | 2,567 | 179 | 9,999,000 | 2,000,000 | 1.5s | grep, glob |
+| config-question | 2 | 1 | 1 | ok | tool-calls | 3,386 | 2 | 2,567 | 817 | 256 | 9,999,000 | 2,000,000 | 1.2s | read_file, read_file, read_file, read_file, read_file |
+| config-question | 3 | 1 | 1 | ok | tool-calls | 4,440 | 2 | 3,384 | 1,054 | 233 | 9,999,000 | 2,000,000 | 1.9s | grep |
+| config-question | 4 | 1 | 1 | ok | stop | 4,692 | 2 | 4,438 | 252 | 255 | 9,999,000 | 2,000,000 | 1.4s |  |
+| fix-failing-test | 1 | 1 | 1 | ok | tool-calls | 3,816 | 4 | 0 | 3,812 | 99 | 9,998,000 | 2,000,000 | 0.8s | bash |
+| fix-failing-test | 2 | 1 | 1 | ok | tool-calls | 5,047 | 2 | 3,812 | 1,233 | 437 | 9,998,000 | 2,000,000 | 2.1s | write_file, bash |
+| fix-failing-test | 3 | 1 | 1 | ok | stop | 5,634 | 2 | 5,045 | 587 | 239 | 9,998,000 | 2,000,000 | 1.5s |  |
+| long-file | 1 | 1 | 1 | ok | tool-calls | 3,873 | 4 | 2,844 | 1,025 | 91 | 9,998,000 | 2,000,000 | 1.0s | read_file |
+| long-file | 2 | 1 | 1 | ok | tool-calls | 4,056 | 2 | 3,869 | 185 | 2,628 | 9,998,000 | 2,000,000 | 8.1s | write_file, bash |
+| long-file | 3 | 1 | 1 | ok | tool-calls | 6,914 | 2 | 4,054 | 2,858 | 361 | 9,997,000 | 2,000,000 | 2.0s | bash |
+| long-file | 4 | 1 | 1 | ok | stop | 7,345 | 2 | 6,912 | 431 | 188 | 9,997,000 | 2,000,000 | 1.2s |  |
+| missing-user | 1 | 1 | 1 | ok | tool-calls | 3,837 | 4 | 2,844 | 989 | 171 | 9,998,000 | 2,000,000 | 1.1s | read_file, read_file, grep |
+| missing-user | 2 | 1 | 1 | ok | tool-calls | 5,040 | 2 | 3,833 | 1,205 | 294 | 9,998,000 | 2,000,000 | 1.5s | read_file, read_file, read_file |
+| missing-user | 3 | 1 | 1 | ok | tool-calls | 5,753 | 2 | 5,038 | 713 | 1,299 | 9,998,000 | 2,000,000 | 4.7s | edit_file, edit_file, edit_file, edit_file, edit_file |
+| missing-user | 4 | 1 | 1 | ok | tool-calls | 7,228 | 2 | 5,751 | 1,475 | 138 | 9,997,000 | 2,000,000 | 1.0s | bash |
+| missing-user | 5 | 1 | 1 | ok | stop | 7,484 | 2 | 7,226 | 256 | 226 | 9,997,000 | 2,000,000 | 1.5s |  |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 4,047 | 4 | 2,844 | 1,199 | 170 | 9,998,000 | 2,000,000 | 1.1s | bash |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 7,192 | 2 | 4,043 | 3,147 | 446 | 9,998,000 | 2,000,000 | 2.4s | bash |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 10,336 | 2 | 7,190 | 3,144 | 1,954 | 9,998,000 | 2,000,000 | 8.9s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 12,976 | 2 | 10,334 | 2,640 | 650 | 9,997,000 | 2,000,000 | 2.6s | bash |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 13,717 | 2 | 12,974 | 741 | 2,882 | 9,996,000 | 2,000,000 | 9.7s | bash |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 16,653 | 2 | 13,715 | 2,936 | 863 | 9,995,000 | 2,000,000 | 3.3s | bash |
+| move-module | 7 | 1 | 1 | ok | tool-calls | 17,638 | 2 | 16,651 | 985 | 554 | 9,995,000 | 2,000,000 | 2.8s | edit_file |
+| move-module | 8 | 1 | 1 | ok | tool-calls | 18,205 | 2 | 17,636 | 567 | 228 | 9,995,000 | 2,000,000 | 1.3s | bash |
+| move-module | 9 | 1 | 1 | ok | tool-calls | 20,508 | 2 | 18,203 | 2,303 | 596 | 9,994,000 | 2,000,000 | 3.0s | bash |
+| move-module | 10 | 1 | 1 | ok | tool-calls | 8,333 | 2 | 3,724 | 4,607 | 410 | 9,997,000 | 2,000,000 | 2.3s | bash |
+| move-module | 11 | 1 | 1 | ok | stop | 10,455 | 2 | 8,331 | 2,122 | 652 | 9,997,000 | 2,000,000 | 3.1s |  |
+| multi-turn | 1 | 1 | 1 | ok | tool-calls | 3,846 | 4 | 2,844 | 998 | 151 | 9,998,000 | 2,000,000 | 0.9s | read_file, read_file, read_file |
+| multi-turn | 2 | 1 | 1 | ok | tool-calls | 4,755 | 2 | 3,842 | 911 | 828 | 9,998,000 | 2,000,000 | 2.9s | edit_file, edit_file, edit_file, bash |
+| multi-turn | 3 | 1 | 1 | ok | stop | 5,864 | 2 | 4,753 | 1,109 | 340 | 9,998,000 | 2,000,000 | 1.9s |  |
+| multi-turn | 4 | 1 | 1 | ok | tool-calls | 6,323 | 4 | 5,862 | 457 | 754 | 9,998,000 | 2,000,000 | 2.9s | edit_file, edit_file, bash |
+| multi-turn | 5 | 1 | 1 | ok | stop | 7,278 | 2 | 6,319 | 957 | 178 | 9,997,000 | 2,000,000 | 1.2s |  |
+| multi-turn | 6 | 1 | 1 | ok | tool-calls | 7,610 | 4 | 7,276 | 330 | 170 | 9,997,000 | 2,000,000 | 2.0s | grep |
+| multi-turn | 7 | 1 | 1 | ok | tool-calls | 9,937 | 2 | 7,606 | 2,329 | 1,650 | 9,997,000 | 2,000,000 | 5.1s | write_file, write_file, bash |
+| multi-turn | 8 | 1 | 1 | ok | stop | 11,801 | 2 | 9,935 | 1,864 | 278 | 9,996,000 | 2,000,000 | 1.6s |  |
+| rename-across-files | 1 | 1 | 1 | ok | tool-calls | 3,874 | 4 | 2,844 | 1,026 | 96 | 9,998,000 | 2,000,000 | 0.8s | grep, git_status |
+| rename-across-files | 2 | 1 | 1 | ok | tool-calls | 5,205 | 2 | 3,870 | 1,333 | 331 | 9,998,000 | 2,000,000 | 2.0s | bash |
+| rename-across-files | 3 | 1 | 1 | ok | tool-calls | 6,068 | 2 | 5,203 | 863 | 308 | 9,998,000 | 2,000,000 | 2.3s | git_status, bash |
+| rename-across-files | 4 | 1 | 1 | ok | tool-calls | 6,906 | 2 | 6,066 | 838 | 397 | 9,998,000 | 2,000,000 | 2.3s | bash |
+| rename-across-files | 5 | 1 | 1 | ok | tool-calls | 7,421 | 2 | 6,904 | 515 | 27 | 9,998,000 | 2,000,000 | 0.6s | git_diff |
+| rename-across-files | 6 | 1 | 1 | ok | stop | 9,051 | 2 | 7,419 | 1,630 | 258 | 9,998,000 | 2,000,000 | 1.4s |  |
+| shapes-perimeter | 1 | 1 | 1 | ok | tool-calls | 3,942 | 4 | 2,844 | 1,094 | 143 | 9,998,000 | 2,000,000 | 1.0s | bash |
+| shapes-perimeter | 2 | 1 | 1 | ok | tool-calls | 5,039 | 2 | 3,938 | 1,099 | 1,673 | 9,998,000 | 2,000,000 | 5.8s | write_file, write_file, write_file, write_file, write_file, write_file, write_file, bash |
+| shapes-perimeter | 3 | 1 | 1 | ok | tool-calls | 7,097 | 2 | 5,037 | 2,058 | 215 | 9,997,000 | 2,000,000 | 1.2s | edit_file, bash |
+| shapes-perimeter | 4 | 1 | 1 | ok | stop | 7,573 | 2 | 7,095 | 476 | 251 | 9,997,000 | 2,000,000 | 1.3s |  |
+| whitespace-edit | 1 | 1 | 1 | ok | tool-calls | 3,965 | 4 | 2,844 | 1,117 | 178 | 9,998,000 | 2,000,000 | 1.1s | read_file, read_file, bash |
+| whitespace-edit | 2 | 1 | 1 | ok | tool-calls | 4,964 | 2 | 3,961 | 1,001 | 1,051 | 9,998,000 | 2,000,000 | 4.2s | bash |
+| whitespace-edit | 3 | 1 | 1 | ok | tool-calls | 6,229 | 2 | 4,962 | 1,265 | 239 | 9,998,000 | 2,000,000 | 1.5s | bash |
+| whitespace-edit | 4 | 1 | 1 | ok | stop | 7,136 | 2 | 6,227 | 907 | 304 | 9,998,000 | 2,000,000 | 1.9s |  |
+
+</details>

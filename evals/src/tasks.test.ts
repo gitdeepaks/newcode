@@ -14,6 +14,7 @@ test("every shipped task loads", () => {
     "config-question",
     "fix-failing-test",
     "long-file",
+    "missing-user",
     "move-module",
     "multi-turn",
     "rename-across-files",
