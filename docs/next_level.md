@@ -306,7 +306,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-1. **Code safety.** The four decisions in `docs/handoffs/day-04.md`:
+1. **Code safety.** Built 2026-12-13 (`fix/code-safety`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
    - the eval runner runs tools one at a time, like the CLI, and a test proves the CLI does;
    - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
