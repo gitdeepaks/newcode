@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolResultPart } from "ai";
+import { isChecksMessage } from "../checks/note";
 
 /** The most of one tool call's input the summarizer sees. */
 const TOOL_INPUT_CHARS = 1_000;
@@ -38,16 +39,19 @@ function transcriptEntry(message: ModelMessage): string {
   switch (message.role) {
     case "system":
       return "";
-    case "user":
-      return `USER:\n${
+    case "user": {
+      const text =
         typeof message.content === "string"
           ? message.content
           : message.content
               .map((part) =>
                 part.type === "text" ? part.text : `[${part.type}]`,
               )
-              .join("\n")
-      }`;
+              .join("\n");
+      return isChecksMessage(message)
+        ? `CHECK RESULT:\n${shorten(text, TOOL_OUTPUT_CHARS)}`
+        : `USER:\n${text}`;
+    }
     case "assistant": {
       if (typeof message.content === "string") {
         return `ASSISTANT:\n${message.content}`;

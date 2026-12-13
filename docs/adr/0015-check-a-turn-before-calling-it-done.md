@@ -1,6 +1,6 @@
 # The CLI checks a Turn's changes before calling it done
 
-**Decided 2026-12-13. Not built yet.**
+**Decided and built 2026-12-13.**
 
 When the agent stops after changing files, the CLI runs the project's own checks itself: lint, typecheck and tests. It asks before the first time in each project. If a check fails, its output goes back to the model and the Turn goes on. When the Turn ends, one line under the reply says what was checked. That line comes from the commands' own results, never from what the model wrote:
 
@@ -64,7 +64,7 @@ Decided by the user on 2026-12-13.
 
 - The answer is stored in the user's `~/.config/newcode/config.json`, under the Workspace's path. It is never stored in the repository or read from it.
 - It is stored as a Permissions rule: an effect (`allow` or `deny`) and, for `allow`, the exact commands. Permissions (§5.1, item 4) can then read it as one more source and take over changing it. Until then, deleting the project's entry makes the CLI ask again.
-- "Always" covers only the commands and script texts that were shown. If one changes, after a `git pull` or because the agent edited `package.json`, the CLI asks again. It can't notice a change in a file the script calls.
+- "Always" covers only the commands and script texts that were shown. If one changes, after a `git pull` or because the agent edited `package.json`, the CLI asks again. It can't notice a change in what the command calls: another script, a Makefile target or a file.
 
 **Time limit.** 2 minutes for all checks together, and Esc skips them. A check that runs out of time reads "timed out, not verified", never "failed", and isn't sent to the model.
 
@@ -105,4 +105,4 @@ Decided by the user on 2026-12-13.
 - A flaky or slow test suite now costs users time and Credits. The time limit and the two rounds bound it.
 - The check result goes to the model as a user-role message. The code that shortens a long history takes the last user message for the user's request, so it must tell the two apart, or the real request could be dropped.
 - Next-prompt suggestions must wait until the checks are done, or each Turn pays for one too early.
-- The eval runner must do exactly the same, or it measures a different product. So the logic goes in `newcode-ai/client`, used by both. To measure it: the same Haiku tasks before and after, comparing pass rate, cost, and Turns that end unchecked, plus one new task where the obvious fix breaks the typecheck.
+- The eval runner must do exactly the same, or it measures a different product. So the logic is in `newcode-ai/client` (`createTurnChecker`), used by both. To measure it: the same Haiku tasks before and after, comparing pass rate, cost, and Turns that end unchecked, plus one new task where the obvious fix breaks the typecheck (`missing-user`).

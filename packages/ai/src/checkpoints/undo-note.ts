@@ -3,7 +3,8 @@ import { z } from "zod";
 /** Files listed by name before "and N more". */
 const MAX_LISTED_FILES = 50;
 
-const fileListSchema = z.object({
+/** Some of the paths, and how many there are. */
+export const fileListSchema = z.object({
   paths: z.array(z.string().max(4_096)).max(MAX_LISTED_FILES),
   total: z.number().int().nonnegative(),
 });
@@ -24,9 +25,9 @@ export const undoNoteSchema = z.object({
 
 export type UndoNote = z.infer<typeof undoNoteSchema>;
 
-export function listFiles(
-  paths: readonly string[],
-): z.infer<typeof fileListSchema> {
+export type FileList = z.infer<typeof fileListSchema>;
+
+export function listFiles(paths: readonly string[]): FileList {
   return { paths: paths.slice(0, MAX_LISTED_FILES), total: paths.length };
 }
 
@@ -43,15 +44,16 @@ export function formatUndoNote({ restored, deleted, kept }: UndoNote): string {
   ].join("\n");
 }
 
-function describe(
-  label: string,
-  { paths, total }: z.infer<typeof fileListSchema>,
-): string[] {
-  if (total === 0) {
-    return [];
-  }
-  const more = total - paths.length;
-  return [
-    `${label}: ${paths.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`,
-  ];
+function describe(label: string, files: FileList): string[] {
+  return files.total === 0 ? [] : [`${label}: ${nameFiles(files)}.`];
+}
+
+/** The files in one line, e.g. `a.ts, b.ts, and 3 more`. */
+export function nameFiles(
+  { paths, total }: FileList,
+  most = MAX_LISTED_FILES,
+): string {
+  const named = paths.slice(0, most);
+  const more = total - named.length;
+  return `${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
 }

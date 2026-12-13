@@ -9,6 +9,7 @@ import {
   type UIMessage,
 } from "ai";
 import type { UndoNote } from "./checkpoints/undo-note";
+import type { Checks } from "./checks/result";
 import { buildModelContext } from "./context/build-model-context";
 import { getSystemInstructions } from "./instructions";
 import {
@@ -39,6 +40,7 @@ import {
 import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
 import { addUsage, NO_USAGE, type TokenUsage, toTokenUsage } from "./usage";
 
+export { checksMessage } from "./checks/note";
 export {
   billableContextTokens,
   estimateContextTokens,
@@ -102,6 +104,8 @@ export type CodingAgentOptions = {
   clock?: RetryClock;
   /** The workspace's instruction files and environment, from the CLI. */
   projectContext?: ProjectContext | null;
+  /** Whether the CLI runs the project's checks when the model stops. */
+  runsChecks?: boolean;
 };
 
 /**
@@ -119,6 +123,7 @@ export function createCodingAgent(
     mode,
     model: modelConfig,
     projectContext: options.projectContext ?? null,
+    runsChecks: options.runsChecks ?? false,
   });
   const { promptCache } = modelConfig.capabilities;
   const maxOutputTokens =
@@ -242,6 +247,6 @@ export function toRecommendedNextPrompt({
 // tool universe rather than a per-mode subset.
 export type CodingAgentUIMessage = UIMessage<
   MessageMetadata | undefined,
-  { undo: UndoNote },
+  { undo: UndoNote; checks: Checks },
   InferUITools<typeof allCodingTools>
 >;

@@ -55,12 +55,16 @@ export type Admission =
  * It takes credits for what will be sent and a short reply: shorter still
  * for a turn under way, so it isn't stopped with credits in hand. The caller
  * must then keep the reply within `spendableCredits`. A new turn also needs
- * room in the session's budget, and charges turns left open before it.
+ * room in the session's budget, and charges turns left open before it. So
+ * does a fix round, which the user didn't ask for.
  */
 export async function admitTurn(
   session: BilledSession,
   turnId: string,
-  call: Omit<PlannedCall, "replyTokens">,
+  {
+    isFixRound = false,
+    ...call
+  }: Omit<PlannedCall, "replyTokens"> & { isFixRound?: boolean },
 ): Promise<Admission> {
   const underWay = await prisma.turn.findFirst({
     where: { id: turnId, sessionId: session.id },
@@ -76,8 +80,10 @@ export async function admitTurn(
   });
   if (!admission.ok) {
     await chargeTurn(turnId);
+    return admission;
   }
-  return admission;
+  const refusal = isFixRound ? await refuseForBudget(session) : null;
+  return refusal === null ? admission : { ok: false, refusal };
 }
 
 /** The check for spending that isn't a turn: `/compact` and suggestions. */

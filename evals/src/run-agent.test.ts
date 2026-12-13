@@ -168,6 +168,70 @@ describe("runAgent", () => {
     });
   }
 
+  function runIn(workDir: string) {
+    return runAgent({
+      task: {
+        id: "task",
+        title: "A task",
+        turns: ["Go"],
+        mode: "build",
+        testCommand: ["true"],
+        targets: [],
+        maxRequests: 5,
+        timeoutMs: 10_000,
+        testTimeoutMs: 10_000,
+        solutionDeletes: [],
+        dir: workDir,
+        fixtureDir: workDir,
+        checksDir: null,
+        solutionDir: null,
+      },
+      workDir,
+      modelId: "claude-haiku-5-5",
+      maxOutputTokens: 1_000,
+    });
+  }
+
+  test("sends a failed check back, like the CLI, and records both results", async () => {
+    const workDir = await writeTree({
+      "bun.lock": "",
+      "package.json": JSON.stringify({
+        scripts: { test: "exit $(cat status)" },
+      }),
+    });
+    const usage = { input: 10, output: 5 };
+    const setsStatus = (status: number) =>
+      streamedReply(
+        {
+          tool: "bash",
+          toolCallId: `call_${status}`,
+          input: { command: `echo ${status} > status` },
+        },
+        usage,
+      );
+    scriptReplies([
+      setsStatus(1),
+      streamedReply({ text: "Done." }, usage),
+      setsStatus(0),
+      streamedReply({ text: "Fixed." }, usage),
+    ]);
+
+    try {
+      const run = await runIn(workDir);
+
+      expect(run).toMatchObject({
+        error: null,
+        finalText: "Fixed.",
+        checks: [
+          { sentBack: true, runs: [{ outcome: "failed" }] },
+          { sentBack: false, runs: [{ outcome: "passed" }] },
+        ],
+      });
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
   test("runs a step's tool calls one at a time, in order, like the CLI", async () => {
     const workDir = await writeTree({ "log.txt": "" });
     const usage = { input: 10, output: 5 };
@@ -194,27 +258,7 @@ describe("runAgent", () => {
     ]);
 
     try {
-      const run = await runAgent({
-        task: {
-          id: "two-calls",
-          title: "Two calls in one step",
-          turns: ["Go"],
-          mode: "build",
-          testCommand: ["true"],
-          targets: [],
-          maxRequests: 5,
-          timeoutMs: 10_000,
-          testTimeoutMs: 10_000,
-          solutionDeletes: [],
-          dir: workDir,
-          fixtureDir: workDir,
-          checksDir: null,
-          solutionDir: null,
-        },
-        workDir,
-        modelId: "claude-haiku-5-5",
-        maxOutputTokens: 1_000,
-      });
+      const run = await runIn(workDir);
 
       expect(run.error).toBeNull();
       expect(run.finalText).toBe("Done.");

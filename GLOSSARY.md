@@ -66,6 +66,14 @@ _Avoid_: persona, profile
 A snapshot of the **Workspace**'s files. The CLI takes one before and one after each tool call that can change files, so `/undo` can put back what a **Turn** changed. It holds files only, not commits or installs.
 _Avoid_: backup, save point
 
+**Check**:
+A run of one of the project's own lint, typecheck or test commands by the CLI, when the agent stops after a **Turn** that changed files. The line under the reply says how it ended. It runs only if the user allowed it for that **Workspace**.
+_Avoid_: verification, test run (the agent's own `bash` calls are not Checks)
+
+**Fix Round**:
+The **Steps** the agent takes after a failed **Check** was sent back to it, in the same **Turn**. At most two per Turn.
+_Avoid_: retry, new Turn
+
 ## Billing
 
 **Credit**:

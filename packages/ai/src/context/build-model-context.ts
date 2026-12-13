@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolResultPart } from "ai";
+import { isChecksMessage } from "../checks/note";
 import { contextTokenBudget, estimateTokens, type ModelLimits } from "./budget";
 
 /** What a pruned tool output says instead. */
@@ -29,10 +30,11 @@ export function compactedHistory(
     return [...messages];
   }
   const { summary, keepFrom } = compaction;
+  const first = messages[keepFrom];
   const request =
-    messages[keepFrom]?.role === "user"
+    first === undefined || isRequest(first)
       ? undefined
-      : messages.slice(0, keepFrom).findLast(({ role }) => role === "user");
+      : messages.slice(0, keepFrom).findLast(isRequest);
   return [
     {
       role: "user",
@@ -83,7 +85,7 @@ export function buildModelContext({
   const step = Math.max(1, Math.floor(budgetTokens / 4));
   const goal = Math.ceil((total - budgetTokens / 2) / step) * step;
   const userIndexes = messages.flatMap((message, index) =>
-    message.role === "user" ? [index] : [],
+    isRequest(message) ? [index] : [],
   );
   const firstUser = userIndexes.at(0);
   const currentTurnStart = userIndexes.at(-1);
@@ -103,6 +105,11 @@ export function buildModelContext({
   );
   pruner.dropTurns(earlierTurns(userIndexes, firstUser, currentTurnStart));
   return pruner.result();
+}
+
+/** Whether the user sent it, rather than newcode with a check's result. */
+function isRequest(message: ModelMessage): boolean {
+  return message.role === "user" && !isChecksMessage(message);
 }
 
 type ToolOutputLocation = {

@@ -20,6 +20,7 @@ import {
   creditsForUsage,
   getCodingModel,
   isEmptyMessage,
+  messageDataSchemas,
   messageMetadataSchema,
   modeSchema,
   NO_USAGE,
@@ -28,7 +29,6 @@ import {
   shouldCompact,
   type TokenUsage,
   tokenUsageSchema,
-  undoNoteSchema,
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
@@ -76,6 +76,8 @@ const chatRequestSchema = z.object({
   modelId: availableCodingModelIdSchema,
   // CLIs from before Day 3 send none.
   projectContext: projectContextSchema.nullable().default(null),
+  /** Whether the CLI runs the project's checks when the model stops. */
+  runsChecks: z.boolean().default(false),
 });
 const placeholderRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
@@ -94,7 +96,8 @@ export const chatRoutes = new Hono<AuthVariables>()
     zValidator("json", chatRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages, mode, modelId, projectContext } = c.req.valid("json");
+      const { messages, mode, modelId, projectContext, runsChecks } =
+        c.req.valid("json");
       const userId = c.get("userId");
       const model = getCodingModel(modelId);
       const missingApiKey = getMissingProviderApiKey(model.provider);
@@ -165,6 +168,9 @@ export const chatRoutes = new Hono<AuthVariables>()
           { contextTokens, reportedTokens, projectContext },
           model,
         ),
+        // The model had stopped; a failed check sends it on.
+        isFixRound:
+          validation.data.at(-1)?.parts.at(-1)?.type === "data-checks",
       });
       if (!admission.ok) {
         const { refusal } = admission;
@@ -257,6 +263,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const agent = createCodingAgent(mode, modelId, {
         projectContext,
         spendLimit,
+        runsChecks,
       });
       const result = await agent.stream({
         prompt: buildModelContext({
@@ -505,7 +512,7 @@ function validateHistory(messages: unknown[]) {
   return safeValidateUIMessages<CodingAgentUIMessage>({
     messages: withoutEmptyMessages(messages),
     metadataSchema: messageMetadataSchema.optional(),
-    dataSchemas: { undo: undoNoteSchema },
+    dataSchemas: messageDataSchemas,
     tools: allCodingTools,
   });
 }

@@ -90,6 +90,18 @@ export type UndoResult =
       commits: string[];
     };
 
+/** What a Turn has changed so far. */
+export type TurnChanges = {
+  /** Differs from one Turn to the next. */
+  turnId: string;
+  /** From the Workspace root, without those that are back as they were. */
+  files: string[];
+  /** Whether `bash` may have changed files that nothing recorded. */
+  mayHaveMissed: boolean;
+  /** Grows with every tool call that changed something, or may have. */
+  version: number;
+};
+
 export type Checkpoints = ReturnType<typeof openCheckpoints>;
 
 /** One snapshot of every repository that is covered. */
@@ -136,6 +148,11 @@ export function openCheckpoints({
   /** Too many, or too big. */
   const skippedRepos = new Set<string>();
   let turn: Turn | null = null;
+  /** By Turn: what its tools named, for when a snapshot can't tell. */
+  const unrecorded = new Map<
+    string,
+    { files: Set<string>; calls: number; ranBash: boolean }
+  >();
   let bytesSinceCleanUp = 0;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -361,10 +378,10 @@ export function openCheckpoints({
     before: Snapshots | null,
     target: { files: string[]; anything: boolean },
     wasIncomplete: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    let isComplete = false;
     try {
-      const isComplete =
-        before !== null && (await recordCall(entry, before, target));
+      isComplete = before !== null && (await recordCall(entry, before, target));
       entry.incomplete = wasIncomplete || !isComplete;
       if (before === null) {
         notice("snapshot-failed");
@@ -374,6 +391,59 @@ export function openCheckpoints({
     }
     forgetIfEmpty(entry);
     await save().catch(() => {});
+    return isComplete;
+  }
+
+  function noteUnrecorded(
+    turnId: string,
+    target: { files: string[]; anything: boolean },
+  ) {
+    const known = unrecorded.get(turnId);
+    unrecorded.set(turnId, {
+      files: new Set([...(known?.files ?? []), ...target.files]),
+      calls: (known?.calls ?? 0) + 1,
+      ranBash: known?.ranBash === true || target.anything,
+    });
+  }
+
+  /** The Turn under way, started now if there is none. */
+  function currentTurn(): Turn {
+    turn ??= startTurn("");
+    return turn;
+  }
+
+  /** Runs `run` between two snapshots, as part of a Turn. */
+  function recordRun<T>(
+    startedIn: Turn,
+    target: { files: string[]; anything: boolean },
+    run: () => Promise<T>,
+    onRecorded: (changes: {
+      recordings: readonly Recording[];
+      isComplete: boolean;
+    }) => void,
+  ): Promise<T> {
+    return enqueue(async () => {
+      const entry = inJournal(startedIn);
+      const wasIncomplete = entry.incomplete;
+      const callsBefore = entry.calls.length;
+      const before = await takeSnapshot(byRepository(target.files)).catch(
+        () => null,
+      );
+      // In case the process ends before the tool does.
+      entry.incomplete = true;
+      await save().catch(() => {});
+      try {
+        return await run();
+      } finally {
+        const isComplete = await finishCall(
+          entry,
+          before,
+          target,
+          wasIncomplete,
+        );
+        onRecorded({ recordings: entry.calls.slice(callsBefore), isComplete });
+      }
+    });
   }
 
   function forgetIfEmpty(entry: Turn): void {
@@ -398,6 +468,19 @@ export function openCheckpoints({
       headMoves: [],
       undo: null,
     };
+  }
+
+  /** The files a Turn left different from how it found them. */
+  function changedFiles(calls: readonly Recording[]): string[] {
+    const byFile = new Map<string, { first: Change; last: Change }>();
+    for (const change of calls.flatMap(({ changes }) => changes)) {
+      const key = joinPath(change.repo, change.path);
+      const first = byFile.get(key)?.first ?? change;
+      byFile.set(key, { first, last: change });
+    }
+    return [...byFile].flatMap(([file, { first, last }]) =>
+      isSameState(first.before, last.after) ? [] : [file],
+    );
   }
 
   /** How each file of a Turn stands now, against what the agent left. */
@@ -629,26 +712,69 @@ export function openCheckpoints({
       run: () => Promise<T>,
     ): Promise<T> {
       const target = filesChangedBy(root, tool, input);
-      if (target === null || !isEnabled) {
+      if (target === null) {
         return run();
       }
-      const startedIn = turn ?? startTurn("");
-      turn = startedIn;
-
-      return enqueue(async () => {
-        const entry = inJournal(startedIn);
-        const wasIncomplete = entry.incomplete;
-        const before = await takeSnapshot(byRepository(target.files)).catch(
-          () => null,
-        );
-        // In case the process ends before the tool does.
-        entry.incomplete = true;
-        await save().catch(() => {});
-        try {
-          return await run();
-        } finally {
-          await finishCall(entry, before, target, wasIncomplete);
+      const startedIn = currentTurn();
+      if (!isEnabled) {
+        const result = await run();
+        noteUnrecorded(startedIn.id, target);
+        return result;
+      }
+      return recordRun(startedIn, target, run, ({ isComplete }) => {
+        if (!isComplete) {
+          noteUnrecorded(startedIn.id, target);
         }
+      });
+    },
+
+    /**
+     * Runs one of the project's checks and says which files it changed. They
+     * count as the Turn's, so `/undo` puts them back too.
+     */
+    async recordCheck<T>(run: () => Promise<T>): Promise<{
+      result: T;
+      changed: string[];
+      /** False when it may have changed files that nothing recorded. */
+      isComplete: boolean;
+    }> {
+      if (!isEnabled) {
+        return { result: await run(), changed: [], isComplete: false };
+      }
+      let changed: string[] = [];
+      let isComplete = false;
+      const result = await recordRun(
+        currentTurn(),
+        { files: [], anything: true },
+        run,
+        (recorded) => {
+          changed = changedFiles(recorded.recordings);
+          isComplete = recorded.isComplete;
+        },
+      );
+      return { result, changed, isComplete };
+    },
+
+    /** What the current Turn changed, once its tools are done. */
+    turnChanges(): Promise<TurnChanges> {
+      const { id: turnId } = currentTurn();
+      return enqueue(async () => {
+        const entry = journal.turns.find(({ id }) => id === turnId);
+        const calls = entry?.calls ?? [];
+        const uncovered = entry?.uncovered ?? [];
+        const unseen = unrecorded.get(turnId);
+        return {
+          turnId,
+          files: [
+            ...new Set([
+              ...changedFiles(calls),
+              ...uncovered,
+              ...(unseen?.files ?? []),
+            ]),
+          ].sort(),
+          mayHaveMissed: unseen?.ranBash === true,
+          version: calls.length + uncovered.length + (unseen?.calls ?? 0),
+        };
       });
     },
 

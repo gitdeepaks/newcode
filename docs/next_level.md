@@ -311,7 +311,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    - the eval runner runs tools one at a time, like the CLI, and a test proves the CLI does;
    - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
 2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. No `/redo` yet.
-3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, not built yet.
+3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and built as it says.
 4. **Permissions** (Day 6). Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
 5. **Then:**
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;

@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   APICallError,
   type FinishReason,
@@ -5,6 +8,7 @@ import {
   type ToolResultPart,
 } from "ai";
 import {
+  type Checks,
   type CodingModelId,
   contextTokenBudget,
   getCodingModel,
@@ -12,13 +16,17 @@ import {
   type TokenUsage,
 } from "newcode-ai";
 import {
+  type Checkpoints,
   createRunTool,
+  createTurnChecker,
   discoverProjectContext,
+  openCheckpoints,
   type RunTool,
 } from "newcode-ai/client";
 import {
   buildModelContext,
   type Compaction,
+  checksMessage,
   compactedHistory,
   compactSession,
   createCodingAgent,
@@ -124,6 +132,8 @@ export type AgentRun = {
   requests: RequestRecord[];
   toolCalls: ToolCallRecord[];
   compactions: CompactionRecord[];
+  /** What the project's checks came to, each time they ran. */
+  checks: Checks[];
 };
 
 type CodingAgent = ReturnType<typeof createCodingAgent>;
@@ -152,19 +162,38 @@ const jsonValueSchema = z.json();
  * Runs the coding agent on a task the way the CLI does: each model request
  * ends at its tool calls, the tools run locally in the work dir, one at a
  * time, and the next request carries their results. Every request goes through the same context
- * step as the chat route, so the eval sees what users see.
+ * step as the chat route, and what the agent changed is checked when it stops,
+ * so the eval sees what users see.
  */
-export async function runAgent({
-  task,
-  workDir,
-  modelId,
-  maxOutputTokens,
-}: {
+export async function runAgent(options: RunAgentOptions): Promise<AgentRun> {
+  const dir = await mkdtemp(join(tmpdir(), "newcode-eval-checkpoints-"));
+  const checkpoints = openCheckpoints({
+    workspaceRoot: options.workDir,
+    sessionId: options.task.id,
+    dir,
+  });
+  try {
+    return await runTurns({ ...options, checkpoints });
+  } finally {
+    checkpoints.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+type RunAgentOptions = {
   task: EvalTask;
   workDir: string;
   modelId: CodingModelId;
   maxOutputTokens: number;
-}): Promise<AgentRun> {
+};
+
+async function runTurns({
+  task,
+  workDir,
+  modelId,
+  maxOutputTokens,
+  checkpoints,
+}: RunAgentOptions & { checkpoints: Checkpoints }): Promise<AgentRun> {
   // As the CLI sends it, minus the user's own files: results shouldn't
   // depend on whose machine runs the eval.
   const projectContext = await discoverProjectContext({
@@ -174,6 +203,13 @@ export async function runAgent({
   const agent = createCodingAgent(task.mode, modelId, {
     maxOutputTokens,
     projectContext,
+    runsChecks: true,
+  });
+  const checker = createTurnChecker({
+    workspaceRoot: workDir,
+    checkpoints,
+    // The fixtures are ours.
+    allow: async () => "allow",
   });
   const model = getCodingModel(modelId);
   const runTool = createRunTool({ workspaceRoot: workDir, mode: task.mode });
@@ -187,7 +223,11 @@ export async function runAgent({
     requests: [],
     toolCalls: [],
     compactions: [],
+    checks: [],
   };
+  let earlierTurns: Checks[] = [];
+  let thisTurn: Checks[] = [];
+  checkpoints.beginTurn(firstTurn);
   let compaction: Compaction | null = null;
   let reportedTokens: number | null = null;
 
@@ -254,11 +294,29 @@ export async function runAgent({
     }
     if (steps.pending.length === 0) {
       if (!steps.lastStepCalledTools) {
+        const checks = await checker.check({
+          end: lastStep?.finishReason === "length" ? "cut-off" : "model",
+          history: { earlierTurns, thisTurn },
+          sessionCredits: null,
+          signal,
+        });
+        if (checks !== null) {
+          run.checks.push(checks);
+          thisTurn.push(checks);
+          const result = checksMessage(checks);
+          history.push(...(result === null ? [] : [result]));
+          if (checks.sentBack) {
+            continue;
+          }
+        }
         const nextTurn = laterTurns.shift();
         if (nextTurn === undefined) {
           run.finalText = lastStep?.text ?? null;
           return run;
         }
+        checkpoints.beginTurn(nextTurn);
+        earlierTurns = [...earlierTurns, ...thisTurn];
+        thisTurn = [];
         history.push({ role: "user", content: nextTurn });
         continue;
       }
@@ -271,7 +329,7 @@ export async function runAgent({
     // otherwise the eval measures a different system.
     const results: ToolResultPart[] = [];
     for (const { step, call } of steps.pending) {
-      const part = await runToolCall(runTool, call);
+      const part = await runToolCall(runTool, checkpoints, call);
       run.toolCalls.push(
         toolCallRecord(request, step, call, toolErrorText(part.output)),
       );
@@ -377,6 +435,7 @@ async function streamSteps(
 
 async function runToolCall(
   runTool: RunTool,
+  checkpoints: Checkpoints,
   call: { toolCallId: string; toolName: string; input: unknown },
 ): Promise<ToolResultPart> {
   const base: Omit<ToolResultPart, "output"> = {
@@ -389,7 +448,9 @@ async function runToolCall(
   // text the CLI sends as `output-error` when a tool throws.
   try {
     const output = jsonValueSchema.parse(
-      await runTool(call.toolName, call.input),
+      await checkpoints.record(call.toolName, call.input, () =>
+        runTool(call.toolName, call.input),
+      ),
     );
     return { ...base, output: { type: "json", value: output } };
   } catch (error) {

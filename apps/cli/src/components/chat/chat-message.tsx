@@ -11,10 +11,16 @@ import {
 } from "ai";
 import {
   type CodingModelId,
+  checksSchema,
   getCodingModel,
   type Mode,
   undoNoteSchema,
 } from "newcode-ai";
+import {
+  type ChecksLine,
+  describeChecks,
+  describeResult,
+} from "../../lib/checks-summary";
 import { getMarkdownSyntaxStyle } from "../../lib/markdown-style";
 import { getModeColor } from "../../lib/mode-style";
 import { describeCutOff, unfinishedToolCall } from "../../lib/reply-cut-off";
@@ -30,6 +36,8 @@ type ChatMessageProps = {
   modelId?: CodingModelId | undefined;
   durationMs?: number | undefined;
   streaming?: boolean;
+  /** Whether the agent is still at it, so a check's result isn't the last. */
+  turnOpen?: boolean;
 };
 
 export function ChatErrorMessage({
@@ -72,6 +80,7 @@ export function ChatMessage({
   modelId,
   durationMs,
   streaming,
+  turnOpen = false,
 }: ChatMessageProps) {
   const theme = useTheme();
   if (message.role === "system") {
@@ -80,18 +89,25 @@ export function ChatMessage({
 
   const isUser = message.role === "user";
   const modeColor = getModeColor(theme, mode);
-  const parts = message.parts.map((part, index) => (
-    <MessagePart
-      // biome-ignore lint/suspicious/noArrayIndexKey: parts have no stable id; index is safe because parts are append-only.
-      key={index}
-      part={part}
-      role={message.role}
-      streaming={streaming === true}
-    />
-  ));
+  // The last result stands under the reply, once there is nothing to follow.
+  const finalChecks = turnOpen
+    ? -1
+    : message.parts.findLastIndex(({ type }) => type === "data-checks");
+  const parts = message.parts.map((part, index) =>
+    index === finalChecks ? null : (
+      <MessagePart
+        // biome-ignore lint/suspicious/noArrayIndexKey: parts have no stable id; index is safe because parts are append-only.
+        key={index}
+        part={part}
+        role={message.role}
+        streaming={streaming === true}
+      />
+    ),
+  );
 
   if (!isUser) {
     const cutOff = describeCutOff(message);
+    const checks = turnOpen ? null : describeChecks(message);
     return (
       <box flexDirection="column" width={width} paddingX={2} gap={2}>
         {parts}
@@ -102,6 +118,7 @@ export function ChatMessage({
             </text>
           </box>
         )}
+        {checks === null ? null : <ChecksLineText line={checks} />}
         <AssistantMessageMeta
           mode={mode}
           modelId={modelId}
@@ -221,7 +238,41 @@ function MessagePart({ part, role, streaming }: MessagePartProps) {
   if (part.type === "data-undo") {
     return <UndoPart data={part.data} />;
   }
+  if (part.type === "data-checks") {
+    return <ChecksPart data={part.data} />;
+  }
   return null;
+}
+
+/** A result the model went on from. */
+function ChecksPart({ data }: { data: unknown }) {
+  const checks = checksSchema.safeParse(data);
+  if (!checks.success) {
+    return null;
+  }
+  const { tone, text } = describeResult(checks.data);
+  return (
+    <ChecksLineText
+      line={{
+        tone,
+        text: checks.data.sentBack ? `${text} Sent back to fix.` : text,
+      }}
+    />
+  );
+}
+
+function ChecksLineText({ line: { tone, text } }: { line: ChecksLine }) {
+  const theme = useTheme();
+  const color = {
+    passed: theme.success,
+    failed: theme.danger,
+    unchecked: theme.warn,
+  }[tone];
+  return (
+    <text fg={color} wrapMode="word" selectable>
+      {text}
+    </text>
+  );
 }
 
 /** Says that this message told the model about an `/undo`. */

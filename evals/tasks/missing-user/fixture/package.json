@@ -1,0 +1,9 @@
+{
+  "name": "missing-user",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "bunx -p typescript@5.9.3 tsc --noEmit"
+  }
+}

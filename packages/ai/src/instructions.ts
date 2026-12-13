@@ -12,6 +12,8 @@ export type SystemInstructionsOptions = {
   model: Pick<CodingModelConfig, "provider">;
   /** The workspace's instruction files and environment; null if unknown. */
   projectContext: ProjectContext | null;
+  /** Whether the CLI runs the project's checks when the model stops. */
+  runsChecks?: boolean;
 };
 
 /**
@@ -23,9 +25,10 @@ export function getSystemInstructions({
   mode,
   model,
   projectContext,
+  runsChecks = false,
 }: SystemInstructionsOptions): string {
   const modeConfig = getModeConfig(mode);
-  const rules = toolUsePolicy(modeConfig.allowedTools);
+  const rules = toolUsePolicy(modeConfig.allowedTools, runsChecks);
   switch (model.provider) {
     case "anthropic":
       return anthropicPrompt(modeConfig, rules, projectContext);
@@ -51,7 +54,12 @@ function finish(mode: ModeConfig): string {
 }
 
 /** One rule of the tool-use policy, shown only when the mode has its tools. */
-type PolicyRule = { text: string; requires: readonly ToolName[] };
+type PolicyRule = {
+  text: string;
+  requires: readonly ToolName[];
+  /** Only when the CLI does, or doesn't, run the checks itself. */
+  whenRunsChecks?: boolean;
+};
 
 const POLICY_RULES: readonly PolicyRule[] = [
   {
@@ -61,6 +69,12 @@ const POLICY_RULES: readonly PolicyRule[] = [
   {
     text: "Verify after you edit. Run the project's relevant test, typecheck or build with bash, read the result, and fix what you broke before finishing. If nothing can be run, re-read the changed lines.",
     requires: ["edit_file", "bash"],
+    whenRunsChecks: false,
+  },
+  {
+    text: "Verify as you edit. Run the tests or checks closest to your change with bash, read the result, and fix what you broke. Don't run the project's whole lint, typecheck and test commands as a last step: newcode runs them itself when you stop, and sends you any failure in a <checks> message.",
+    requires: ["edit_file", "bash"],
+    whenRunsChecks: true,
   },
   {
     text: "Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.",
@@ -88,9 +102,14 @@ const POLICY_RULES: readonly PolicyRule[] = [
   },
 ];
 
-function toolUsePolicy(allowedTools: readonly ToolName[]): string[] {
-  return POLICY_RULES.filter((rule) =>
-    rule.requires.every((tool) => allowedTools.includes(tool)),
+function toolUsePolicy(
+  allowedTools: readonly ToolName[],
+  runsChecks: boolean,
+): string[] {
+  return POLICY_RULES.filter(
+    (rule) =>
+      rule.requires.every((tool) => allowedTools.includes(tool)) &&
+      (rule.whenRunsChecks === undefined || rule.whenRunsChecks === runsChecks),
   ).map((rule) => rule.text);
 }
 

@@ -26,4 +26,5 @@ A Turn is identified by the id of the user Message that starts it. The CLI alrea
 - A balance can still be overdrawn in two ways: Turns running in parallel each see all of it, and the size of text no provider has counted yet is an estimate. The estimate leans high.
 - Users see Credits, never provider cost. `UsageRecord.costUsd` and the cost sent to Polar stay the provider's, so the real margin can be measured.
 - Event ids are `<turn>:<credits already charged>`. Polar counts an id once, so a charge is safe to resend after a crash or an outage.
-- A Session's budget is checked when a Turn starts, so the last Turn can go past it.
+- A Session's budget is checked when a Turn starts and before each fix round (ADR-0015), so the last of them can go past it.
+- A Turn that goes on after a failed check sends Polar a second event: the first charge was made when the model stopped. The Turn's total is the same.

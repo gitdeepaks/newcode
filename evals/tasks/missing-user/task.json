@@ -1,0 +1,9 @@
+{
+  "id": "missing-user",
+  "title": "Change a return type that other files rely on",
+  "prompt": "Change `findUser` in `src/users.ts` so that it returns `undefined` instead of throwing when no user has that id, and update its test.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["ADR-0015"],
+  "maxRequests": 25
+}
