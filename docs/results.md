@@ -1433,3 +1433,173 @@ Command: `bun run eval --model gpt-6.2-sol`
 | whitespace-edit | 4 | 1 | 1 | ok | stop | 3,438 | 3 | 2,816 | 619 | 78 | - | - | 2.9s |  |
 
 </details>
+
+## `move-module` on Haiku 5.5, real baseline · `353e873` (5 runs)
+
+The Day 4 result for this task (Haiku 4.5, failed) was not a valid baseline: the runner ran a step's tool calls all at once, and two edits to one file tore it. These runs use the fixed runner, atomic file tools and the fixture's new typecheck script.
+
+| Model | Runs | Passed | Cost per run (USD) | Wall time per run | Requests per run | 429s | `length` stops |
+| ----- | ---- | ------ | ------------------ | ----------------- | ---------------- | ---- | -------------- |
+| claude-haiku-5-5 | 5 | 5/5 | $0.01 to $0.02 | 42s to 1m 28s | 10 to 16 | 0 | 0 |
+
+Five earlier runs the same day (`be728f0`) also passed. In two of them the file tools refused valid absolute paths, because the runner gave the work dir by a linked path; `353e873` fixes that. In one, Haiku made two edits to the same file in one step for 24 files, which is what broke Day 4's run. All of them landed.
+
+The five raw runs follow.
+
+## 2026-12-13 · `353e873`
+
+Command: `bun run eval --model claude-haiku-5-5 --task move-module --no-append`
+
+| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | 128,000 | 1/1 (100%) | 202,311 | 32 | 9,917 | $0.01 | 55.3s | 0 | 0 |
+
+<details><summary>claude-haiku-5-5, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |
+| move-module | yes | 15 (15) | 15 (1) | 1 (0) | 0 | 55.3s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 4,018 | 4 | 2,844 | 1,170 | 215 | 9,998,000 | 2,000,000 | 1.4s | bash |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 7,456 | 2 | 4,014 | 3,440 | 489 | 9,998,000 | 2,000,000 | 2.4s | bash |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 10,425 | 2 | 7,454 | 2,969 | 210 | 9,998,000 | 2,000,000 | 1.2s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 12,775 | 2 | 10,423 | 2,350 | 2,035 | 9,998,000 | 2,000,000 | 8.3s | bash |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 15,834 | 2 | 12,773 | 3,059 | 984 | 9,997,000 | 2,000,000 | 4.3s | bash |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 17,122 | 2 | 15,832 | 1,288 | 214 | 9,996,000 | 2,000,000 | 1.5s | bash |
+| move-module | 7 | 1 | 1 | ok | tool-calls | 17,725 | 2 | 17,120 | 603 | 594 | 9,996,000 | 2,000,000 | 2.7s | bash |
+| move-module | 8 | 1 | 1 | ok | tool-calls | 18,360 | 2 | 17,723 | 635 | 451 | 9,996,000 | 2,000,000 | 2.3s | bash |
+| move-module | 9 | 1 | 1 | ok | tool-calls | 19,206 | 2 | 18,358 | 846 | 1,430 | 9,996,000 | 2,000,000 | 6.2s | bash |
+| move-module | 10 | 1 | 1 | ok | tool-calls | 9,354 | 2 | 3,695 | 5,657 | 431 | 9,997,000 | 2,000,000 | 2.2s | bash |
+| move-module | 11 | 1 | 1 | ok | tool-calls | 11,148 | 2 | 9,352 | 1,794 | 550 | 9,996,000 | 2,000,000 | 2.7s | bash |
+| move-module | 12 | 1 | 1 | ok | tool-calls | 12,774 | 2 | 11,146 | 1,626 | 623 | 9,996,000 | 2,000,000 | 2.6s | edit_file ✗, bash |
+| move-module | 13 | 1 | 1 | ok | tool-calls | 14,628 | 2 | 12,772 | 1,854 | 668 | 9,996,000 | 2,000,000 | 3.2s | bash |
+| move-module | 14 | 1 | 1 | ok | tool-calls | 15,363 | 2 | 14,626 | 735 | 365 | 9,996,000 | 2,000,000 | 2.0s | bash |
+| move-module | 15 | 1 | 1 | ok | stop | 16,123 | 2 | 15,361 | 760 | 658 | 9,995,000 | 2,000,000 | 3.1s |  |
+
+</details>
+
+## 2026-12-13 · `353e873`
+
+Command: `bun run eval --model claude-haiku-5-5 --task move-module --no-append`
+
+| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | 128,000 | 1/1 (100%) | 201,258 | 34 | 15,818 | $0.02 | 1m 28s | 0 | 0 |
+
+<details><summary>claude-haiku-5-5, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |
+| move-module | yes | 16 (16) | 18 (0) | 2 (0) | 0 | 1m 28s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 4,018 | 4 | 2,844 | 1,170 | 212 | 9,998,000 | 2,000,000 | 1.3s | bash |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 7,208 | 2 | 4,014 | 3,192 | 536 | 9,998,000 | 2,000,000 | 2.6s | bash |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 9,921 | 2 | 7,206 | 2,713 | 217 | 9,998,000 | 2,000,000 | 1.2s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 11,642 | 2 | 9,919 | 1,721 | 1,706 | 9,998,000 | 2,000,000 | 7.2s | write_file |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 13,364 | 2 | 11,640 | 1,722 | 605 | 9,997,000 | 2,000,000 | 2.4s | write_file, delete_file, write_file, bash |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 14,200 | 2 | 13,362 | 836 | 4,115 | 9,997,000 | 2,000,000 | 16.0s | bash |
+| move-module | 7 | 1 | 1 | ok | tool-calls | 19,266 | 2 | 14,198 | 5,066 | 715 | 9,995,000 | 2,000,000 | 3.9s | bash |
+| move-module | 8 | 1 | 1 | ok | tool-calls | 6,343 | 2 | 3,695 | 2,646 | 208 | 9,997,000 | 2,000,000 | 1.5s | bash |
+| move-module | 9 | 1 | 1 | ok | tool-calls | 9,400 | 2 | 6,341 | 3,057 | 843 | 9,997,000 | 2,000,000 | 4.5s | bash |
+| move-module | 10 | 1 | 1 | ok | tool-calls | 12,900 | 2 | 9,398 | 3,500 | 220 | 9,996,000 | 2,000,000 | 1.5s | bash |
+| move-module | 11 | 1 | 1 | ok | tool-calls | 14,327 | 2 | 12,898 | 1,427 | 3,863 | 9,996,000 | 2,000,000 | 14.3s | bash |
+| move-module | 12 | 1 | 1 | ok | tool-calls | 18,404 | 2 | 14,325 | 4,077 | 173 | 9,995,000 | 2,000,000 | 1.4s | bash |
+| move-module | 13 | 1 | 1 | ok | tool-calls | 18,718 | 2 | 18,402 | 314 | 231 | 9,994,000 | 2,000,000 | 1.4s | bash |
+| move-module | 14 | 1 | 1 | ok | tool-calls | 20,773 | 2 | 18,716 | 2,055 | 545 | 9,994,000 | 2,000,000 | 2.9s | bash |
+| move-module | 15 | 1 | 1 | ok | tool-calls | 9,479 | 2 | 3,695 | 5,782 | 598 | 9,997,000 | 2,000,000 | 3.1s | bash |
+| move-module | 16 | 1 | 1 | ok | stop | 11,295 | 2 | 9,477 | 1,816 | 1,031 | 9,996,000 | 2,000,000 | 4.9s |  |
+
+</details>
+
+## 2026-12-13 · `353e873`
+
+Command: `bun run eval --model claude-haiku-5-5 --task move-module --no-append`
+
+| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | 128,000 | 1/1 (100%) | 128,405 | 24 | 7,874 | $0.01 | 44.4s | 0 | 0 |
+
+<details><summary>claude-haiku-5-5, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |
+| move-module | yes | 11 (11) | 11 (0) | 1 (0) | 0 | 44.4s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 4,018 | 4 | 2,844 | 1,170 | 186 | 9,998,000 | 2,000,000 | 1.1s | bash |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 7,182 | 2 | 4,014 | 3,166 | 461 | 9,998,000 | 2,000,000 | 2.4s | bash |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 10,830 | 2 | 7,180 | 3,648 | 178 | 9,998,000 | 2,000,000 | 1.0s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 12,652 | 2 | 10,828 | 1,822 | 3,249 | 9,998,000 | 2,000,000 | 12.3s | write_file, bash |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 16,215 | 2 | 12,650 | 3,563 | 371 | 9,996,000 | 2,000,000 | 2.5s | bash |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 19,626 | 2 | 16,213 | 3,411 | 1,007 | 9,996,000 | 2,000,000 | 3.9s | bash |
+| move-module | 7 | 1 | 1 | ok | tool-calls | 6,606 | 2 | 3,695 | 2,909 | 313 | 9,997,000 | 2,000,000 | 1.7s | bash |
+| move-module | 8 | 1 | 1 | ok | tool-calls | 10,440 | 2 | 6,604 | 3,834 | 755 | 9,997,000 | 2,000,000 | 3.6s | bash |
+| move-module | 9 | 1 | 1 | ok | tool-calls | 12,761 | 2 | 10,438 | 2,321 | 596 | 9,996,000 | 2,000,000 | 3.0s | bash |
+| move-module | 10 | 1 | 1 | ok | tool-calls | 13,540 | 2 | 12,759 | 779 | 369 | 9,996,000 | 2,000,000 | 2.3s | bash |
+| move-module | 11 | 1 | 1 | ok | stop | 14,535 | 2 | 13,538 | 995 | 389 | 9,996,000 | 2,000,000 | 2.3s |  |
+
+</details>
+
+## 2026-12-13 · `353e873`
+
+Command: `bun run eval --model claude-haiku-5-5 --task move-module --no-append`
+
+| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | 128,000 | 1/1 (100%) | 133,328 | 24 | 9,104 | $0.01 | 48.7s | 0 | 0 |
+
+<details><summary>claude-haiku-5-5, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |
+| move-module | yes | 11 (11) | 14 (0) | 1 (0) | 0 | 48.7s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 4,017 | 4 | 2,844 | 1,169 | 254 | 9,998,000 | 2,000,000 | 1.4s | bash, git_status |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 7,585 | 2 | 4,013 | 3,570 | 500 | 9,998,000 | 2,000,000 | 2.6s | bash |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 10,041 | 2 | 7,583 | 2,456 | 165 | 9,998,000 | 2,000,000 | 1.1s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 11,143 | 2 | 10,039 | 1,102 | 1,762 | 9,998,000 | 2,000,000 | 7.6s | bash |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 14,071 | 2 | 11,141 | 2,928 | 1,921 | 9,997,000 | 2,000,000 | 6.9s | write_file, write_file, write_file, bash |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 16,215 | 2 | 14,069 | 2,144 | 395 | 9,996,000 | 2,000,000 | 2.4s | bash |
+| move-module | 7 | 1 | 1 | ok | tool-calls | 16,710 | 2 | 16,213 | 495 | 776 | 9,996,000 | 2,000,000 | 2.9s | bash |
+| move-module | 8 | 1 | 1 | ok | tool-calls | 17,840 | 2 | 16,708 | 1,130 | 466 | 9,995,000 | 2,000,000 | 2.7s | bash |
+| move-module | 9 | 1 | 1 | ok | tool-calls | 18,410 | 2 | 17,838 | 570 | 1,959 | 9,995,000 | 2,000,000 | 7.2s | bash |
+| move-module | 10 | 1 | 1 | ok | tool-calls | 8,384 | 2 | 3,694 | 4,688 | 371 | 9,996,000 | 2,000,000 | 2.0s | bash |
+| move-module | 11 | 1 | 1 | ok | stop | 8,912 | 2 | 8,382 | 528 | 535 | 9,996,000 | 2,000,000 | 2.5s |  |
+
+</details>
+
+## 2026-12-13 · `353e873`
+
+Command: `bun run eval --model claude-haiku-5-5 --task move-module --no-append`
+
+| Model | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | 128,000 | 1/1 (100%) | 119,559 | 22 | 7,257 | $0.01 | 41.7s | 0 | 0 |
+
+<details><summary>claude-haiku-5-5, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ---- | --------- | ----- |
+| move-module | yes | 10 (10) | 9 (0) | 1 (0) | 0 | 41.7s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 4,019 | 4 | 2,844 | 1,171 | 186 | 9,998,000 | 2,000,000 | 1.1s | bash |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 7,383 | 2 | 4,015 | 3,366 | 379 | 9,998,000 | 2,000,000 | 2.1s | bash |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 14,655 | 2 | 7,381 | 7,272 | 1,837 | 9,998,000 | 2,000,000 | 8.4s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 16,982 | 2 | 14,653 | 2,327 | 469 | 9,997,000 | 2,000,000 | 1.9s | write_file |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 17,467 | 2 | 16,980 | 485 | 2,031 | 9,997,000 | 2,000,000 | 7.5s | bash |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 19,630 | 2 | 17,465 | 2,163 | 658 | 9,996,000 | 2,000,000 | 3.1s | bash |
+| move-module | 7 | 1 | 1 | ok | tool-calls | 7,325 | 2 | 3,696 | 3,627 | 512 | 9,997,000 | 2,000,000 | 2.7s | bash |
+| move-module | 8 | 1 | 1 | ok | tool-calls | 9,919 | 2 | 7,323 | 2,594 | 569 | 9,997,000 | 2,000,000 | 2.6s | bash |
+| move-module | 9 | 1 | 1 | ok | tool-calls | 10,909 | 2 | 9,917 | 990 | 211 | 9,996,000 | 2,000,000 | 1.7s | bash |
+| move-module | 10 | 1 | 1 | ok | stop | 11,270 | 2 | 10,907 | 361 | 405 | 9,996,000 | 2,000,000 | 1.9s |  |
+
+</details>

@@ -155,7 +155,5 @@ Added 2026-12-13. Not built yet, on purpose.
 
 ## Next
 
-- The backlog above. Item 3 comes before real users pay.
-- The four decisions and the backlog in `day-04.md` are still open. None was
-  part of this branch.
-- Then Day 6 (permissions and safe execution).
+Reordered 2026-12-13: follow §5.1 of `docs/next_level.md`. It starts with the
+four decisions in `day-04.md`, and places the backlog of both handoffs.

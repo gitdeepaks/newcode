@@ -11,18 +11,24 @@ type ReplyContent =
   | { tool: string; toolCallId: string; input: object }
   | { tool: string; toolCallId: string; partialInput: string };
 
-/** A whole streamed reply: one text block, or one tool call. */
+/** A whole streamed reply: text or a tool call, or several in one step. */
 export function streamedReply(
-  content: ReplyContent,
+  content: ReplyContent | readonly ReplyContent[],
   usage: ReplyUsage,
 ): Response {
+  const blocks = [content].flat();
   return eventStream([
-    ...openingEvents(content, usage),
-    { type: "content_block_stop", index: 0 },
+    messageStart(usage),
+    ...blocks.flatMap((block, index) => [
+      ...openBlock(block, index),
+      { type: "content_block_stop", index },
+    ]),
     {
       type: "message_delta",
       delta: {
-        stop_reason: "tool" in content ? "tool_use" : "end_turn",
+        stop_reason: blocks.some((block) => "tool" in block)
+          ? "tool_use"
+          : "end_turn",
         stop_sequence: null,
       },
       usage: { output_tokens: usage.output },
@@ -41,7 +47,8 @@ export function cutOffToolCall(
   usage: ReplyUsage,
 ): Response {
   return eventStream([
-    ...openingEvents({ tool, toolCallId: "call_cut", partialInput }, usage),
+    messageStart(usage),
+    ...openBlock({ tool, toolCallId: "call_cut", partialInput }, 0),
     {
       type: "message_delta",
       delta: { stop_reason: "max_tokens", stop_sequence: null },
@@ -57,7 +64,7 @@ export function unfinishedReply(
   signal: AbortSignal | null | undefined,
 ): Response {
   return eventStream(
-    openingEvents({ text }, { input: 1, output: 1 }),
+    [messageStart({ input: 1, output: 1 }), ...openBlock({ text }, 0)],
     signal ?? undefined,
   );
 }
@@ -75,32 +82,32 @@ export function refusedRequest(): Response {
 
 type StreamEvent = { type: string; [field: string]: unknown };
 
-function openingEvents(
-  content: ReplyContent,
-  { input, cacheRead = 0 }: ReplyUsage,
-): StreamEvent[] {
-  return [
-    {
-      type: "message_start",
-      message: {
-        id: "msg_test",
-        type: "message",
-        role: "assistant",
-        model: "claude-sonnet-5-5",
-        content: [],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: {
-          input_tokens: input,
-          output_tokens: 1,
-          cache_creation_input_tokens: 0,
-          cache_read_input_tokens: cacheRead,
-        },
+function messageStart({ input, cacheRead = 0 }: ReplyUsage): StreamEvent {
+  return {
+    type: "message_start",
+    message: {
+      id: "msg_test",
+      type: "message",
+      role: "assistant",
+      model: "claude-sonnet-5-5",
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: {
+        input_tokens: input,
+        output_tokens: 1,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: cacheRead,
       },
     },
+  };
+}
+
+function openBlock(content: ReplyContent, index: number): StreamEvent[] {
+  return [
     {
       type: "content_block_start",
-      index: 0,
+      index,
       content_block:
         "tool" in content
           ? {
@@ -113,7 +120,7 @@ function openingEvents(
     },
     {
       type: "content_block_delta",
-      index: 0,
+      index,
       delta:
         "tool" in content
           ? {

@@ -1,4 +1,4 @@
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
@@ -9,7 +9,10 @@ import type { EvalTask } from "./task";
  * repo, so the agent's git tools see a clean tree like a real project.
  */
 export async function prepareWorkdir(task: EvalTask): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), `newcode-eval-${task.id}-`));
+  // The real path, as the CLI's workspace root is: file tools refuse others.
+  const dir = await realpath(
+    await mkdtemp(join(tmpdir(), `newcode-eval-${task.id}-`)),
+  );
   await cp(task.fixtureDir, dir, { recursive: true });
   await git(dir, ["init", "-q"]);
   await git(dir, ["add", "-A"]);

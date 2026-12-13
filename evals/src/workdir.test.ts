@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createDecoyRepo } from "@newcode/shared/testing";
+import { loadTasks } from "./task";
+import { prepareWorkdir, removeWorkdir } from "./workdir";
 
 let decoy: Awaited<ReturnType<typeof createDecoyRepo>>;
 
@@ -59,4 +64,34 @@ test.each([
     "src/device-config.ts",
     "test/device-config.test.ts",
   ]);
+});
+
+// The prompt names the work dir and the file tools accept only its real path,
+// so a linked temp dir, as on macOS, had the agent's absolute paths refused.
+// The CLI starts from `process.cwd()`, which is always the real path.
+test("the work dir is given by its real path", async () => {
+  const loaded = await loadTasks();
+  const task = loaded.ok ? loaded.value[0] : undefined;
+  if (task === undefined) {
+    throw new Error("no tasks loaded");
+  }
+  const savedTmpdir = process.env.TMPDIR;
+  const parent = await mkdtemp(join(tmpdir(), "newcode-eval-test-"));
+  await symlink(".", join(parent, "link"));
+  process.env.TMPDIR = join(parent, "link");
+
+  try {
+    const workDir = await prepareWorkdir(task);
+
+    expect(workDir).toBe(await realpath(workDir));
+    expect(workDir).toStartWith(await realpath(parent));
+    await removeWorkdir(workDir);
+  } finally {
+    if (savedTmpdir === undefined) {
+      delete process.env.TMPDIR;
+    } else {
+      process.env.TMPDIR = savedTmpdir;
+    }
+    await rm(parent, { recursive: true, force: true });
+  }
 });

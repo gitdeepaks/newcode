@@ -1,6 +1,5 @@
 import {
   readFile as fsReadFile,
-  writeFile as fsWriteFile,
   lstat,
   mkdir,
   readdir,
@@ -9,6 +8,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { resolveWithinWorkspace } from "../workspace";
+import { changeFile, replaceFile } from "./file-writes";
 import { ripgrepPath } from "./ripgrep";
 import type {
   BashInput,
@@ -72,7 +72,7 @@ export async function writeFile(
 ): Promise<WriteFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
   await mkdir(path.dirname(abs), { recursive: true });
-  await fsWriteFile(abs, input.content, "utf8");
+  await changeFile(abs, (realPath) => replaceFile(realPath, input.content));
   return { bytesWritten: Buffer.byteLength(input.content, "utf8") };
 }
 
@@ -83,16 +83,19 @@ export async function deleteFile(
   input: DeleteFileInput,
 ): Promise<DeleteFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
-  const target = await lstat(abs);
+  return changeFile(abs, async () => {
+    const target = await lstat(abs);
 
-  if (target.isDirectory()) {
-    throw new Error(
-      `delete_file only removes files; ${input.path} is a directory`,
-    );
-  }
+    if (target.isDirectory()) {
+      throw new Error(
+        `delete_file only removes files; ${input.path} is a directory`,
+      );
+    }
 
-  await unlink(abs);
-  return { deleted: true };
+    // `abs`, not the real path: deleting a link leaves the file it names.
+    await unlink(abs);
+    return { deleted: true };
+  });
 }
 
 // edit_file ------------------------------------------------------------------
@@ -102,24 +105,27 @@ export async function editFile(
   input: EditFileInput,
 ): Promise<EditFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
-  const original = await fsReadFile(abs, "utf8");
+  return changeFile(abs, async (realPath) => {
+    const original = await fsReadFile(realPath, "utf8");
 
-  const occurrences = countOccurrences(original, input.oldString);
-  if (occurrences === 0) {
-    throw new Error(`oldString not found in ${input.path}`);
-  }
-  if (occurrences > 1 && !input.replaceAll) {
-    throw new Error(
-      `oldString matches ${occurrences} locations in ${input.path}; pass replaceAll: true or supply a unique oldString`,
-    );
-  }
+    const occurrences = countOccurrences(original, input.oldString);
+    if (occurrences === 0) {
+      throw new Error(`oldString not found in ${input.path}`);
+    }
+    if (occurrences > 1 && !input.replaceAll) {
+      throw new Error(
+        `oldString matches ${occurrences} locations in ${input.path}; pass replaceAll: true or supply a unique oldString`,
+      );
+    }
 
-  const updated = input.replaceAll
-    ? original.split(input.oldString).join(input.newString)
-    : original.replace(input.oldString, input.newString);
+    const updated = input.replaceAll
+      ? original.split(input.oldString).join(input.newString)
+      : // A function, since `replace` gives `$&` and `$$` in a string meaning.
+        original.replace(input.oldString, () => input.newString);
 
-  await fsWriteFile(abs, updated, "utf8");
-  return { replacements: input.replaceAll ? occurrences : 1 };
+    await replaceFile(realPath, updated);
+    return { replacements: input.replaceAll ? occurrences : 1 };
+  });
 }
 
 function countOccurrences(haystack: string, needle: string): number {
