@@ -28,6 +28,7 @@ import {
   shouldCompact,
   type TokenUsage,
   tokenUsageSchema,
+  undoNoteSchema,
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
@@ -504,6 +505,7 @@ function validateHistory(messages: unknown[]) {
   return safeValidateUIMessages<CodingAgentUIMessage>({
     messages: withoutEmptyMessages(messages),
     metadataSchema: messageMetadataSchema.optional(),
+    dataSchemas: { undo: undoNoteSchema },
     tools: allCodingTools,
   });
 }

@@ -8,6 +8,7 @@ import {
   ToolLoopAgent,
   type UIMessage,
 } from "ai";
+import type { UndoNote } from "./checkpoints/undo-note";
 import { buildModelContext } from "./context/build-model-context";
 import { getSystemInstructions } from "./instructions";
 import {
@@ -241,6 +242,6 @@ export function toRecommendedNextPrompt({
 // tool universe rather than a per-mode subset.
 export type CodingAgentUIMessage = UIMessage<
   MessageMetadata | undefined,
-  never,
+  { undo: UndoNote },
   InferUITools<typeof allCodingTools>
 >;

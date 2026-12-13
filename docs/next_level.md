@@ -310,7 +310,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    - file tools can't tear a file or lose an update;
    - the eval runner runs tools one at a time, like the CLI, and a test proves the CLI does;
    - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
-2. **`/undo`** (from Day 7). One command reverts everything the agent changed in a turn. **Design first**: an ADR comparing shadow git commits, `git stash` and our own file snapshots, covering folders without git, untracked files and how far back undo goes. Build it only once the ADR is approved.
+2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. No `/redo` yet.
 3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too.
 4. **Permissions** (Day 6). Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
 5. **Then:**
@@ -616,7 +616,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ### Day 7: Checkpoints, undo and redo 🔥
 
-> `/undo` comes before Day 6 now, and an ADR decides its design, so the shadow git repo below is only a proposal: §5.1, item 2.
+> `/undo` comes before Day 6 now, and an ADR decides its design, so where the steps below differ, ADR-0014 wins: §5.1, item 2.
 
 **Goal:** any agent change can be reverted in one keystroke, git repo or not.
 

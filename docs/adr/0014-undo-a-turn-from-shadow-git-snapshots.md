@@ -29,14 +29,15 @@
 6. **The conversation stays.** The next message tells the model which files were put back, so it doesn't assume its edits are still there. Credits already spent are not returned.
 7. **A tool that is still running** when the user stops a Turn finishes first; undo waits for it.
 
-Measured on an M1 Pro, with files of 2 KB:
+Measured on an M1 Pro, with files of 2 KB. A tool call that can change files takes two snapshots:
 
-| Folder | First snapshot | Each one after |
+| Folder | First message, in the background | Added to each such tool call |
 | --- | --- | --- |
-| This repository, without borrowing from its `.git` | 0.4 s | 0.02 s |
-| 50,000 files, in git | 0.1 s | 0.1 s |
-| 5,000 files, no git | 2.5 s | 0.03 s |
-| 50,000 files, no git | 24 s | 0.1 s |
+| This repository | 0.8 s | 0.1 s |
+| 5,000 files, in git | 0.3 s | 0.1 s |
+| 50,000 files, in git | 1 s | 0.5 s |
+| 5,000 files, no git | 3.6 s | 0.1 s |
+| 50,000 files, no git (only named files) | 0.2 s | 0.04 s |
 
 ## Limits
 
@@ -44,7 +45,7 @@ Decided 2026-12-13.
 
 - **How far back**: one Turn per `/undo`, back to the start of the Session, also after restarting the CLI. A Turn can be undone for 7 days; then its snapshots are deleted.
 - **Disk**: 1 GB for all snapshots on the machine. Past that, the Sessions used longest ago go first, then the oldest Turns of the current one.
-- **Big folders without git**: above 10,000 files, or 500 MB in a first snapshot of any folder, undo covers only the files our own tools name, and the CLI says so before the first change. The same goes for the home folder.
+- **Big folders without git**: above 10,000 files, or 500 MB to read for one snapshot of any folder, undo covers only the files our own tools name, and the CLI says so before the first change. The same goes for the home folder.
 - **Ignored files** aren't recorded, with one exception: small files that are hard to get back, such as `.env*` and `*.local`, keys and local credentials, up to 1 MB each. They are recorded whichever tool changes them. So is any file a file tool names. The list is in `packages/ai/src/checkpoints/precious-files.ts`.
 - **No `/redo` yet.** The state from before each undo is recorded in the same form as a tool's change, so a mistaken undo can be reversed later.
 
@@ -53,15 +54,16 @@ Decided 2026-12-13.
 - **Anything that isn't a file in the Workspace**: commits, pushes, installs, migrations, deployments. If the agent moved the repository's `HEAD`, undo names the commits that stay. Asking before dangerous commands is the Permissions item's job.
 - **Other ignored files that `bash` changes or deletes**, such as `node_modules` and build output. Undo can't name these, because nothing recorded them.
 - **Files over 50 MB**, and a repository the agent added or removed inside the Workspace. Undo names them.
+- **Empty folders**, and a change of permissions alone. Git records neither.
 - **A file the user saves while a tool is running** counts as the agent's. Its content is still in the snapshot taken before the undo.
 
 ## Consequences
 
 - The snapshots hold copies of the user's files, **secrets included**. The folder is readable by its owner only (`0700`), and nothing in it is ever sent anywhere. Deleting `~/.local/share/newcode/checkpoints` is always safe and only loses the ability to undo.
 - Git repositories inside the Workspace are invisible to the outer one, so each gets a shadow repository of its own, up to 10.
-- Git stores only whether a file is executable. The CLI records the permissions of other private files itself, so a deleted `.env` doesn't come back readable by everyone.
+- Git stores only whether a file is executable. The CLI records other permissions itself, so a deleted `.env` doesn't come back readable by everyone.
 - Line endings and Git LFS filters are switched off in the shadow repository, and files they apply to aren't borrowed from the user's objects. Otherwise files would not come back byte for byte.
 - Borrowed objects can disappear if the user prunes their repository. Undo checks that it has everything before it changes any file.
 - Without git installed there is no undo. The CLI says so once.
-- If a snapshot fails, the tool still runs, and undo says the Turn isn't fully covered.
+- If a snapshot fails, or the CLI is killed while a tool runs, undo says the Turn isn't fully covered.
 - It depends on tools running one at a time, which `chat-screen.test.ts` proves.

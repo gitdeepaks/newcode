@@ -49,10 +49,13 @@ export async function changeFile<T>(
  * Where that isn't possible, such as in a read-only folder or for a file
  * someone else owns, an existing file is written in place instead, which a
  * crash can cut short.
+ *
+ * `newFilePermissions` are for a file that doesn't exist yet.
  */
 export async function replaceFile(
   filePath: string,
-  content: string,
+  content: string | Uint8Array,
+  newFilePermissions?: number,
 ): Promise<void> {
   const existing = await statOrNull(filePath);
   if (existing !== null) {
@@ -60,12 +63,12 @@ export async function replaceFile(
     await access(filePath, constants.W_OK);
   }
   try {
-    await swapIn(filePath, content, existing);
+    await swapIn(filePath, content, existing, newFilePermissions);
   } catch (error) {
     if (existing === null || !hasCode(error, SWAP_REFUSED)) {
       throw error;
     }
-    await writeFile(filePath, content, "utf8");
+    await writeFile(filePath, content);
   }
 }
 
@@ -74,9 +77,12 @@ const SWAP_REFUSED = ["EACCES", "EPERM", "EROFS", "EBUSY"];
 
 async function swapIn(
   filePath: string,
-  content: string,
+  content: string | Uint8Array,
   existing: Stats | null,
+  newFilePermissions: number | undefined,
 ): Promise<void> {
+  const permissions =
+    existing === null ? newFilePermissions : existing.mode & 0o7777;
   // In the same folder, because a rename can't cross file systems.
   const temporary = path.join(
     path.dirname(filePath),
@@ -84,17 +90,18 @@ async function swapIn(
   );
   try {
     await writeFile(temporary, content, {
-      encoding: "utf8",
       flag: "wx",
       // Never readable by more people than the file it replaces.
-      ...(existing === null ? {} : { mode: existing.mode & 0o700 }),
+      ...(permissions === undefined ? {} : { mode: permissions & 0o700 }),
     });
     if (existing !== null) {
       const { uid, gid } = await stat(temporary);
       if (uid !== existing.uid || gid !== existing.gid) {
         await chown(temporary, existing.uid, existing.gid);
       }
-      await chmod(temporary, existing.mode & 0o7777);
+    }
+    if (permissions !== undefined) {
+      await chmod(temporary, permissions);
     }
     await rename(temporary, filePath);
   } catch (error) {

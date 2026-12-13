@@ -9,7 +9,12 @@ import {
   type ToolUIPart,
   type UIMessage,
 } from "ai";
-import { type CodingModelId, getCodingModel, type Mode } from "newcode-ai";
+import {
+  type CodingModelId,
+  getCodingModel,
+  type Mode,
+  undoNoteSchema,
+} from "newcode-ai";
 import { getMarkdownSyntaxStyle } from "../../lib/markdown-style";
 import { getModeColor } from "../../lib/mode-style";
 import { describeCutOff, unfinishedToolCall } from "../../lib/reply-cut-off";
@@ -213,7 +218,25 @@ function MessagePart({ part, role, streaming }: MessagePartProps) {
   if (isToolUIPart(part)) {
     return <ToolPart part={part} streaming={streaming} />;
   }
+  if (part.type === "data-undo") {
+    return <UndoPart data={part.data} />;
+  }
   return null;
+}
+
+/** Says that this message told the model about an `/undo`. */
+function UndoPart({ data }: { data: unknown }) {
+  const theme = useTheme();
+  const note = undoNoteSchema.safeParse(data);
+  if (!note.success) {
+    return null;
+  }
+  const count = note.data.restored.total + note.data.deleted.total;
+  return (
+    <text fg={theme.textMuted}>
+      {`↩ ${count} file ${count === 1 ? "change" : "changes"} undone before this message`}
+    </text>
+  );
 }
 
 type TextPartProps = {

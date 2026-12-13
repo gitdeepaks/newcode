@@ -31,6 +31,10 @@ const promptCommands = definePromptCommands([
     description: "Write AGENTS.md for this repo",
   },
   {
+    name: "/undo",
+    description: "Undo the last turn's file changes",
+  },
+  {
     name: "/compact",
     description: "Summarize older history",
   },
