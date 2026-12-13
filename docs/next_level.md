@@ -9,6 +9,8 @@
 
 newcode has a good skeleton: typed Hono RPC, OpenTUI/React, AI SDK v7, a clean tool-spec registry, and a **cloud brain with local hands** (the agent runs on the server, tools run on the user's machine). opencode doesn't have that split. But the agent itself is badly held back today. It **forgets the task after about 6 tool calls**, **can't write more than about 1,000 tokens per step**, **runs `bash` and file writes with no approval**, and **bills 1 credit per HTTP round-trip, whatever the model**.
 
+**Since 2026-12-13, work follows the order in §5.1, not the day numbers.**
+
 The first 15 days run in three weeks, and Day 16 is a capstone:
 
 | Week           | Theme                                                                                             | What it buys us                                               |
@@ -300,6 +302,22 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 🔥 = start the day with `/grill-with-docs` because it involves an architecture decision.
 
+### 5.1 Order since 2026-12-13
+
+Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
+
+1. **Code safety.** The four decisions in `docs/handoffs/day-04.md`:
+   - file tools can't tear a file or lose an update;
+   - the eval runner runs tools one at a time, like the CLI, and a test proves the CLI does;
+   - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
+2. **`/undo`** (from Day 7). One command reverts everything the agent changed in a turn. **Design first**: an ADR comparing shadow git commits, `git stash` and our own file snapshots, covering folders without git, untracked files and how far back undo goes. Build it only once the ADR is approved.
+3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too.
+4. **Permissions** (Day 6). Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
+5. **Then:**
+   - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
+   - a Windows test;
+   - internal items: credit reservation, the low-balance warning and `GIT_DIR` detection (`day-05.md`, backlog 1, 2 and 4); Railway's pre-deploy migration, removing `db:push`, and `~` on the context meter's estimate (`day-04.md`, backlog 1 to 3).
+
 **Skill map by day** (on top of the daily ritual in §4.1 D)
 
 | Day | Stack and extra skills                                                                        |
@@ -548,7 +566,7 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 >
 > - Differs from the plan: the user message's id names the turn, so the client sends no `turnId`; and charges are floored at 1 credit, not at `minimumCredits`, which is gone (ADR-0005).
 > - **Blocks launch**: production still uses Polar's sandbox, and shares its database and sign-in keys with development. Two earlier blockers, the missing margin and a credit check that stranded the end of a pack, are fixed.
-> - The four decisions from Day 4's handoff are still open.
+> - The four decisions from Day 4's handoff come next: §5.1, item 1.
 
 **Goal:** charge for what we use, once per user turn, and let users cap spend.
 
@@ -571,6 +589,8 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 ---
 
 ### Day 6: Permissions and safe execution (C7 C8) 🔥
+
+> Comes after `/undo` and honest "done" now: §5.1, item 4.
 
 **Goal:** nothing destructive happens without the user's say-so.
 
@@ -595,6 +615,8 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 ---
 
 ### Day 7: Checkpoints, undo and redo 🔥
+
+> `/undo` comes before Day 6 now, and an ADR decides its design, so the shadow git repo below is only a proposal: §5.1, item 2.
 
 **Goal:** any agent change can be reverted in one keystroke, git repo or not.
 
@@ -699,7 +721,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 1. Generalize `modeRegistry` into an **agent registry**: built-ins plus `.newcode/agents/*.md` and `~/.config/newcode/agents/*.md` (frontmatter: `description, model?, tools[], permission?, mode: primary|subagent`; body = prompt). Zod-validated, with errors shown in the TUI (not swallowed). Tab cycles through primary agents.
 2. Custom slash commands from `.newcode/commands/*.md` with `$ARGUMENTS`, `@file` and `!`bash`` interpolation (bash interpolation goes through the permission engine).
 3. Built-in workflow agents: `grill` (interviews you, updates GLOSSARY.md), `spec`, `tickets`, `tdd` (red → green loop, refuses to write implementation before a failing test), `review` (two-axis review of `git diff`).
-4. **Verify gate** ("done means green"): detect `check`/`test`/`lint` scripts. In build agents, the final step must run them, or state why not, before the turn can end (enforced with `prepareStep` and a stop condition).
+4. **Verify gate** ("done means green"; moved up: §5.1, item 3): detect `check`/`test`/`lint` scripts. In build agents, the final step must run them, or state why not, before the turn can end (enforced with `prepareStep` and a stop condition).
 
 **Seams and tests:** `loadAgents(dirs)` (valid, invalid and override precedence); `renderCommand(template, args, ctx)`; the verify-gate stop condition with a mock model that tries to finish early.
 
