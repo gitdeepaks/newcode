@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
-import { prisma } from "@newcode/db";
+import { MessageRole, prisma, toJsonPayload } from "@newcode/db";
 import { Hono } from "hono";
-import { isEmptyMessage } from "newcode-ai";
+import { checksSchema, isEmptyMessage } from "newcode-ai";
 import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
 import { fromDbMode } from "../lib/mode-mapping";
@@ -12,6 +12,10 @@ import type { AuthVariables } from "../middleware/auth";
 const MAX_BUDGET_CREDITS = 1_000_000;
 
 const sessionParamSchema = z.object({ id: z.string().min(1) });
+const messageParamSchema = sessionParamSchema.extend({
+  messageId: z.string().min(1),
+});
+const storedPartsSchema = z.looseObject({ parts: z.array(z.unknown()) });
 const budgetRequestSchema = z.object({
   /** Null removes the budget. */
   budgetCredits: z.number().int().positive().max(MAX_BUDGET_CREDITS).nullable(),
@@ -73,6 +77,41 @@ export const sessionRoutes = new Hono<AuthVariables>()
         })),
     });
   })
+  // What checking a turn came to. The CLI learns it after the reply is stored,
+  // and a turn that passes makes no further chat request to bring it along.
+  .post(
+    "/:id/messages/:messageId/checks",
+    zValidator("param", messageParamSchema),
+    zValidator("json", checksSchema),
+    async (c) => {
+      const { id, messageId } = c.req.valid("param");
+      const message = await prisma.message.findFirst({
+        where: {
+          id: messageId,
+          role: MessageRole.assistant,
+          session: { id, userId: c.get("userId") },
+        },
+        select: { payload: true },
+      });
+      const payload = storedPartsSchema.safeParse(message?.payload);
+      if (!payload.success) {
+        return c.json({ error: "Reply not found" }, 404);
+      }
+      await prisma.message.update({
+        where: { id: messageId },
+        data: {
+          payload: toJsonPayload({
+            ...payload.data,
+            parts: [
+              ...payload.data.parts,
+              { type: "data-checks", data: c.req.valid("json") },
+            ],
+          }),
+        },
+      });
+      return c.json({ stored: true }, 200);
+    },
+  )
   .get("/:id/budget", zValidator("param", sessionParamSchema), async (c) => {
     const { id } = c.req.valid("param");
     const session = await prisma.session.findFirst({

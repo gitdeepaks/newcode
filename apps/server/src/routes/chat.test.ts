@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
-import type { CodingModelId, Mode } from "newcode-ai";
+import type { Checks, CodingModelId, Mode } from "newcode-ai";
 import {
   cutOffToolCall,
   refusedRequest,
@@ -34,13 +34,15 @@ const app = new Hono<AuthVariables>()
 const providerRequestSchema = z.object({
   max_tokens: z.number(),
   messages: z.unknown().transform((messages) => JSON.stringify(messages)),
+  // Other providers and calls send none, or another shape.
+  system: z.unknown().transform((system) => JSON.stringify(system) ?? ""),
 });
 
 type Reply = (init: RequestInit | undefined) => Response;
 let replies: Reply[] = [];
 let modelCalls = 0;
 /** What the last call to the provider sent. */
-let lastRequest = { max_tokens: 0, messages: "" };
+let lastRequest = { max_tokens: 0, messages: "", system: "" };
 let polar = createFakePolar(1_000);
 let sessionId = "";
 
@@ -456,6 +458,120 @@ test("a session refuses turns past its budget until it is raised", async () => {
   await readReply(await chat([user("u2")]));
   const spent = await app.request(budget);
   expect(await spent.json()).toEqual({ budgetCredits: 20, spentCredits: 20 });
+});
+
+const failedChecks: Checks = {
+  runs: [
+    {
+      kind: "test",
+      command: "bun run test",
+      folder: "",
+      outcome: "failed",
+      tests: { passed: 1, failed: 1, skipped: 0 },
+      problems: 1,
+      before: null,
+      output: "(fail) adds",
+      changed: { paths: [], total: 0 },
+      changesKnown: true,
+    },
+  ],
+  missing: [],
+  notRun: null,
+  mayHaveMissed: false,
+  sentBack: true,
+  sessionCredits: 10,
+};
+
+async function storedReply(id: string) {
+  const { payload } = await prisma.message.findUniqueOrThrow({ where: { id } });
+  return payload;
+}
+
+/** Stores a failed check with a reply, as the CLI does, and gives it back. */
+async function storeFailedChecks(replyId: string) {
+  const path = `/sessions/${sessionId}/messages/${replyId}/checks`;
+  expect((await post(path, failedChecks)).status).toBe(200);
+  return storedReply(replyId);
+}
+
+test("a fix round goes on in the same reply, and counts as the same turn", async () => {
+  // 50,000 × $2/M = $0.10 = 10 credits, each.
+  replies = [says(50_000, 0), says(50_000, 0)];
+  const replyId = await readReply(await chat([user("u1")]));
+  const reply = await storeFailedChecks(replyId);
+
+  expect(await readReply(await chat([user("u1"), Object(reply)]))).toBe(
+    replyId,
+  );
+
+  expect(lastRequest.messages).toContain("(fail) adds");
+  const { parts } = partsOf(await storedReply(replyId));
+  expect(parts).toContainEqual({ type: "data-checks", data: failedChecks });
+  expect(JSON.stringify(parts)).toMatch(/Done.*data-checks.*Done/);
+  expect(await prisma.turn.findMany()).toMatchObject([
+    { id: "u1", credits: 20, chargedCredits: 20 },
+  ]);
+  expect(polar.events).toMatchObject([
+    { eventId: "u1:0", credits: 10 },
+    { eventId: "u1:10", credits: 10 },
+  ]);
+});
+
+test("a fix round doesn't start once the budget is spent, until it is raised", async () => {
+  const budget = `/sessions/${sessionId}/budget`;
+  await post(budget, { budgetCredits: 10 }, { method: "PUT" });
+  replies = [says(50_000, 0), says(50_000, 0)];
+  const replyId = await readReply(await chat([user("u1")]));
+  const reply = Object(await storeFailedChecks(replyId));
+
+  const refused = await chat([user("u1"), reply]);
+  expect(refused.status).toBe(402);
+  expect(await refused.json()).toMatchObject({ kind: "budget_exceeded" });
+  expect(modelCalls).toBe(1);
+
+  await post(budget, { budgetCredits: 20 }, { method: "PUT" });
+  await readReply(await chat([user("u1"), reply]));
+  expect(modelCalls).toBe(2);
+});
+
+test("a check's result is stored only with one's own reply", async () => {
+  const other = await prisma.session.create({ data: { userId: "user_2" } });
+  const payload = { id: "a2", role: "assistant", parts: [] };
+  await prisma.message.create({
+    data: {
+      id: "a2",
+      sessionId: other.id,
+      role: "assistant",
+      mode: "build",
+      payload,
+    },
+  });
+  replies = [says(1_000, 10)];
+  await readReply(await chat([user("u1")]));
+
+  for (const path of [
+    `/sessions/${other.id}/messages/a2/checks`,
+    `/sessions/${sessionId}/messages/a2/checks`,
+    `/sessions/${sessionId}/messages/u1/checks`,
+  ]) {
+    expect((await post(path, failedChecks)).status).toBe(404);
+  }
+  expect(await storedReply("a2")).toEqual(payload);
+});
+
+test("the model hears that the CLI runs the checks only if it does", async () => {
+  replies = [says(1_000, 10), says(1_000, 10)];
+  const body = { mode: "build", modelId: "claude-sonnet-5-5" };
+  const messages = [user("u1")];
+
+  // As an older CLI sends it.
+  await readReply(await post(`/chat/${sessionId}`, { ...body, messages }));
+  expect(lastRequest.system).toContain("Verify after you edit.");
+
+  await readReply(
+    await post(`/chat/${sessionId}`, { ...body, messages, runsChecks: true }),
+  );
+  expect(lastRequest.system).toContain("newcode runs them itself");
 });
 
 test("another user's session has no budget to see or set", async () => {
