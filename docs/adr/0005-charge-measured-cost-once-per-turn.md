@@ -25,6 +25,7 @@ A Turn is identified by the id of the user Message that starts it. The CLI alrea
 - A reply can be cut off when Credits run low. The CLI warns before the Turn, and says afterwards which file was not changed. The Turn ends there: neither the server nor the CLI tries the call again.
 - A balance can still be overdrawn in two ways: Turns running in parallel each see all of it, and the size of text no provider has counted yet is an estimate. The estimate leans high.
 - Users see Credits, never provider cost. `UsageRecord.costUsd` and the cost sent to Polar stay the provider's, so the real margin can be measured.
-- Event ids are `<turn>:<credits already charged>`. Polar counts an id once, so a charge is safe to resend after a crash or an outage.
+- Event ids are `<turn>:<credits already charged>`. Polar counts an id once, so a charge is safe to resend after a crash or an outage. An event without Credits (see below) has the id of its first `UsageRecord` in place of the Credits, because the next charge needs another id.
 - A Session's budget is checked when a Turn starts and before each fix round (ADR-0015), so the last of them can go past it.
 - A Turn that goes on after a failed check sends Polar a second event: the first charge was made when the model stopped. The Turn's total is the same.
+- Each event reports only the tokens and cost that no earlier one did (`UsageRecord.reportedAt`), so adding up `costUsd` over events gives the real provider cost. A Fix Round too cheap for a Credit sends an event with 0 Credits, for its cost.

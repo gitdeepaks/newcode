@@ -1,6 +1,6 @@
 import {
   type Mode as DbMode,
-  type Prisma,
+  Prisma,
   prisma,
   SessionEventKind,
   UsageKind,
@@ -235,47 +235,62 @@ export async function recordReplyUsage(
 }
 
 /**
- * Sends Polar what a turn used, as one event. Safe to repeat: a turn with
- * nothing new to charge is skipped, and a failed send is logged and left for
+ * Sends Polar, as one event, what a turn used since its last one. A turn that
+ * goes on after it was charged, as in a fix round, so has several, which add
+ * up to its real credits, tokens and cost. Safe to repeat: a turn with nothing
+ * new is skipped, and a failed send is logged and left for
  * {@link chargeEarlierTurns}.
  */
 export async function chargeTurn(turnId: string): Promise<void> {
-  const turn = await prisma.turn.findUnique({
-    where: { id: turnId },
-    include: { session: { select: { userId: true } } },
-  });
-  if (turn === null || turn.credits <= turn.chargedCredits) {
+  // One snapshot, so the credits are for exactly these records.
+  const turn = await prisma.$transaction(
+    (db) =>
+      db.turn.findUnique({
+        where: { id: turnId },
+        include: {
+          session: { select: { userId: true } },
+          usage: {
+            where: { reportedAt: null },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          },
+        },
+      }),
+    { isolationLevel: "RepeatableRead" },
+  );
+  if (turn === null) {
     return;
   }
-  const { _sum: used } = await prisma.usageRecord.aggregate({
-    where: { turnId },
-    _sum: {
-      inputTokens: true,
-      cachedInputTokens: true,
-      cacheWriteTokens: true,
-      outputTokens: true,
-      reasoningTokens: true,
-      costUsd: true,
-    },
-  });
+  const { usage } = turn;
+  // Never less than none: prices can drop while a turn is under way.
+  const credits = Math.max(0, turn.credits - turn.chargedCredits);
+  const [first] = usage;
+  if (credits === 0 && first === undefined) {
+    return;
+  }
+  const total = (field: UsageField) =>
+    usage.reduce((sum, record) => sum.plus(record[field]), NOTHING).toNumber();
   try {
     await getPaymentsService().ingestUsage({
       externalCustomerId: turn.session.userId,
-      credits: turn.credits - turn.chargedCredits,
-      // A turn charged early (see `chargeEarlierTurns`) that then went on
-      // is charged again, for the rest, under a new id.
-      eventId: `${turn.id}:${turn.chargedCredits}`,
+      credits,
+      // The next charge needs another id, or Polar would ignore it. Usage too
+      // small for a credit leaves `chargedCredits` as it is, so its id comes
+      // from the records.
+      eventId:
+        credits === 0 && first !== undefined
+          ? `${turn.id}:${first.id}`
+          : `${turn.id}:${turn.chargedCredits}`,
       metadata: {
         sessionId: turn.sessionId,
         turnId: turn.id,
         modelId: turn.model,
         mode: turn.mode,
-        inputTokens: sum(used.inputTokens),
-        cachedInputTokens: sum(used.cachedInputTokens),
-        cacheWriteTokens: sum(used.cacheWriteTokens),
-        outputTokens: sum(used.outputTokens),
-        reasoningTokens: sum(used.reasoningTokens),
-        costUsd: sum(used.costUsd),
+        inputTokens: total("inputTokens"),
+        cachedInputTokens: total("cachedInputTokens"),
+        cacheWriteTokens: total("cacheWriteTokens"),
+        outputTokens: total("outputTokens"),
+        reasoningTokens: total("reasoningTokens"),
+        costUsd: total("costUsd"),
       },
     });
   } catch (error) {
@@ -291,11 +306,28 @@ export async function chargeTurn(turnId: string): Promise<void> {
   }
   // Marked only once Polar has it: a crash in between sends the same event
   // again, which Polar ignores.
-  await prisma.turn.updateMany({
-    where: { id: turn.id, chargedCredits: turn.chargedCredits },
-    data: { chargedCredits: turn.credits },
-  });
+  await prisma.$transaction([
+    prisma.usageRecord.updateMany({
+      where: { id: { in: usage.map(({ id }) => id) } },
+      data: { reportedAt: new Date() },
+    }),
+    prisma.turn.updateMany({
+      where: { id: turn.id, chargedCredits: turn.chargedCredits },
+      data: { chargedCredits: turn.chargedCredits + credits },
+    }),
+  ]);
 }
+
+type UsageField =
+  | "inputTokens"
+  | "cachedInputTokens"
+  | "cacheWriteTokens"
+  | "outputTokens"
+  | "reasoningTokens"
+  | "costUsd";
+
+// Costs are added up as decimals: as floats, cents would drift.
+const NOTHING = new Prisma.Decimal(0);
 
 /**
  * Charges turns that never got to their end: the CLI quit or was stopped
@@ -311,7 +343,7 @@ async function chargeEarlierTurns(
     where: {
       id: { not: turnId },
       session: { userId },
-      credits: { gt: prisma.turn.fields.chargedCredits },
+      usage: { some: { reportedAt: null } },
       OR: [
         { sessionId },
         { updatedAt: { lt: new Date(Date.now() - ABANDONED_AFTER_MS) } },

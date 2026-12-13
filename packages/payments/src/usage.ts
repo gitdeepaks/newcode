@@ -17,7 +17,7 @@ const ingestUsageSchema = z.object({
     .string()
     .trim()
     .min(1, "externalCustomerId is required"),
-  credits: z.number().int().positive(),
+  credits: z.number().int().nonnegative(),
   eventId: z.string().min(1),
   metadata: metadataSchema.optional(),
 });

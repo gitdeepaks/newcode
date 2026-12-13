@@ -20,6 +20,7 @@ export type UsageMetadata = Record<string, string | number | boolean>;
 
 export type IngestUsageInput = {
   externalCustomerId: string;
+  /** Zero for usage too small for a credit, reported for its cost. */
   credits: number;
   /** Polar counts an event id once, so sending it again is safe. */
   eventId: string;
