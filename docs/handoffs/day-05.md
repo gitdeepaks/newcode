@@ -152,6 +152,21 @@ Added 2026-12-13. Not built yet, on purpose.
      `.git` file counts too. Their tests guard against a regression.
    - For dotfiles the root is the home folder. Listing untracked files there,
      as the file tree does now, could be slow and fill the prompt.
+5. **Concurrent `/undo` on one session.** Add a per-session lock on the
+   snapshot store (`packages/ai/src/checkpoints/checkpoints.ts`), so a second
+   undo fails with a clear message instead of racing. Within one CLI they
+   already wait for each other; the race is between two CLIs with the same
+   session open.
+   - Recording has the same gap: each CLI writes the session's whole journal,
+     so the last one to save drops what the other recorded. Decide whether the
+     lock covers that too.
+   - A CLI that is killed must not leave the session locked.
+6. **Snapshot cost in large repositories**: 0.5 s per tool call at 50,000
+   files. For tools that know their target path (`edit_file`, `write_file`),
+   snapshot only that path; keep the full snapshot for `bash`. `delete_file`
+   knows its path too. `snapshotFiles` in
+   `packages/ai/src/checkpoints/shadow-repo.ts` already does this for big
+   folders without git.
 
 ## Next
 
