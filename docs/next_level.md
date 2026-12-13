@@ -285,7 +285,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D2 ✅   | Agent loop           | `buildModelContext()`, per-model limits, prompt caching, retries, honest routing         | C1 C2 C3 C4 C9 |
 | D3 ✅   | Project context      | AGENTS.md discovery and environment block                                                | C10            |
 | D4 🔥 ✅ | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
-| D5     | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
+| D5 ✅   | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
 | D6 🔥  | Permissions          | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
 | D7 🔥  | Checkpoints          | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite                    | C7             |
 | D8     | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
@@ -542,11 +542,12 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 
 ---
 
-### Day 5: Honest billing (C5 C6)
+### Day 5: Honest billing (C5 C6) ✅ Complete
 
-> **Status: built (2026-12-13) on `sprint/d5-honest-billing`.** Details in `docs/handoffs/day-05.md`.
+> **Status: complete (2026-12-13).** Merged to `master` in PR #22 (`7953162`). Details in `docs/handoffs/day-05.md`.
 >
 > - Differs from the plan: the user message's id names the turn, so the client sends no `turnId`; and charges are floored at 1 credit, not at `minimumCredits`, which is only what it takes to start a turn (ADR-0005).
+> - **Blocks launch**, recorded in the handoff and not built: charges carry no margin, and the credit check before a turn strands the end of a pack.
 > - The four decisions from Day 4's handoff are still open.
 
 **Goal:** charge for what we use, once per user turn, and let users cap spend.
