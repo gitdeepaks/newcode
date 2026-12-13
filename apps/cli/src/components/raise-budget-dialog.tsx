@@ -8,12 +8,15 @@ export function RaiseBudgetDialog({
   spentCredits,
   budgetCredits,
   raisedCredits,
+  isFixRound,
   onConfirm,
 }: {
   spentCredits: number;
   budgetCredits: number;
   /** What the budget becomes if the user agrees. */
   raisedCredits: number;
+  /** Whether a failed check was to be sent back, and not a message. */
+  isFixRound: boolean;
   onConfirm: () => void;
 }) {
   const theme = useTheme();
@@ -33,12 +36,12 @@ export function RaiseBudgetDialog({
     <Dialog title="Session budget reached" maxWidth={64}>
       <box flexDirection="column" gap={1}>
         <text fg={theme.text} wrapMode="word">
-          {`This session has spent ${formatCredits(spentCredits)} and its budget is ${budgetCredits}, so your message wasn't sent.`}
+          {`This session has spent ${formatCredits(spentCredits)} and its budget is ${budgetCredits}, so ${isFixRound ? "the failed check wasn't sent back to be fixed" : "your message wasn't sent"}.`}
         </text>
         <text onMouseDown={onConfirm}>
           <strong>enter</strong>
           <span fg={theme.textSecondary}>
-            {` raise the budget to ${formatCredits(raisedCredits)} and send`}
+            {` raise the budget to ${formatCredits(raisedCredits)} and ${isFixRound ? "fix it" : "send"}`}
           </span>
         </text>
         <text>

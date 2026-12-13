@@ -7,8 +7,9 @@ import { router } from "../routes/router";
 /**
  * Runs the real app without a terminal: opens a session and takes `STEPS` one
  * by one. Each waits for the screen to show `until`, then types `input` and
- * presses enter; an empty `input` only presses it. The first prompt is sent
- * by opening the session, as from the home screen. Prints the screen at the
+ * presses enter; an empty `input` only presses it. `keys` are pressed instead,
+ * one after the other, and `quit` closes the app as Ctrl+C does. The first
+ * prompt is sent by opening the session, as from the home screen. Prints the screen at the
  * end of every step.
  *
  * Tests run this as a child process, because the CLI reads its server,
@@ -18,7 +19,12 @@ const { prompt, steps } = z
   .object({
     prompt: z.string(),
     steps: z.array(
-      z.object({ until: z.string(), input: z.string().optional() }),
+      z.object({
+        until: z.string(),
+        input: z.string().optional(),
+        keys: z.array(z.enum(["up", "down", "enter", "escape"])).optional(),
+        quit: z.boolean().optional(),
+      }),
     ),
   })
   .parse(JSON.parse(process.env.SCRIPT ?? "null"));
@@ -40,7 +46,24 @@ async function waitFor(text: string): Promise<boolean> {
   return frame.includes(text);
 }
 
-for (const { until, input } of steps) {
+async function press(key: "up" | "down" | "enter" | "escape") {
+  // A lone escape is only known for one after a moment without more input.
+  await act(() => Bun.sleep(100));
+  act(() => {
+    switch (key) {
+      case "up":
+      case "down":
+        return screen.mockInput.pressArrow(key);
+      case "enter":
+        return screen.mockInput.pressEnter();
+      case "escape":
+        return screen.mockInput.pressEscape();
+    }
+  });
+  await act(() => Bun.sleep(100));
+}
+
+for (const { until, input, keys = [], quit = false } of steps) {
   if (!(await waitFor(until))) {
     console.error(`The screen never showed: ${until}`);
     process.exit(1);
@@ -52,5 +75,14 @@ for (const { until, input } of steps) {
     await act(() => Bun.sleep(100));
     await act(async () => screen.mockInput.pressEnter());
   }
+  for (const key of keys) {
+    await press(key);
+  }
+  if (quit) {
+    act(() => screen.renderer.destroy());
+  }
 }
-process.exit(0);
+// After quitting, the process has to end by itself, as the real one does.
+if (!steps.some(({ quit }) => quit)) {
+  process.exit(0);
+}

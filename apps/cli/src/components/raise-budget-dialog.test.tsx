@@ -28,6 +28,7 @@ function Screen({ onRaise }: { onRaise: () => void }) {
               spentCredits={52}
               budgetCredits={50}
               raisedCredits={102}
+              isFixRound={false}
               onConfirm={() => {
                 closeDialog();
                 onRaise();

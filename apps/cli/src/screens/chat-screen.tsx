@@ -16,6 +16,7 @@ import {
 import {
   createOnToolCall,
   discoverProjectContext,
+  type TurnEnd,
   validateCodingAgentMessages,
 } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
@@ -30,6 +31,7 @@ import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useCompactSession } from "../hooks/use-compact-session";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useSessionBudget } from "../hooks/use-session-budget";
+import { areChecksAllowed, useTurnChecks } from "../hooks/use-turn-checks";
 import { useUndo } from "../hooks/use-undo";
 import { client, getAuthHeaders } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
@@ -37,6 +39,7 @@ import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
+import { turnEnd } from "../lib/turn-end";
 import { workspaceRoot } from "../lib/workspace-root";
 import { chatLocationStateSchema } from "../routes/state";
 
@@ -79,6 +82,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     () => new Map<string, number>(),
   );
   const [recommendedPrompt, setRecommendedPrompt] = useState("");
+  /** From the user's message until the checks after the last reply are done. */
+  const [turnOpen, setTurnOpen] = useState(false);
   const modeRef = useRef(mode);
   const modelIdRef = useRef(modelId);
   const pendingMessageModeRef = useRef<Mode | null>(null);
@@ -105,6 +110,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     // Discovered once per session: the system prompt, and so the prompt
     // cache, stay the same across the session's requests.
     const projectContext = discoverProjectContext({ workspaceRoot });
+    const runsChecks = areChecksAllowed();
     return new DefaultChatTransport<CodingAgentUIMessage>({
       api: client.chat[":sessionId"].$url({ param: { sessionId } }).toString(),
       // `useChat` keeps one Chat instance for a stable id, so transport
@@ -114,12 +120,17 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         mode: modeRef.current,
         modelId: modelIdRef.current,
         projectContext: await projectContext,
+        runsChecks,
       }),
       headers: getAuthHeaders,
     });
   }, [sessionId]);
 
   const { checkpoints, undoing, undo } = useUndo(sessionId);
+  const { runningCheck, checkTurn, skipChecks, storeChecks } = useTurnChecks(
+    sessionId,
+    checkpoints,
+  );
 
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
@@ -192,7 +203,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     transport,
     sendAutomaticallyWhen: shouldContinueTurn,
     onToolCall,
-    onFinish: ({ message, messages, finishReason }) => {
+    onFinish: ({ message, messages, finishReason, isAbort, isError }) => {
+      const end = turnEnd({ message, isAbort, isError, finishReason });
+      if (end !== null) {
+        void endTurn(message.id, messages, end);
+      }
       if (finishReason === "content-filter") {
         toast.error("The model declined this request", {
           description:
@@ -218,6 +233,54 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       });
     },
   });
+
+  /** Checks what the turn changed. A failure sends the model on. */
+  async function endTurn(
+    replyId: string,
+    messages: readonly CodingAgentUIMessage[],
+    end: TurnEnd,
+  ) {
+    if (end === "stopped") {
+      // The user can go on at once, also while a tool is still finishing.
+      setTurnOpen(false);
+    }
+    try {
+      const checks = await checkTurn(messages, end);
+      if (checks !== null) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === replyId
+              ? {
+                  ...message,
+                  parts: [
+                    ...message.parts,
+                    { type: "data-checks", data: checks },
+                  ],
+                }
+              : message,
+          ),
+        );
+        // After any other end, the server may still be storing the reply.
+        const stored =
+          end === "model" ? storeChecks(replyId, checks) : undefined;
+        if (checks.sentBack) {
+          // The server stores the reply again as it goes on.
+          await stored;
+          // With no message, this sends the conversation as it stands.
+          void sendMessage();
+          return;
+        }
+      }
+    } catch (error) {
+      toast.error("Could not check this turn's changes", {
+        description: error instanceof Error ? error.message : String(error),
+        duration: 9000,
+      });
+    }
+    if (end !== "stopped") {
+      setTurnOpen(false);
+    }
+  }
 
   addToolOutputRef.current = addToolOutput;
   messagesRef.current = messages;
@@ -256,6 +319,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       pendingMessageModeRef.current = modeRef.current;
       pendingMessageModelRef.current = modelIdRef.current;
       pendingMessageStartedAtRef.current = Date.now();
+      setTurnOpen(true);
       checkpoints.beginTurn(text);
       const parts: CodingAgentUIMessage["parts"] = [{ type: "text", text }];
       const undone = checkpoints.takeNote();
@@ -377,7 +441,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   }, [messages, messageModels]);
 
   useEffect(() => {
-    if (status === "submitted" || status === "streaming") {
+    if (turnOpen) {
       return;
     }
 
@@ -397,12 +461,13 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       return nextDurations;
     });
     pendingMessageStartedAtRef.current = null;
-  }, [messages, status]);
+  }, [messages, turnOpen]);
 
   useEffect(() => {
     if (
       !hydrated ||
       status !== "ready" ||
+      turnOpen ||
       !awaitingRecommendedPromptRef.current ||
       shouldContinueTurn({ messages })
     ) {
@@ -421,7 +486,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     lastSuggestedAssistantMessageIdRef.current = lastMessage.id;
     awaitingRecommendedPromptRef.current = false;
     void loadRecommendedNextPrompt(messages);
-  }, [hydrated, loadRecommendedNextPrompt, messages, status]);
+  }, [hydrated, loadRecommendedNextPrompt, messages, status, turnOpen]);
 
   useEffect(() => {
     if (
@@ -441,7 +506,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     submitPrompt(routeState.prompt);
   }, [hydrated, routeState.prompt, messages.length, submitPrompt]);
 
-  const isBusy = status === "submitted" || status === "streaming";
+  const isReplying = status === "submitted" || status === "streaming";
+  const isBusy = isReplying || turnOpen;
   const isStreaming = status === "streaming";
   const latestMetadata = messages.findLast(
     (message) => message.metadata !== undefined,
@@ -469,8 +535,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       message: error.message,
     };
     if (chatError.kind === "budget_exceeded") {
-      offerToRaiseBudget(chatError, () => {
+      // Only a fix round is sent without a new message from the user.
+      const isFixRound = messagesRef.current.at(-1)?.role === "assistant";
+      offerToRaiseBudget({ ...chatError, isFixRound }, () => {
         pendingMessageStartedAtRef.current = Date.now();
+        setTurnOpen(true);
         // With no message, this sends the conversation as it stands: the
         // refused message is still its last.
         void sendMessage();
@@ -486,7 +555,14 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     onKey: useCallback(
       ((key) => {
         if (key.name === "escape") {
+          if (skipChecks()) {
+            return true;
+          }
           if (isBusy) {
+            if (!isReplying) {
+              // A tool call never got its result.
+              setTurnOpen(false);
+            }
             placeholderRequestIdRef.current += 1;
             setRecommendedPrompt("");
             awaitingRecommendedPromptRef.current = false;
@@ -518,7 +594,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         setMode((currentMode) => getNextMode(currentMode));
         return true;
       }) satisfies TuiLayerKeyHandler,
-      [isBusy, compacting, cancelCompact, navigate, stop],
+      [
+        isBusy,
+        isReplying,
+        skipChecks,
+        compacting,
+        cancelCompact,
+        navigate,
+        stop,
+      ],
     ),
   });
 
@@ -592,10 +676,19 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                   streaming={
                     isStreaming && message === messages[messages.length - 1]
                   }
+                  turnOpen={
+                    turnOpen && message === messages[messages.length - 1]
+                  }
                 />
               ))}
 
               {undoing ? <BusyIndicator label="Undoing..." /> : null}
+
+              {runningCheck === null ? null : (
+                <BusyIndicator
+                  label={`Checking: ${runningCheck}... (esc to skip)`}
+                />
+              )}
 
               {status === "submitted" || compacting ? (
                 <BusyIndicator

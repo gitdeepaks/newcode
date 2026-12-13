@@ -56,10 +56,14 @@ export function useSessionBudget(sessionId: string) {
     }
   }
 
-  /** Offers the same allowance again; `onRaised` sends the refused message. */
+  /** Offers the same allowance again; `onRaised` sends what was refused. */
   const offerToRaiseBudget = useCallback(
     (
-      reached: { budgetCredits: number; spentCredits: number },
+      reached: {
+        budgetCredits: number;
+        spentCredits: number;
+        isFixRound: boolean;
+      },
       onRaised: () => void,
     ) => {
       const raisedCredits = reached.spentCredits + reached.budgetCredits;
@@ -72,7 +76,9 @@ export function useSessionBudget(sessionId: string) {
       openDialog({
         title: "Session budget reached",
         content: createElement(RaiseBudgetDialog, {
-          ...reached,
+          spentCredits: reached.spentCredits,
+          budgetCredits: reached.budgetCredits,
+          isFixRound: reached.isFixRound,
           raisedCredits,
           onConfirm: () => void raise(),
         }),

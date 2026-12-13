@@ -12,7 +12,7 @@ import { z } from "zod";
 type ToolPart = ToolUIPart | DynamicToolUIPart;
 
 /** What ended a reply early, if a limit did. */
-function cutOffBy(message: Pick<UIMessage, "metadata">) {
+export function cutOffBy(message: Pick<UIMessage, "metadata">) {
   const metadata = messageMetadataSchema.safeParse(message.metadata);
   return metadata.success ? metadata.data.cutOffBy : undefined;
 }
