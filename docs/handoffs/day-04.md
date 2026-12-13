@@ -154,9 +154,8 @@ charged at all.
 
 Added 2026-12-12, on top of the four decisions above:
 
-1. **Railway pre-deploy command `bun run db:deploy`**, so migrations always
-   run before new server code goes live. Railway's server uses the same Neon
-   database as the local `.env`, so Day 4's migrations are already applied.
+1. **Railway pre-deploy command `bun run db:deploy`**: moved to the top of the
+   backlog in `day-05.md`.
 2. **Remove `db:push`** from the README, `AGENTS.md` and the root scripts.
    Migrations are now the only way to change the schema.
 3. **Context meter after a compaction**: mark the estimate as approximate
