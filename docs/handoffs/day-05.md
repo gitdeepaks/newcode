@@ -129,18 +129,31 @@ Added 2026-12-13. Not built yet, on purpose.
    server, but nobody runs its migrations: three had to be applied by hand
    before a merge in two days (`token_usage`, `turn_billing`,
    `usage_reported_at`). Forget one, and every chat request fails until it runs.
-   - Railway also deploys a preview server for each PR, and it uses
-     production's database (checked 2026-12-13 on the preview of PR #34: the
-     same `DATABASE_URL`). With the command in place, opening a PR would apply
-     its migration to production before anyone has approved it. So, in this
-     order:
-     1. **Give previews their own database**, e.g. a Neon branch for each PR
-        that is deleted with it.
-     2. **Check it on a PR**: its preview's `DATABASE_URL` isn't production's.
-     3. **Only then add the pre-deploy command.**
-   - Previews also get production's other secrets: the model provider, Clerk and
-     Polar keys. Give them their own before production gets live ones (item 4),
-     and check that Railway doesn't deploy PRs from forks: the repo is public.
+   - Railway also deploys a preview server for each PR, with a copy of
+     production's variables. Checked 2026-12-13 on the preview of PR #34: the
+     same `DATABASE_URL`, model provider, Clerk and Polar keys. With the command
+     in place, opening a PR would apply its migration to production before
+     anyone has approved it. So, in this order (the user does the Railway
+     settings):
+     1. **Check that "Enable Bot PR Environments" is off** (Project Settings →
+        Environments). This is the way in for code nobody on the project wrote:
+        with it on, a PR from any GitHub bot gets a preview. Strangers' forks
+        are not: Railway doesn't deploy PRs from users outside the project.
+     2. **Give previews their own credentials**, not sealed: test keys for the
+        models with a low spend limit, Clerk test keys, Polar's sandbox, and a
+        Neon branch for each PR that is deleted with it. This comes before
+        sealing, because without a `DATABASE_URL` the server doesn't start.
+     3. **Seal production's secrets**: the model, Polar and Clerk keys and
+        `DATABASE_URL`. Sealed variables aren't copied to PR environments. Save
+        each value in a password manager first: a sealed one can't be read back
+        or unsealed, only replaced.
+     4. **Check it on a PR**: its preview starts, and its `DATABASE_URL` is the
+        Neon branch's. `railway variables` no longer shows production's, so
+        compare with the branch.
+     5. **Only then add the pre-deploy command.**
+   - Railway's docs: [sealed variables](https://docs.railway.com/variables#sealed-variables)
+     and [PR environments](https://docs.railway.com/environments#pr-environments-1),
+     read 2026-12-13.
    - The old server keeps running while the new one starts, so a migration must
      still work for the code before it. All three did.
 2. **Concurrent turns can overdraw.** Each turn checks the full balance, then
