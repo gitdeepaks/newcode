@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import { discoverProjectContext, formatTree } from "./discover";
 import {
   INSTRUCTION_FILE_MAX_CHARS,
@@ -32,6 +33,7 @@ async function put(path: string, content: string) {
 async function gitInit(directory: string) {
   const proc = Bun.spawn(["git", "init", "-q", "-b", "main"], {
     cwd: directory,
+    env: withoutGitEnv(),
     stdout: "ignore",
     stderr: "ignore",
   });

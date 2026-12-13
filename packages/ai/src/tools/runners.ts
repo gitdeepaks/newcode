@@ -491,12 +491,16 @@ function capGitDiffBytes(diff: string): GitDiffOutput {
   return { diff: buf.toString("utf8"), truncated: true };
 }
 
+// Spawns that can run git name `process.env`, which is what they would get
+// anyway, so that tests can take git's variables out of it: the default is the
+// environment this process started with (see `scripts/test-preload.ts`).
 async function runGit(
   workspaceRoot: string,
   args: string[],
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const proc = Bun.spawn(["git", ...args], {
     cwd: workspaceRoot,
+    env: process.env,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -527,6 +531,7 @@ export async function bash(
 
   const proc = Bun.spawn(["bash", "-c", input.command], {
     cwd: workspaceRoot,
+    env: process.env,
     stdout: "pipe",
     stderr: "pipe",
   });

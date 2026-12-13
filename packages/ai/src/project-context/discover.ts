@@ -204,7 +204,13 @@ async function listTracked(workspaceRoot: string): Promise<string[] | null> {
   try {
     const proc = Bun.spawn(
       ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-      { cwd: workspaceRoot, stdout: "pipe", stderr: "ignore" },
+      {
+        cwd: workspaceRoot,
+        // Not the default, so that tests can change it: see `runGit`.
+        env: process.env,
+        stdout: "pipe",
+        stderr: "ignore",
+      },
     );
     const [stdout, exitCode] = await Promise.all([
       new Response(proc.stdout).text(),

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { withoutGitEnv } from "@newcode/shared";
 import {
   type CodingModelId,
   type CodingModelProvider,
@@ -186,6 +187,7 @@ async function gitOutput(args: string[]): Promise<string> {
   const proc = Bun.spawn({
     cmd: ["git", ...args],
     cwd: REPO_ROOT,
+    env: withoutGitEnv(),
     stdout: "pipe",
     stderr: "ignore",
   });
