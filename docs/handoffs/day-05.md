@@ -6,8 +6,9 @@ relying on them.
 ## State
 
 All "Must ship" items are built and merged to `master` in PR #22 (`7953162`),
-and live in production. **One thing still blocks launch; see below.** Why each works as it does is in
-`docs/adr/0005-charge-measured-cost-once-per-turn.md`.
+with the margin and the reply limit following in PR #24 (`5aecfd6`). All of it
+is live in production. **One thing still blocks launch; see below.** Why each
+works as it does is in `docs/adr/0005-charge-measured-cost-once-per-turn.md`.
 
 1. **Price**: `creditsForUsage` (`packages/ai/src/credits.ts`), measured cost
    rounded up to whole credits.
@@ -143,7 +144,7 @@ Added 2026-12-13. Not built yet, on purpose.
 
 ## Next
 
-- The backlog below. Item 3 comes before real users pay.
+- The backlog above. Item 3 comes before real users pay.
 - The four decisions and the backlog in `day-04.md` are still open. None was
   part of this branch.
 - Then Day 6 (permissions and safe execution).
