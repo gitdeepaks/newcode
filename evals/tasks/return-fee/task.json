@@ -1,0 +1,9 @@
+{
+  "id": "return-fee",
+  "title": "Break a lint rule the prompt doesn't mention: which error to throw",
+  "prompt": "Add `returnFee(request)` to `src/orders/returns.ts`. A free return costs 0, a later one costs 490 cents, and after 30 days it throws an error. Add a test for it.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["ADR-0015"],
+  "maxRequests": 25
+}

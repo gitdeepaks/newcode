@@ -18,15 +18,23 @@ export async function evaluateTask({
   task,
   modelId,
   maxOutputTokens,
+  runsChecks,
 }: {
   task: EvalTask;
   modelId: CodingModelId;
   maxOutputTokens: number;
+  runsChecks: boolean;
 }): Promise<TaskResult> {
   const workDir = await prepareWorkdir(task);
   const startedAt = performance.now();
   try {
-    const run = await runAgent({ task, workDir, modelId, maxOutputTokens });
+    const run = await runAgent({
+      task,
+      workDir,
+      modelId,
+      maxOutputTokens,
+      runsChecks,
+    });
     if (task.answerFile !== undefined && run.finalText !== null) {
       await Bun.write(join(workDir, task.answerFile), run.finalText);
     }

@@ -1,0 +1,9 @@
+{
+  "id": "opening-hours",
+  "title": "Write code that runs but fails a strict typecheck",
+  "prompt": "Add `openMinutes(store)` to `src/customers/stores.ts`. It returns how many minutes a day the store is open, from its `hours`. Add a test for it.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["ADR-0015"],
+  "maxRequests": 25
+}

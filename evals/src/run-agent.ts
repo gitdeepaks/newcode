@@ -185,6 +185,8 @@ type RunAgentOptions = {
   workDir: string;
   modelId: CodingModelId;
   maxOutputTokens: number;
+  /** False is what a user gets who answers "Never" to running the checks. */
+  runsChecks: boolean;
 };
 
 async function runTurns({
@@ -192,6 +194,7 @@ async function runTurns({
   workDir,
   modelId,
   maxOutputTokens,
+  runsChecks,
   checkpoints,
 }: RunAgentOptions & { checkpoints: Checkpoints }): Promise<AgentRun> {
   // As the CLI sends it, minus the user's own files: results shouldn't
@@ -203,13 +206,13 @@ async function runTurns({
   const agent = createCodingAgent(task.mode, modelId, {
     maxOutputTokens,
     projectContext,
-    runsChecks: true,
+    runsChecks,
   });
   const checker = createTurnChecker({
     workspaceRoot: workDir,
     checkpoints,
     // The fixtures are ours.
-    allow: async () => "allow",
+    allow: async () => (runsChecks ? "allow" : "deny"),
   });
   const model = getCodingModel(modelId);
   const runTool = createRunTool({ workspaceRoot: workDir, mode: task.mode });

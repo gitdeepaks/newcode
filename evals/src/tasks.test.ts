@@ -12,12 +12,15 @@ test("every shipped task loads", () => {
   expect(loaded).toMatchObject({ ok: true });
   expect(tasks.map((task) => task.id)).toEqual([
     "config-question",
+    "coupon-expiry",
     "fix-failing-test",
     "long-file",
     "missing-user",
     "move-module",
     "multi-turn",
+    "opening-hours",
     "rename-across-files",
+    "return-fee",
     "shapes-perimeter",
     "whitespace-edit",
   ]);

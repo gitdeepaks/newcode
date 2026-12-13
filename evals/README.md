@@ -11,15 +11,22 @@ bun run eval                                   # all tasks, cheap default model
 bun run eval --model claude-sonnet-5-5         # a checkpoint run
 bun run eval --task long-file --no-append      # one task, results not recorded
 bun run eval --max-output-tokens 1024          # cap output below the model's own limit
+bun run eval --checks on --checks off --runs 20 --task coupon-expiry   # with and without the project's checks
 ```
 
 Runs call real models on the keys in the root `.env`, so they cost money.
 Use the cheap default (`claude-haiku-5-5`) for everyday runs. Sonnet runs only
 at the D1.5 baseline and the D2, D4, D8 and D12 checkpoints.
 
+`--checks off` runs the agent as for a user who answered "Never": nothing is
+checked when it stops, and the prompt asks it to verify its work itself. The
+outcome of a single run is partly luck, so compare the two
+with `--runs`.
+
 Each run appends a section to `docs/results.md`: one row per model, then
 per-task and per-request detail (tokens, Anthropic rate-limit headers, the
-tool calls each request made). Raw JSON goes to `evals/.runs/` (ignored).
+tool calls each request made). With `--runs` above 1, it holds one row per task
+and setting instead. Raw JSON goes to `evals/.runs/` (ignored).
 
 ## How a run works
 

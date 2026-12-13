@@ -189,6 +189,7 @@ describe("summarizeModelRun", () => {
   test("counts passes, 429s and length stops across tasks", () => {
     const summary = summarizeModelRun({
       modelId: "claude-sonnet-5-5",
+      checks: "on",
       pricing: getCodingModel("claude-sonnet-5-5").pricing,
       maxOutputTokens: 1_024,
       tasks: [
@@ -241,6 +242,7 @@ test("prices each request by itself, so short ones never add up to a long one", 
   });
   const summary = summarizeModelRun({
     modelId: "claude-haiku-5-5",
+    checks: "on",
     pricing: getCodingModel("claude-haiku-5-5").pricing,
     maxOutputTokens: 1_024,
     tasks: [taskResult("a", true, [request, request])],
@@ -258,6 +260,7 @@ describe("formatRunReport", () => {
       runs: [
         {
           modelId: "claude-sonnet-5-5",
+          checks: "on",
           pricing: getCodingModel("claude-sonnet-5-5").pricing,
           maxOutputTokens: 1_024,
           tasks: [taskResult("long-file", false, [record()])],
@@ -267,7 +270,7 @@ describe("formatRunReport", () => {
 
     expect(section).toStartWith("## 2026-12-10 · `abc1234`\n");
     expect(section).toContain(
-      "| claude-sonnet-5-5 | 1,024 | 0/1 (0%) | 1,000 | 1,000 | 100 | $0.00 | 10.0s | 0 | 0 |",
+      "| claude-sonnet-5-5 | on | 1,024 | 0/1 (0%) | 1,000 | 1,000 | 100 | $0.00 | 10.0s | 0 | 0 |",
     );
     expect(section).toContain(
       "| long-file | no | 1 (1) | 2 (1) | 0 (0) | - | 0 | 10.0s |  |",
@@ -275,6 +278,56 @@ describe("formatRunReport", () => {
     expect(section).toContain(
       "| long-file | 1 | 1 | 1 | ok | tool-calls | 1,000 | 1,000 | 0 | 0 | 100 | 29,000 | 7,900 | 1.5s | read_file, edit_file ✗ |",
     );
+  });
+
+  test("compares settings per task when tasks ran several times", () => {
+    const sentBack: TaskResult["checks"][number] = {
+      runs: [],
+      missing: [],
+      notRun: null,
+      mayHaveMissed: false,
+      sentBack: true,
+      sessionCredits: null,
+    };
+    const base = {
+      modelId: "claude-sonnet-5-5",
+      pricing: getCodingModel("claude-sonnet-5-5").pricing,
+      maxOutputTokens: 1_024,
+    } as const;
+    const section = formatRunReport({
+      date: "2026-12-13",
+      commit: "abc1234",
+      command: "bun run eval --checks on --checks off --runs 2",
+      runs: [
+        {
+          ...base,
+          checks: "on",
+          tasks: [
+            {
+              ...taskResult("a", true, [record()]),
+              checks: [sentBack, { ...sentBack, sentBack: false }],
+            },
+            { ...taskResult("a", false, [record()]), checks: [sentBack] },
+          ],
+        },
+        {
+          ...base,
+          checks: "off",
+          tasks: [
+            taskResult("a", false, [record()]),
+            taskResult("a", false, [record()]),
+          ],
+        },
+      ],
+    });
+
+    expect(section).toContain(
+      "| a | claude-sonnet-5-5 | on | 1/2 (50%) | 2 | 1 | $0.0030 | 10.0s |",
+    );
+    expect(section).toContain(
+      "| a | claude-sonnet-5-5 | off | 0/2 (0%) | - | - | $0.0030 | 10.0s |",
+    );
+    expect(section).not.toContain("| Request |");
   });
 });
 
