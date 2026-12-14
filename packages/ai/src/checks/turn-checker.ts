@@ -47,11 +47,14 @@ export function createTurnChecker({
   checkpoints,
   allow,
   timeLimitMs = CHECKS_TIME_LIMIT_MS,
+  passEnv = [],
 }: {
   workspaceRoot: string;
   checkpoints: Pick<Checkpoints, "recordCheck" | "turnChanges">;
   allow: AllowChecks;
   timeLimitMs?: number;
+  /** Variables of the user's environment the checks may see, by name. */
+  passEnv?: readonly string[];
 }) {
   /** What the last result was about, so it isn't checked twice. */
   let checked = { turnId: "", version: 0 };
@@ -86,6 +89,7 @@ export function createTurnChecker({
         cwd: path.join(workspaceRoot, check.folder),
         timeoutMs,
         signal,
+        passEnv,
       }),
     );
     const run: CheckRun = {

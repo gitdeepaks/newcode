@@ -19,9 +19,16 @@ export type AiToolMap<TSpecs extends ToolSpecMap> = {
   [K in keyof TSpecs]: unknown;
 };
 
+/** What the user decided that a tool has to know. */
+export type ToolOptions = {
+  /** Variables of their environment that `bash` may see, by name. */
+  passEnv?: readonly string[];
+};
+
 export type ToolHandler<TSpec extends ToolSpec> = (
   workspaceRoot: string,
   input: unknown,
+  options?: ToolOptions,
 ) => Promise<ToolOutput<TSpec>>;
 
 export type ToolHandlerMap<TSpecs extends ToolSpecMap> = {
@@ -31,6 +38,7 @@ export type ToolHandlerMap<TSpecs extends ToolSpecMap> = {
 export type ToolRunner<TSpec extends ToolSpec> = (
   workspaceRoot: string,
   input: ToolInput<TSpec>,
+  options?: ToolOptions,
 ) => Promise<ToolOutput<TSpec>>;
 
 export function defineAiTool<TSpec extends ToolSpec>(spec: TSpec) {
@@ -47,9 +55,9 @@ export function defineToolHandler<TInput, TOutput>(
   spec: ToolSpec<TInput, TOutput>,
   runner: ToolRunner<ToolSpec<TInput, TOutput>>,
 ): ToolHandler<ToolSpec<TInput, TOutput>> {
-  return async function toolHandler(workspaceRoot, input) {
+  return async function toolHandler(workspaceRoot, input, options) {
     const parsedInput = spec.inputSchema.parse(input);
-    const output = await runner(workspaceRoot, parsedInput);
+    const output = await runner(workspaceRoot, parsedInput, options);
     return spec.outputSchema.parse(output);
   };
 }
