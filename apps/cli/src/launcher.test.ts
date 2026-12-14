@@ -33,6 +33,31 @@ afterEach(async () => {
   await rm(sandbox, { recursive: true, force: true });
 });
 
+test("a Bun that would read the repository's .env is refused", async () => {
+  const old = path.join(sandbox, "old-bun.ts");
+  // `Bun.version` can't be changed, but what compares it can.
+  await writeFile(old, "Bun.semver.satisfies = () => false;");
+
+  const proc = Bun.spawn(
+    [
+      process.execPath,
+      "--preload",
+      old,
+      path.join(sandbox, "app", "bin", "newcode"),
+    ],
+    { cwd: sandbox, stdout: "pipe", stderr: "pipe" },
+  );
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+
+  expect(exitCode).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toContain("needs Bun 1.3.3");
+});
+
 test("starting newcode runs and reads nothing from the repository", async () => {
   const repo = path.join(sandbox, "repo");
   // Bun loads both of these from the working directory unless told not to.

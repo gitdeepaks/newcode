@@ -81,6 +81,12 @@ new release.
    - Package managers and dev servers need the network and caches in the home
      folder. With a sandbox, "this command needs more" becomes the question.
 
+5. **The server doesn't deploy when only `packages/` changes.** Railway watches
+   `/apps/server/**`, so the three merges of 2026-12-14 were skipped ("No
+   deployment needed - watched paths not modified") and production still runs
+   `023d6bd`. Watch `/packages/**`, `/package.json` and `/bun.lock` too. After
+   a merge, check that production runs its commit before releasing a CLI.
+
 ## Next
 
 §5.1 of `docs/next_level.md`, item 5: a separate database for Railway's PR
