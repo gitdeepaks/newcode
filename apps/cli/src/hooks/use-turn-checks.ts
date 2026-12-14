@@ -29,11 +29,12 @@ const workspace = realpathSync(workspaceRoot);
 /** Answers that couldn't be saved; they hold until the CLI is closed. */
 let unsavedRule: ChecksRule | null = null;
 
-const currentRule = () => unsavedRule ?? configService.getChecksRule(workspace);
+export const currentChecksRule = () =>
+  unsavedRule ?? configService.getChecksRule(workspace);
 
 /** Whether the user lets this project's checks run. */
 export function areChecksAllowed(): boolean {
-  return currentRule()?.effect === "allow";
+  return currentChecksRule()?.effect === "allow";
 }
 
 /** Runs the project's checks when the model stops, if the user allows it. */
@@ -53,21 +54,26 @@ export function useTurnChecks(sessionId: string, checkpoints: Checkpoints) {
     }
 
     async function allow(checks: readonly FoundCheck[]): Promise<ChecksAnswer> {
-      const rule = currentRule();
+      const rule = currentChecksRule();
       const { effect, unknown } = evaluateChecks(rule, checks);
       if (effect !== "ask") {
         return effect;
       }
       const answer = await ask(unknown);
       if (answer !== "not-now") {
-        saveRule(
+        saveChecksRule(
           answer === "allow" ? allowChecks(rule, unknown) : { effect: "deny" },
         );
       }
       return answer;
     }
 
-    return createTurnChecker({ workspaceRoot, checkpoints, allow });
+    return createTurnChecker({
+      workspaceRoot,
+      checkpoints,
+      allow,
+      passEnv: configService.getPassEnv(),
+    });
   }, [checkpoints, openDialog]);
 
   /** False if there is nothing to skip. */
@@ -128,7 +134,8 @@ export function useTurnChecks(sessionId: string, checkpoints: Checkpoints) {
   return { runningCheck, checkTurn, skipChecks, storeChecks };
 }
 
-function saveRule(rule: ChecksRule) {
+/** Null makes the CLI ask again. */
+export function saveChecksRule(rule: ChecksRule | null) {
   try {
     configService.setChecksRule(workspace, rule);
     unsavedRule = null;

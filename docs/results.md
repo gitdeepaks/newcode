@@ -1697,3 +1697,72 @@ Command: `bun run eval --runs 20 --checks on --checks off --task coupon-expiry -
 | opening-hours | claude-haiku-5-5 | off | 20/20 (100%) | - | - | $0.0016 | 11.2s |
 | return-fee | claude-haiku-5-5 | on | 20/20 (100%) | 20 | 20 | $0.0021 | 13.0s |
 | return-fee | claude-haiku-5-5 | off | 15/20 (75%) | - | - | $0.0019 | 11.6s |
+
+## 2026-12-14 · `0be79ac-dirty`
+
+Command: `bun run eval --runs 3`
+
+| Model | Checks | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ------ | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | on | 128,000 | 36/36 (100%) | 1,341,514 | 498 | 94,517 | $0.09 | 9m 5s | 0 | 0 |
+
+| Task | Model | Checks | Passed | First check failed | Fixed after it | Cost per run (USD) | Time per run |
+| ---- | ----- | ------ | ------ | ------------------ | -------------- | ------------------ | ------------ |
+| config-question | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0011 | 5.7s |
+| coupon-expiry | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0020 | 13.2s |
+| fix-failing-test | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0009 | 5.5s |
+| long-file | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0027 | 16.7s |
+| missing-user | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0018 | 12.7s |
+| move-module | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0104 | 55.2s |
+| multi-turn | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0039 | 21.7s |
+| opening-hours | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0014 | 10.4s |
+| rename-across-files | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0015 | 9.3s |
+| return-fee | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0020 | 12.8s |
+| shapes-perimeter | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0014 | 8.4s |
+| whitespace-edit | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0016 | 9.9s |
+
+## 2026-12-14 · `0be79ac-dirty`
+
+Command: `bun run eval --runs 3`
+
+| Model | Checks | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ------ | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | on | 128,000 | 36/36 (100%) | 1,385,672 | 504 | 95,780 | $0.09 | 9m 6s | 0 | 0 |
+
+| Task | Model | Checks | Passed | First check failed | Fixed after it | Cost per run (USD) | Time per run |
+| ---- | ----- | ------ | ------ | ------------------ | -------------- | ------------------ | ------------ |
+| config-question | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0011 | 5.4s |
+| coupon-expiry | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0021 | 13.8s |
+| fix-failing-test | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0008 | 5.1s |
+| long-file | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0026 | 15.4s |
+| missing-user | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0019 | 13.8s |
+| move-module | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0089 | 45.2s |
+| multi-turn | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0036 | 20.4s |
+| opening-hours | claude-haiku-5-5 | on | 3/3 (100%) | 2 | 2 | $0.0019 | 14.2s |
+| rename-across-files | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0018 | 11.8s |
+| return-fee | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0020 | 13.6s |
+| shapes-perimeter | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0018 | 10.7s |
+| whitespace-edit | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0020 | 12.5s |
+
+## 2026-12-14 · `b4c0c8d-dirty`
+
+Command: `bun run eval --runs 3`
+
+| Model | Checks | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ------ | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | on | 128,000 | 36/36 (100%) | 1,426,789 | 512 | 97,793 | $0.10 | 9m 49s | 0 | 0 |
+
+| Task | Model | Checks | Passed | First check failed | Fixed after it | Cost per run (USD) | Time per run |
+| ---- | ----- | ------ | ------ | ------------------ | -------------- | ------------------ | ------------ |
+| config-question | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0011 | 5.1s |
+| coupon-expiry | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0022 | 14.5s |
+| fix-failing-test | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0009 | 5.5s |
+| long-file | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0027 | 16.9s |
+| missing-user | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0018 | 12.6s |
+| move-module | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0102 | 56.3s |
+| multi-turn | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0037 | 21.7s |
+| opening-hours | claude-haiku-5-5 | on | 3/3 (100%) | 2 | 2 | $0.0019 | 15.5s |
+| rename-across-files | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0013 | 7.7s |
+| return-fee | claude-haiku-5-5 | on | 3/3 (100%) | 3 | 3 | $0.0022 | 15.2s |
+| shapes-perimeter | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0020 | 11.5s |
+| whitespace-edit | claude-haiku-5-5 | on | 3/3 (100%) | 0 | 0 | $0.0022 | 13.8s |

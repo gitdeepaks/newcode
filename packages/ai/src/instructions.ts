@@ -97,6 +97,10 @@ const POLICY_RULES: readonly PolicyRule[] = [
     requires: ["bash"],
   },
   {
+    text: "newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.",
+    requires: ["bash"],
+  },
+  {
     text: "Use paths relative to the workspace; paths outside it are rejected.",
     requires: [],
   },

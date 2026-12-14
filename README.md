@@ -341,6 +341,31 @@ For local development, use Polar sandbox credentials and set `POLAR_SERVER=sandb
 
 The snapshots are in `~/.local/share/newcode/checkpoints`, take up to about 1 GB, and never leave your machine. They include small ignored files such as `.env`, so only your user can read the folder. Deleting it is safe. The limits and reasons are in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`.
 
+## Permissions
+
+newcode asks before the agent runs a command that deletes files, discards work or reaches outside the project, such as `rm`, `git push`, `git reset --hard` or `npm publish`. You can allow it once, for the session or for the project, or say no and tell the agent what to do instead. File edits in the project run without a question, since `/undo` puts them back.
+
+**It isn't a sandbox.** It knows common commands, and a harmful one that it doesn't know will run. So will the project's own scripts and tests.
+
+- `/permissions` shows what you allowed and takes it back.
+- `newcode --yolo` never asks. A few commands are refused even then, such as `sudo` or deleting your home folder.
+- Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. To pass one on, add its name to `passEnv`.
+
+Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins. newcode never reads permissions from a project's files.
+
+```json
+{
+  "permissions": [
+    { "effect": "allow", "tool": "bash", "match": "git push" },
+    { "effect": "ask", "tool": "edit_file", "match": "**/*.sql" },
+    { "effect": "deny", "tool": "bash", "match": "docker *" }
+  ],
+  "passEnv": ["DATABASE_URL"]
+}
+```
+
+The reasons and limits are in `docs/adr/0016-ask-before-what-cannot-be-undone.md`.
+
 ## Agent Modes
 
 newcode supports two agent modes:
@@ -362,6 +387,7 @@ The CLI includes slash commands for common actions:
 | `/logout` | Revoke tokens and clear local auth state. |
 | `/new` | Start a new session. |
 | `/undo` | Put back the files the agent changed in its last turn. |
+| `/permissions` | See and take back what you allowed. |
 | `/compact` | Summarize older history to free up context. |
 | `/budget` | Cap the session's credits: `/budget 50`, or `/budget off`. |
 | `/sessions` | Browse previous sessions. |

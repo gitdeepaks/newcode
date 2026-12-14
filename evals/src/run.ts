@@ -167,6 +167,7 @@ function describeResult(result: TaskResult): string {
     result.passed ? "pass" : "fail",
     `${requests.size} requests`,
     `${result.toolCalls.length} tool calls`,
+    `${result.questions.length} permission questions`,
     formatDuration(result.wallTimeMs),
   ];
   if (result.error !== null) {

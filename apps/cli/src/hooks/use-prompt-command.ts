@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { useNavigate } from "react-router";
 import { useDialog } from "../components/dialog";
 import { ModelDialog } from "../components/model-dialog";
+import { PermissionsDialog } from "../components/permissions-dialog";
 import { SessionDialog } from "../components/session-dialog";
 import { ThemeListDialog } from "../components/theme-list-dialog";
 import { toast } from "../components/toast";
@@ -17,7 +18,7 @@ import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import type { ChatLocationState } from "../routes/state";
 import { useStartSession } from "./use-start-session";
 
-export function usePromptCommand() {
+export function usePromptCommand(sessionId: string | null = null) {
   const navigate = useNavigate();
   const renderer = useRenderer();
   const { closeDialog, openDialog } = useDialog();
@@ -153,6 +154,12 @@ export function usePromptCommand() {
         // The chat screen handles these itself; elsewhere there is no session.
         toast.info("No open session", {
           description: `Run ${command.name} inside a session.`,
+        });
+        return;
+      case "/permissions":
+        openDialog({
+          title: "Permissions",
+          content: createElement(PermissionsDialog, { sessionId }),
         });
         return;
       case "/sessions":

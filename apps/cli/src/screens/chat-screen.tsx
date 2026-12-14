@@ -29,11 +29,13 @@ import { toast } from "../components/toast";
 
 import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useCompactSession } from "../hooks/use-compact-session";
+import { usePermissions } from "../hooks/use-permissions";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useSessionBudget } from "../hooks/use-session-budget";
 import { areChecksAllowed, useTurnChecks } from "../hooks/use-turn-checks";
 import { useUndo } from "../hooks/use-undo";
 import { client, getAuthHeaders } from "../lib/client";
+import { configService } from "../lib/config";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
@@ -63,7 +65,7 @@ export function ChatScreen() {
 function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const theme = useTheme();
   const navigate = useNavigate();
-  const handleCommand = usePromptCommand();
+  const handleCommand = usePromptCommand(sessionId);
   const { modelId } = useModelSelection();
   const location = useLocation();
   const { width, height } = useTerminalDimensions();
@@ -132,6 +134,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     checkpoints,
   );
 
+  const permissions = usePermissions(sessionId);
+
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
   // through a ref. The factory captures the ref's getter; the assignment
@@ -144,13 +148,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         workspaceRoot,
         mode,
         checkpoints,
+        permissions,
+        passEnv: configService.getPassEnv(),
         getAddToolOutput: () => {
           const fn = addToolOutputRef.current;
           if (!fn) throw new Error("addToolOutput not bound yet");
           return fn;
         },
       }),
-    [mode, checkpoints],
+    [mode, checkpoints, permissions],
   );
 
   const loadRecommendedNextPrompt = useCallback(

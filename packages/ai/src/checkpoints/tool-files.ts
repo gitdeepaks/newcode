@@ -57,7 +57,7 @@ export function filesChangedBy(
 }
 
 /** The real path of a file whose last folders may not exist yet. */
-function realPathOf(filePath: string): string {
+export function realPathOf(filePath: string): string {
   try {
     return realpathSync(filePath);
   } catch {

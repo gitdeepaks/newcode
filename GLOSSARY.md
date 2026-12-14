@@ -62,6 +62,14 @@ _Avoid_: function call, tool use
 A named configuration of the agent that selects its instructions and its allowed **Tools**, such as build (may change the **Workspace**) or plan (read-only).
 _Avoid_: persona, profile
 
+**Permission**:
+Whether a **Tool Call** may run: allow, ask or deny. Decided in the CLI from built-in knowledge of commands, the user's **Permission Rules** and the user's answer. Nothing in the **Workspace** can grant one.
+_Avoid_: approval, authorization (that is the user's sign-in)
+
+**Permission Rule**:
+An effect (allow, ask or deny) for the commands or paths that match a pattern. It holds for every project, one project or one **Session**, and the last one that matches wins.
+_Avoid_: policy, grant
+
 **Checkpoint**:
 A snapshot of the **Workspace**'s files. The CLI takes one before and one after each tool call that can change files, so `/undo` can put back what a **Turn** changed. It holds files only, not commits or installs.
 _Avoid_: backup, save point

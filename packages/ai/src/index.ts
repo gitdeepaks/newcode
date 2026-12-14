@@ -58,6 +58,13 @@ export {
 } from "./models";
 export * from "./modes";
 export {
+  type GuardedTool,
+  guardedTools,
+  type PermissionRule,
+  permissionRuleSchema,
+  permissionRulesSchema,
+} from "./permissions/rule";
+export {
   ENVIRONMENT_TREE_MAX_CHARS,
   INSTRUCTION_FILE_MAX_CHARS,
   PROJECT_INSTRUCTIONS_MAX_CHARS,

@@ -1,0 +1,125 @@
+import type { PermissionRule } from "newcode-ai";
+import { withheldNames } from "newcode-ai/client";
+import { useState } from "react";
+import { currentChecksRule, saveChecksRule } from "../hooks/use-turn-checks";
+import { cliOptions } from "../lib/cli-options";
+import { configPath, configService } from "../lib/config";
+import { oneLine } from "../lib/one-line";
+import { areRulesReadable, removeRule, rulesFor } from "../lib/permissions";
+import { useTheme } from "../lib/theme";
+import { useTuiLayer } from "../lib/tui-layer-manager";
+import { Dialog } from "./dialog";
+
+/** The most names that are listed. */
+const MAX_NAMES = 8;
+
+type Row = { key: string; where: string; text: string; remove: () => void };
+
+/** What the user has allowed, to take back, and what commands can't see. */
+export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
+  const theme = useTheme();
+  const [selected, setSelected] = useState(0);
+  const [, setVersion] = useState(0);
+
+  const rows: Row[] = (["session", "project"] as const).flatMap((scope) =>
+    rulesFor(scope, sessionId).map((rule) => ({
+      key: `${scope} ${rule.effect} ${rule.tool} ${rule.match}`,
+      where: `this ${scope}`,
+      text: describe(rule),
+      remove: () => removeRule(scope, sessionId, rule),
+    })),
+  );
+  const checks = currentChecksRule();
+  if (checks !== null) {
+    rows.push({
+      key: "checks",
+      where: "this project",
+      text:
+        checks.effect === "allow"
+          ? `checks after edits: ${checks.commands.map(({ command }) => command).join(", ")}`
+          : "checks after edits: never",
+      remove: () => saveChecksRule(null),
+    });
+  }
+  const current = Math.min(selected, rows.length - 1);
+  const globalRules = rulesFor("global", sessionId);
+  const kept = withheldNames(configService.getPassEnv());
+
+  function remove(index: number) {
+    rows[index]?.remove();
+    setVersion((version) => version + 1);
+  }
+
+  useTuiLayer({
+    // Takes the keyboard from the prompt behind it.
+    takesFocus: true,
+    onKey: (key) => {
+      switch (key.name) {
+        case "up":
+          setSelected(Math.max(0, current - 1));
+          return true;
+        case "down":
+          setSelected(Math.max(0, Math.min(rows.length - 1, current + 1)));
+          return true;
+        case "x":
+        case "delete":
+        case "backspace":
+          remove(current);
+          return true;
+        default:
+          return false;
+      }
+    },
+  });
+
+  return (
+    <Dialog title="Permissions" maxWidth={84}>
+      <box flexDirection="column" gap={1}>
+        <text fg={theme.textSecondary} wrapMode="word">
+          {cliOptions.yolo
+            ? "newcode was started with --yolo, so it doesn't ask. It still refuses a few commands, such as sudo."
+            : "newcode asks before commands that delete, discard work or reach outside the project. File edits run, since /undo covers them."}
+        </text>
+        {areRulesReadable() ? null : (
+          <text fg={theme.danger} wrapMode="word">
+            The rules in your config.json can't be read, so newcode asks about
+            every command and edit. Fix the file, or remove them.
+          </text>
+        )}
+        <box flexDirection="column">
+          {rows.length === 0 ? (
+            <text fg={theme.textMuted}>You haven't allowed anything yet.</text>
+          ) : (
+            rows.map((row, index) => (
+              <text key={row.key} onMouseDown={() => setSelected(index)}>
+                <span fg={index === current ? theme.success : theme.textMuted}>
+                  {index === current ? "❯ " : "  "}
+                </span>
+                {row.text}
+                <span fg={theme.textMuted}>{`  ${row.where}`}</span>
+              </text>
+            ))
+          )}
+        </box>
+        {globalRules.length === 0 ? null : (
+          <text fg={theme.textSecondary} wrapMode="word">
+            {`For every project: ${globalRules.map(describe).join(" · ")}`}
+          </text>
+        )}
+        {kept.length === 0 ? null : (
+          <text fg={theme.textSecondary} wrapMode="word">
+            {`Variables kept from commands: ${kept.slice(0, MAX_NAMES).join(", ")}${kept.length > MAX_NAMES ? ` and ${kept.length - MAX_NAMES} more` : ""}. Add a name to "passEnv" to let commands see it.`}
+          </text>
+        )}
+        <text fg={theme.textMuted} wrapMode="word">
+          {`${rows.length === 0 ? "" : "↑↓ choose · x take back · "}esc close. Settings: ${configPath}`}
+        </text>
+      </box>
+    </Dialog>
+  );
+}
+
+function describe({ effect, tool, match }: PermissionRule): string {
+  const subject = tool === "bash" ? "" : `${tool} `;
+  return `${effect}: ${subject}${oneLine(match, 200)}`;
+}

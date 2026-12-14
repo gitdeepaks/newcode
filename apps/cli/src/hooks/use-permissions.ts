@@ -1,0 +1,41 @@
+import {
+  createPermissions,
+  type PermissionAnswer,
+  type PermissionRequest,
+  type Permissions,
+} from "newcode-ai/client";
+import { createElement, useMemo } from "react";
+import { useDialog } from "../components/dialog";
+import { PermissionDialog } from "../components/permission-dialog";
+import { cliOptions } from "../lib/cli-options";
+import { getConfigRoot, getDataRoot } from "../lib/config-paths";
+import { addRules, allRules } from "../lib/permissions";
+import { workspaceRoot } from "../lib/workspace-root";
+
+/** Asks the user before the agent does something that can't be undone. */
+export function usePermissions(sessionId: string): Permissions {
+  const { openDialog } = useDialog();
+
+  return useMemo(() => {
+    function ask(request: PermissionRequest): Promise<PermissionAnswer> {
+      return new Promise((resolve) => {
+        openDialog({
+          title: "Permission needed",
+          content: createElement(PermissionDialog, {
+            request,
+            onAnswer: resolve,
+          }),
+        });
+      });
+    }
+
+    return createPermissions({
+      workspaceRoot,
+      rules: () => allRules(sessionId),
+      ask,
+      remember: (scope, rules) => addRules(scope, sessionId, rules),
+      neverAsks: cliOptions.yolo,
+      ownDirs: [getConfigRoot(), getDataRoot()],
+    });
+  }, [sessionId, openDialog]);
+}

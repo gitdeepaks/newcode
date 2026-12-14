@@ -1,3 +1,4 @@
+import { shellEnv, withheldNote } from "../permissions/shell-env";
 import { plainText } from "./read-output";
 
 /** Memory for one command's output. The start and the end are kept. */
@@ -27,16 +28,19 @@ export async function runCommand({
   cwd,
   timeoutMs,
   signal,
+  passEnv = [],
 }: {
   argv: readonly string[];
   cwd: string;
   timeoutMs: number;
   signal: AbortSignal;
+  /** Variables of the user's environment it may see, by name. */
+  passEnv?: readonly string[];
 }): Promise<CommandEnd> {
   if (signal.aborted) {
     return { ended: "skipped" };
   }
-  const proc = start(argv, cwd);
+  const proc = start(argv, cwd, passEnv);
   if (proc === null) {
     return { ended: "not-installed" };
   }
@@ -71,9 +75,16 @@ export async function runCommand({
     if (stopped !== null) {
       return { ended: stopped };
     }
-    return exitCode === 127
-      ? { ended: "not-installed" }
-      : { ended: "exited", exitCode, output: plainText(output.text()) };
+    if (exitCode === 127) {
+      return { ended: "not-installed" };
+    }
+    const text = plainText(output.text());
+    const note = exitCode === 0 ? null : withheldNote(text, passEnv);
+    return {
+      ended: "exited",
+      exitCode,
+      output: note === null ? text : `${text}\n${note}`,
+    };
   } finally {
     clearTimeout(timer);
     clearTimeout(killTimer);
@@ -88,13 +99,17 @@ export async function runCommand({
 }
 
 /** Null when there is no such program. */
-function start(argv: readonly string[], cwd: string) {
+function start(
+  argv: readonly string[],
+  cwd: string,
+  passEnv: readonly string[],
+) {
   try {
     return Bun.spawn([...argv], {
       cwd,
       // Runners that would wait for a key, or write new snapshots, don't in CI.
       env: {
-        ...process.env,
+        ...shellEnv(passEnv),
         CI: "1",
         NO_COLOR: "1",
         // Node warns when both are set.

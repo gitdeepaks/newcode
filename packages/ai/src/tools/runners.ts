@@ -7,7 +7,9 @@ import {
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
+import { shellEnv, withheldNote } from "../permissions/shell-env";
 import { resolveWithinWorkspace } from "../workspace";
+import type { ToolOptions } from "./definition";
 import { changeFile, replaceFile } from "./file-writes";
 import { ripgrepPath } from "./ripgrep";
 import type {
@@ -532,12 +534,13 @@ const BASH_MAX_BYTES = 64 * 1024;
 export async function bash(
   workspaceRoot: string,
   input: BashInput,
+  { passEnv = [] }: ToolOptions = {},
 ): Promise<BashOutput> {
   const timeoutMs = input.timeoutMs ?? BASH_DEFAULT_TIMEOUT_MS;
 
   const proc = Bun.spawn(["bash", "-c", input.command], {
     cwd: workspaceRoot,
-    env: process.env,
+    env: shellEnv(passEnv),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -557,11 +560,18 @@ export async function bash(
 
     const stdout = capBashBytes(stdoutRaw);
     const stderr = capBashBytes(stderrRaw);
+    const note =
+      exitCode === 0
+        ? null
+        : withheldNote(
+            [input.command, stdout.text, stderr.text].join("\n"),
+            passEnv,
+          );
     const truncated = stdout.truncated || stderr.truncated;
 
     return {
       stdout: stdout.text,
-      stderr: stderr.text,
+      stderr: note === null ? stderr.text : `${stderr.text}\n${note}`,
       exitCode,
       truncated,
       timedOut,

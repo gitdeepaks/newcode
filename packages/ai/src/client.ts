@@ -8,7 +8,8 @@ import { validateUIMessages } from "ai";
 import type { Checkpoints } from "./checkpoints/checkpoints";
 import { messageDataSchemas } from "./message-data";
 import { messageMetadataSchema } from "./message-metadata";
-import type { Mode } from "./modes";
+import { getModeConfig, type Mode } from "./modes";
+import type { Permissions } from "./permissions/permissions";
 import type { CodingAgentUIMessage } from "./server";
 import type { ToolOutput } from "./tools/definition";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
@@ -27,6 +28,14 @@ export {
   createTurnChecker,
   type TurnEnd,
 } from "./checks/turn-checker";
+export {
+  createPermissions,
+  type PermissionAnswer,
+  PermissionDeniedError,
+  type PermissionRequest,
+  type Permissions,
+} from "./permissions/permissions";
+export { withheldNames } from "./permissions/shell-env";
 export {
   type DiscoverProjectContextOptions,
   discoverProjectContext,
@@ -59,9 +68,12 @@ export type RunTool = {
 export function createRunTool({
   workspaceRoot,
   mode,
+  passEnv = [],
 }: {
   workspaceRoot: string;
   mode: Mode;
+  /** Variables of the user's environment that `bash` may see, by name. */
+  passEnv?: readonly string[];
 }): RunTool {
   const root = realpathSync(workspaceRoot);
   const toolHandlers = getCodingToolHandlersForMode(mode);
@@ -85,10 +97,38 @@ export function createRunTool({
       throw new Error(`Tool ${name} is not available in ${mode} mode`);
     }
 
-    return toolHandler(root, input);
+    return toolHandler(root, input, { passEnv });
   }
 
   return runTool;
+}
+
+/**
+ * Runs the agent's tool calls: asks for permission, then records what the
+ * tool changes for `/undo`. The only way to run one for the agent, so that
+ * none goes around either.
+ */
+export function createGuardedRunTool({
+  checkpoints,
+  permissions,
+  ...options
+}: Parameters<typeof createRunTool>[0] & {
+  checkpoints: Pick<Checkpoints, "record">;
+  permissions: Permissions;
+}): (name: string, input: unknown) => Promise<unknown> {
+  const runTool = createRunTool(options);
+  const allowedTools: readonly string[] = getModeConfig(
+    options.mode,
+  ).allowedTools;
+
+  return async function runGuarded(name, input) {
+    // A tool this mode lacks is refused by itself; there is nothing to ask.
+    if (allowedTools.includes(name)) {
+      // Before recording: what the user saves while deciding is theirs.
+      await permissions.check(name, input);
+    }
+    return checkpoints.record(name, input, () => runTool(name, input));
+  };
 }
 
 export async function validateCodingAgentMessages(
@@ -113,15 +153,26 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   workspaceRoot,
   mode,
   checkpoints,
+  permissions,
+  passEnv = [],
   getAddToolOutput,
 }: {
   workspaceRoot: string;
   mode: Mode;
   /** Records what the tools change, for `/undo`. */
   checkpoints: Checkpoints;
+  /** Asked before each tool runs. */
+  permissions: Permissions;
+  passEnv?: readonly string[];
   getAddToolOutput: () => ChatAddToolOutputFunction<UI_MESSAGE>;
 }): ChatOnToolCallCallback<UI_MESSAGE> {
-  const runTool = createRunTool({ workspaceRoot, mode });
+  const runTool = createGuardedRunTool({
+    workspaceRoot,
+    mode,
+    checkpoints,
+    permissions,
+    passEnv,
+  });
 
   return async function onToolCall({ toolCall }) {
     // Required for type narrowing per AI SDK docs — without this,
@@ -130,11 +181,7 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
 
     const addToolOutput = getAddToolOutput();
     try {
-      const output = await checkpoints.record(
-        toolCall.toolName,
-        toolCall.input,
-        () => runTool(toolCall.toolName, toolCall.input),
-      );
+      const output = await runTool(toolCall.toolName, toolCall.input);
       // No await — avoids potential deadlocks per AI SDK guidance.
       addToolOutput({
         tool: toolCall.toolName,
