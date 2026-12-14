@@ -312,7 +312,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
 2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. No `/redo` yet.
 3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and built as it says.
-4. **Permissions** (Day 6). Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
+4. **Permissions** (Day 6). Built 2026-12-14, as decided in `docs/adr/0016-ask-before-what-cannot-be-undone.md`. Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
 5. **Then:**
    - first, a separate database for Railway's PR previews, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -591,7 +591,7 @@ A retry-policy table test with a fake clock and a scripted fake provider. Expect
 
 ### Day 6: Permissions and safe execution (C7 C8) 🔥
 
-> Comes after `/undo` and honest "done" now: §5.1, item 4.
+> Comes after `/undo` and honest "done" now: §5.1, item 4. Built 2026-12-14. Where the steps below differ, ADR-0016 wins: edits and unknown commands aren't asked about, and no `newcode.json` is read or written.
 
 **Goal:** nothing destructive happens without the user's say-so.
 
