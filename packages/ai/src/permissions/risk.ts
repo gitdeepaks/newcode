@@ -3,7 +3,7 @@ import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import type { Args } from "./options";
 import type { ShellWord } from "./read-shell";
-import type { Earlier } from "./variables";
+import type { Earlier, Environment } from "./variables";
 
 export type Risk = { effect: "ask" | "deny"; reason: string };
 
@@ -16,6 +16,8 @@ export type Place = {
   tempDirs: readonly string[];
   /** newcode's own folders: who can write there can allow anything. */
   ownDirs: readonly string[];
+  /** The variables its commands see. */
+  env: Environment;
 };
 
 /** What is known while one command is assessed. */

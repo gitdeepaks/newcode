@@ -110,6 +110,20 @@ function assessIn(script: string, context: Context) {
     : first;
 }
 
+/**
+ * In `D=a x="$(b)"`, bash sets `D` before it runs `b`, which is read first.
+ * So what `b` sees includes the variables of the command that it is in.
+ */
+const settingsAround = (
+  { shells }: ShellCommand,
+  after: readonly ShellCommand[],
+): Earlier[] =>
+  after
+    .filter((other) => other.shells.length < shells.length)
+    .map(({ words }) => words.filter(isAssignment))
+    .filter((words) => words.length > 0)
+    .map((words) => ({ words, writesTo: [] }));
+
 function assessAll(read: readonly ShellCommand[], context: Context) {
   const whereabouts = trackFolders(context);
   const commands = read.flatMap((command, index): AssessedCommand[] => {
@@ -133,6 +147,7 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
         ...(isDeferred
           ? read.filter((other) => other !== command)
           : read.slice(0, index)),
+        ...settingsAround(command, read.slice(index + 1)),
       ],
     };
     if (isHeader(command)) {
@@ -181,10 +196,10 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
 
 function forEachVariant(
   words: Args,
-  { earlier }: Context,
+  context: Context,
   assess: (words: Args) => Risk | null,
 ): Risk | null {
-  const variants = fillIn(words, earlier);
+  const variants = fillIn(words, context);
   return variants === null
     ? ask("is too complex for newcode to read")
     : worst(variants.map(assess));

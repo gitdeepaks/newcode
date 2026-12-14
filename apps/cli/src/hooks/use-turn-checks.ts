@@ -72,7 +72,7 @@ export function useTurnChecks(sessionId: string, checkpoints: Checkpoints) {
       workspaceRoot,
       checkpoints,
       allow,
-      passEnv: configService.getPassEnv(),
+      getPassEnv: configService.getPassEnv,
     });
   }, [checkpoints, openDialog]);
 

@@ -7,7 +7,7 @@ import {
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
-import { shellEnv, withheldNote } from "../permissions/shell-env";
+import { missingEnv, missingEnvNote, shellEnv } from "../permissions/shell-env";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
 import { changeFile, replaceFile } from "./file-writes";
@@ -560,21 +560,28 @@ export async function bash(
 
     const stdout = capBashBytes(stdoutRaw);
     const stderr = capBashBytes(stderrRaw);
-    const note =
+    const missing =
       exitCode === 0
         ? null
-        : withheldNote(
-            [input.command, stdout.text, stderr.text].join("\n"),
+        : missingEnv(
+            {
+              command: input.command,
+              output: `${stdout.text}\n${stderr.text}`,
+            },
             passEnv,
           );
     const truncated = stdout.truncated || stderr.truncated;
 
     return {
       stdout: stdout.text,
-      stderr: note === null ? stderr.text : `${stderr.text}\n${note}`,
+      stderr:
+        missing === null
+          ? stderr.text
+          : `${stderr.text}\n${missingEnvNote(missing)}`,
       exitCode,
       truncated,
       timedOut,
+      ...(missing === null ? {} : { missingEnv: missing }),
     };
   } finally {
     clearTimeout(timer);

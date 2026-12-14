@@ -1,4 +1,4 @@
-import { shellEnv, withheldNote } from "../permissions/shell-env";
+import { missingEnv, missingEnvNote, shellEnv } from "../permissions/shell-env";
 import { plainText } from "./read-output";
 
 /** Memory for one command's output. The start and the end are kept. */
@@ -11,7 +11,13 @@ const KILL_AFTER_MS = 1_000;
 const LAST_OUTPUT_MS = 500;
 
 export type CommandEnd =
-  | { ended: "exited"; exitCode: number; output: string }
+  | {
+      ended: "exited";
+      exitCode: number;
+      output: string;
+      /** Variables kept from it that it seems to miss; see `missingEnv`. */
+      missing: string[] | null;
+    }
   | { ended: "timed-out" }
   | { ended: "skipped" }
   | { ended: "not-installed" };
@@ -79,11 +85,13 @@ export async function runCommand({
       return { ended: "not-installed" };
     }
     const text = plainText(output.text());
-    const note = exitCode === 0 ? null : withheldNote(text, passEnv);
+    const missing =
+      exitCode === 0 ? null : missingEnv({ output: text }, passEnv);
     return {
       ended: "exited",
       exitCode,
-      output: note === null ? text : `${text}\n${note}`,
+      output: missing === null ? text : `${text}\n${missingEnvNote(missing)}`,
+      missing,
     };
   } finally {
     clearTimeout(timer);

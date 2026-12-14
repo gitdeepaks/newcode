@@ -352,9 +352,13 @@ const HERE: ShellWord = {
 function assessCd(args: Args, context: Context): Risk | null {
   const [target] = parseOptions(args).operands;
   context.seen.goesTo = foldersOf(target, context);
-  const { values, isOpen, isSet } = settingsOf("CDPATH", context.earlier);
+  const { values, unfilled, isOpen, isSet } = settingsOf(
+    "CDPATH",
+    context.earlier,
+  );
   // `CDPATH= cd a` is a common way to make sure that it has no effect.
-  return isSet && (isOpen || values.some(({ text }) => text !== ""))
+  return isSet &&
+    (isOpen || unfilled.length > 0 || values.some(({ text }) => text !== ""))
     ? ask("goes to a folder that is only known once it runs")
     : null;
 }

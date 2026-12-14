@@ -34,7 +34,7 @@ After the build, three runs of the whole eval on Haiku 5.5 (36 tasks each, all p
 ## How it works
 
 1. **The command is read the way bash reads it** (`read-shell.ts`): quotes, substitutions, heredocs, loops, functions. Each command in a script is judged by itself, also behind `env`, `xargs`, `bash -c` or `find -exec`. What bash could read in two ways isn't guessed at: the CLI asks.
-2. **What the script says about its variables is filled in** (`variables.ts`), with every value it may have. The word that `xargs` adds counts as unknown.
+2. **Variables are filled in** (`variables.ts`), with every value the script may give them, or the one from the environment that its commands see. The word that `xargs` adds counts as unknown.
 3. **Each command is looked up** (`command-risk.ts`, with the table in `known-commands.ts`): safe, ask with a reason, or never. Options are read by one parser (`options.ts`) that knows which ones take a value. The folder is followed through `cd`, and where that may have failed, both folders count. What is in a loop, a function or a `trap` can run later than it is written, so for it every folder of the script counts.
 4. **Rules are applied** (`evaluate.ts`). The last rule that matches a command wins. For a whole script the strictest result counts: `deny`, then `ask`, then `allow`.
 5. **The user is asked** (`permissions.ts`), before the Checkpoint is taken. Otherwise files the user saves while deciding would count as the agent's.
@@ -55,7 +55,7 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 
 **If the rules can't be read, the CLI asks about every command and edit.** One of them may have said no. The file is never overwritten while it isn't valid JSON.
 
-**`bash` gets an allow-list of environment variables.** `PATH`, `HOME`, the language and the toolchain paths pass; everything else is kept back, since no pattern knows every secret's name. Checks get the same list. The user adds names with `"passEnv"` in `config.json`. When a failed command's output mentions a variable that was kept back, the model is told its name, never its value.
+**`bash` gets an allow-list of environment variables.** `PATH`, `HOME`, the language and the toolchain paths pass; everything else is kept back, since no pattern knows every secret's name. Checks get the same list. The user adds names with `"passEnv"` in `config.json`. When a command fails and seems to miss a variable that was kept back, the user sees a hint that names it, `passEnv` and the file, and the model is told the name too. Neither is shown the value. A project can print any name to get such a hint, so it also says who would see the value.
 
 **newcode's own settings are always asked about**, also when the home folder is the project. Who can write `config.json` can allow anything.
 
@@ -68,7 +68,7 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 - **Commands that aren't on the list**, as above.
 - **The project's own scripts.** `npm run x` is judged by the script's name (`deploy` asks), not by what it does.
 - **Sending data with a plain GET request**, such as a secret in a URL.
-- **File names that are only known once the command runs.** `echo x > "$FILE"` isn't asked about if the script doesn't say what `FILE` is, nor is `xargs sed -i`. Asking would stop much ordinary work. Where the unknown word decides what runs, as in `bash -c "$X"` or `xargs git`, the CLI does ask.
+- **File names that are only known once the command runs.** `echo x > "$FILE"` isn't asked about if neither the script nor the environment says what `FILE` is, nor is `xargs sed -i`. Asking would stop much ordinary work. Where the unknown word decides what runs, as in `bash -c "$X"` or `xargs git`, the CLI does ask.
 - **The variables of other programs.** `ps` and `/proc` are asked about, but a program can read them in other ways. The user's shell has the same variables.
 - **Edits when `/undo` can't cover them.** Without git installed there are no Checkpoints, and edits still run unasked.
 

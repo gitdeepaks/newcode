@@ -149,7 +149,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         mode,
         checkpoints,
         permissions,
-        passEnv: configService.getPassEnv(),
+        getPassEnv: configService.getPassEnv,
         getAddToolOutput: () => {
           const fn = addToolOutputRef.current;
           if (!fn) throw new Error("addToolOutput not bound yet");

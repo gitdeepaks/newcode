@@ -349,7 +349,7 @@ newcode asks before the agent runs a command that deletes files, discards work o
 
 - `/permissions` shows what you allowed and takes it back.
 - `newcode --yolo` never asks. A few commands are refused even then, such as `sudo` or deleting your home folder.
-- Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. To pass one on, add its name to `passEnv`.
+- Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins. newcode never reads permissions from a project's files.
 

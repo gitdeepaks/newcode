@@ -132,7 +132,7 @@ export function assessShell(args: Args, context: Context): Risk | null {
 
 function assessShellInput(context: Context): Risk | null {
   const risk = assessInput(context, (input) => {
-    const variants = fillIn([input], context.earlier);
+    const variants = fillIn([input], context);
     return variants === null
       ? ask(UNKNOWN)
       : worst(variants.map((words) => assessCode(words, context)));

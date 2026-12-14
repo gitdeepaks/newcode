@@ -3,6 +3,9 @@ import type { ShellCommand, ShellWord } from "./read-shell";
 
 /** What a script says about its variables. */
 
+/** The variables a script starts with. */
+export type Environment = Readonly<Record<string, string>>;
+
 /** The part of an earlier command that later ones depend on. */
 export type Earlier = Readonly<{
   words: Args;
@@ -12,6 +15,8 @@ export type Earlier = Readonly<{
 type Settings = {
   /** The values that the script gives it. */
   values: ShellWord[];
+  /** Values with other variables in them. */
+  unfilled: ShellWord[];
   /** Whether it may have another value, or none. */
   isOpen: boolean;
   isSet: boolean;
@@ -25,6 +30,7 @@ export function settingsOf(
   earlier: readonly Earlier[],
 ): Settings {
   const values: ShellWord[] = [];
+  const unfilled: ShellWord[] = [];
   let isSet = false;
   let isOpen = false;
   for (const { words } of earlier) {
@@ -43,28 +49,45 @@ export function settingsOf(
         isOpen = true;
       } else if (word.text.startsWith(`${variable}=`)) {
         isSet = true;
-        const text = word.text
-          .slice(variable.length + 1)
-          .replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, "~");
+        const text = withTilde(word.text.slice(variable.length + 1));
         if (word.isFixed || (/^~/.test(text) && !/[$`]/.test(text))) {
           values.push({ ...word, text, raw: text, isFixed: true });
         } else {
-          isOpen = true;
+          unfilled.push({ ...word, text });
+        }
+      } else if (word.text.includes(`{${variable}`)) {
+        // `${a:=b}` sets it too, if it has no value yet.
+        const [, set, value = ""] =
+          /\{(\w+):?=([^{}$`]*)\}/.exec(word.text) ?? [];
+        if (set === variable) {
+          isSet = true;
+          values.push({ ...word, text: value, raw: value, isFixed: true });
         }
       }
     }
   }
-  return { values, isOpen: isOpen || !isSet, isSet };
+  return { values, unfilled, isOpen: isOpen || !isSet, isSet };
 }
 
 export const isSet = (variable: string, earlier: readonly Earlier[]) =>
   settingsOf(variable, earlier).isSet;
 
 /** `$a`, `${a}`, and `${a:-b}` with what it stands for. */
-const VARIABLE = /\$(?:(\w+)|\{(\w+)(?::?([-=+])([^{}$`]*))?\})/g;
+const VARIABLE =
+  /\$(?:(\w+)|\{(\w+)(?::?([-=+])((?:[^{}$`]|\$\w+|\$\{\w+\})*))?\})/g;
+
+/** A variable by itself, such as one inside the `b` of `${a:-b}`. */
+const PLAIN_VARIABLE = /\$(?:(\w+)|\{(\w+)\})/g;
+
+/** `~` is `$HOME`, where a path starts with it. */
+const withTilde = (text: string) =>
+  text.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, "~");
 
 /** More than this can't be worth reading. */
 const MAX_VARIANTS = 300;
+
+/** How many variables can be built from one another. */
+const MAX_STEPS = 5;
 
 /**
  * Words with their variables filled in, once for each set of values they may
@@ -73,13 +96,20 @@ const MAX_VARIANTS = 300;
  */
 export function fillIn(
   words: Args,
-  earlier: readonly Earlier[],
+  script: { earlier: readonly Earlier[]; env: Environment },
+  steps = 0,
 ): ShellWord[][] | null {
+  const { earlier, env } = script;
   const names = new Set(
     words
       .filter(({ isFixed }) => !isFixed)
       .flatMap(({ text }) =>
-        [...text.matchAll(VARIABLE)].map(([, bare, braced]) => bare ?? braced),
+        [...text.matchAll(VARIABLE)].flatMap(
+          ([, bare, braced, , other = ""]) => [
+            bare ?? braced,
+            ...[...other.matchAll(PLAIN_VARIABLE)].map(([, a, b]) => a ?? b),
+          ],
+        ),
       ),
   );
   // With another `IFS`, values are split in another way.
@@ -89,9 +119,27 @@ export function fillIn(
     if (name === undefined) {
       continue;
     }
-    const { values, isOpen } = settingsOf(name, earlier);
-    const choices = new Set<string | null>(values.map(({ text }) => text));
-    if (isOpen || isSplitOtherwise) {
+    const settings = settingsOf(name, earlier);
+    const choices = new Set<string | null>(
+      settings.values.map(({ text }) => text),
+    );
+    for (const word of settings.unfilled) {
+      // Quoted, since an assignment isn't split into words.
+      const filled =
+        steps < MAX_STEPS
+          ? fillIn([{ ...word, raw: `"${word.raw}"` }], script, steps + 1)
+          : null;
+      for (const [value] of filled ?? [[]]) {
+        choices.add(value?.isFixed ? value.text : null);
+      }
+    }
+    // `HOME` stays: what it says about a path is worked out later.
+    const given = name === "HOME" ? undefined : env[name];
+    if (given !== undefined) {
+      choices.add(given);
+    }
+    const isKnown = settings.isSet ? !settings.isOpen : given !== undefined;
+    if (!isKnown || isSplitOtherwise) {
       choices.add(null);
     }
     if (variants.length * choices.size > MAX_VARIANTS) {
@@ -133,7 +181,13 @@ function fillWord(
       if (hasOther && (takesDefaults || kind === "+")) {
         usesDefault ||= kind !== "+";
         hasChanged = true;
-        return other;
+        const filled = withTilde(other).replace(
+          PLAIN_VARIABLE,
+          (inner: string, plain?: string, inBraces?: string) =>
+            values.get(plain ?? inBraces ?? "") ?? inner,
+        );
+        isKnown &&= !filled.includes("$");
+        return filled;
       }
       if (value === null) {
         isKnown = false;

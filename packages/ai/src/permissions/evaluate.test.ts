@@ -31,6 +31,7 @@ beforeAll(async () => {
     home,
     tempDirs: [path.join(sandbox, "tmp")],
     ownDirs: [],
+    env: {},
   };
 });
 afterAll(() => rm(sandbox, { recursive: true, force: true }));

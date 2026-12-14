@@ -8,6 +8,7 @@ import { createElement, useMemo } from "react";
 import { useDialog } from "../components/dialog";
 import { PermissionDialog } from "../components/permission-dialog";
 import { cliOptions } from "../lib/cli-options";
+import { configService } from "../lib/config";
 import { getConfigRoot, getDataRoot } from "../lib/config-paths";
 import { addRules, allRules } from "../lib/permissions";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -36,6 +37,7 @@ export function usePermissions(sessionId: string): Permissions {
       remember: (scope, rules) => addRules(scope, sessionId, rules),
       neverAsks: cliOptions.yolo,
       ownDirs: [getConfigRoot(), getDataRoot()],
+      getPassEnv: configService.getPassEnv,
     });
   }, [sessionId, openDialog]);
 }

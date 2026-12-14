@@ -45,6 +45,11 @@ export const checkRunSchema = z.object({
     .nullable(),
   /** Only for a failure: the useful part of what it printed. */
   output: z.string().max(MAX_CHECK_OUTPUT_CHARS),
+  /**
+   * Only for a failure: variables newcode kept from it that it seems to miss.
+   * Empty if it isn't clear which. Results from before 2026-12-14 lack it.
+   */
+  missingEnv: z.array(z.string()).optional(),
   /** Files it changed, such as with `lint --fix`. */
   changed: fileListSchema,
   /** False when it may have changed files we couldn't see. */

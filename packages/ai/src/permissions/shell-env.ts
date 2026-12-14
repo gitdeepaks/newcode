@@ -9,8 +9,13 @@ const PASSED = new Set(
   `
   PATH HOME USER LOGNAME SHELL TERM COLORTERM TERM_PROGRAM TERM_PROGRAM_VERSION
   LANG LANGUAGE TZ TMPDIR TMP TEMP EDITOR VISUAL PAGER LESS COLUMNS LINES
-  NO_COLOR FORCE_COLOR CLICOLOR CLICOLOR_FORCE CI NODE_ENV DISPLAY
-  WAYLAND_DISPLAY XAUTHORITY SSH_AUTH_SOCK
+  NO_COLOR FORCE_COLOR CLICOLOR CLICOLOR_FORCE CI DISPLAY
+  WAYLAND_DISPLAY XAUTHORITY SSH_AUTH_SOCK HOSTNAME
+  TERMINFO TERMINFO_DIRS COLORFGBG LS_COLORS LSCOLORS LESSCHARSET MANPATH
+
+  NODE_ENV APP_ENV RAILS_ENV RACK_ENV FLASK_ENV MIX_ENV DJANGO_SETTINGS_MODULE
+  HOST PORT DEBUG LOG_LEVEL NODE_OPTIONS RUST_LOG RUST_BACKTRACE
+  PYTHONUNBUFFERED PYTHONDONTWRITEBYTECODE
 
   SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT USERPROFILE USERNAME APPDATA
   LOCALAPPDATA PROGRAMDATA PROGRAMFILES HOMEDRIVE HOMEPATH OS
@@ -79,21 +84,62 @@ export function withheldNames(
     .sort();
 }
 
+/** Names in what is said about them, so a long list doesn't hide the rest. */
+const MAX_NAMED = 5;
+
+const MISSING =
+  "(?:missing|required|undefined|unset|not (?:set|found|defined|provided|configured)|must (?:set|provide|be set)|could not (?:find|load))";
+const VARIABLE =
+  "(?:env(?:ironment)?[ _]?var(?:iable)?s?|api[ _-]?keys?|(?:access|auth) tokens?|credentials)";
+
+/** A failure that sounds like a missing variable, without its name. */
+const SOUNDS_MISSING = new RegExp(
+  `\\b${MISSING}\\b.{0,60}\\b${VARIABLE}\\b|\\b${VARIABLE}\\b.{0,60}\\b${MISSING}\\b|\\bno ${VARIABLE}\\b`,
+  "i",
+);
+
 /**
- * Says so when a failed command seems to miss a variable that was left out.
- * Names only, never values. Null if it names none.
+ * The variables that a failed command seems to miss because `shellEnv` left
+ * them out. Names only, never values. Empty if it sounds like one is missing
+ * but not which, and null if nothing points to that.
  */
-export function withheldNote(
-  text: string,
+export function missingEnv(
+  { command = "", output }: { command?: string; output: string },
   extra: readonly string[] = [],
   env: NodeJS.ProcessEnv = process.env,
-): string | null {
-  const words = new Set(text.match(/\w+/g));
-  const missed = withheldNames(extra, env).filter(
-    // `_` and the like would match by accident.
-    (name) => name.length > 3 && words.has(name),
+): string[] | null {
+  const withheld = withheldNames(extra, env);
+  if (withheld.length === 0) {
+    return null;
+  }
+  const words = new Set(output.match(/\w+/g));
+  const used = new Set(
+    // A command that only searches for a name doesn't use it.
+    [
+      ...command.matchAll(
+        /(?:\$\{?|\benv\.|\b(?:getenv|environ|ENV)\W{1,3})(\w+)/g,
+      ),
+    ].map(([, name]) => name),
   );
-  return missed.length === 0
-    ? null
-    : `[newcode kept ${missed.join(", ")} from this command, since it may be a secret. Only the user can change that, by adding the name to "passEnv" in newcode's config.json.]`;
+  const named = withheld.filter(
+    // `_` and the like would match by accident.
+    (name) => name.length > 3 && (words.has(name) || used.has(name)),
+  );
+  if (named.length > 0) {
+    return named.slice(0, MAX_NAMED);
+  }
+  const soundsMissing = output.split("\n").some(
+    (line) =>
+      SOUNDS_MISSING.test(line) &&
+      // With a name, it is one that the user doesn't have either.
+      !/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/.test(line),
+  );
+  return soundsMissing ? [] : null;
+}
+
+/** What the model is told about them. */
+export function missingEnvNote(names: readonly string[]): string {
+  return names.length === 0
+    ? `[This may be because newcode keeps variables that could be secrets from commands. Only the user can pass one on, with "passEnv" in newcode's config.json.]`
+    : `[newcode kept ${names.join(", ")} from this command, since it may be a secret. Only the user can change that, by adding the name to "passEnv" in newcode's config.json.]`;
 }

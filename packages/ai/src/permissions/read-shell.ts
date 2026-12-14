@@ -853,6 +853,11 @@ function createReader(
       pos += 1;
       return true;
     }
+    const withDefault = DEFAULT_VALUE.exec(source.slice(pos));
+    if (withDefault !== null) {
+      pos += withDefault[0].length;
+      return true;
+    }
     if (peek("${")) {
       const end = source.indexOf("}", pos);
       const inner = end === -1 ? fail() : source.slice(pos + 2, end);
@@ -874,6 +879,9 @@ function createReader(
     expansions: () => readQuoted(null, 0),
   };
 }
+
+/** `${a:-$b/c}`: no command can be in it. */
+const DEFAULT_VALUE = /^\$\{\w+:?[-=+](?:[^{}$`'"\\<>()]|\$\w+|\$\{\w+\})*\}/;
 
 const literal = (text: string): ShellWord => ({
   text,

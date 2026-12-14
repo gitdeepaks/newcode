@@ -69,6 +69,18 @@ new release.
    That is right for a person, but headless mode (Day 15) needs another way to
    answer.
 
+4. **An OS-level sandbox.** The gate reads commands; it can't hold a program to
+   what it said. So what isn't on its list runs, and so does anything inside
+   `bun test` or a project script. Run `bash` and Checks under `sandbox-exec`
+   on macOS and bubblewrap (`bwrap`) on Linux: writes only to the Workspace and
+   the temporary folders, no reads of `~/.ssh` and newcode's own folders, and
+   the network off or limited. To find out first:
+   - `sandbox-exec` is marked deprecated by Apple, though others still use it.
+   - `bwrap` isn't installed everywhere, and some systems forbid the user
+     namespaces it needs. Say so when there is no sandbox, don't fail silently.
+   - Package managers and dev servers need the network and caches in the home
+     folder. With a sandbox, "this command needs more" becomes the question.
+
 ## Next
 
 §5.1 of `docs/next_level.md`, item 5: a separate database for Railway's PR

@@ -38,6 +38,7 @@ beforeAll(async () => {
     home,
     tempDirs: [path.join(sandbox, "tmp")],
     ownDirs: [path.join(home, ".config", "newcode")],
+    env: { XDG_CONFIG_HOME: path.join(home, ".config"), PORT: "3000" },
   };
 });
 afterAll(() => rm(sandbox, { recursive: true, force: true }));
@@ -215,6 +216,12 @@ describe("a write outside the project is found where bash would make it", () => 
     "trap 'echo e > OUT' EXIT; cd ..",
     "for f in ../OUT; do echo e > $f; done",
     "D=src; D=..; echo e > $D/OUT",
+    "A=..; B=$A/OUT; echo e > $B",
+    'D=.. x="$(echo e > "$D"/OUT)"',
+    'A=..; B="${A}"; echo e > "$B/OUT"',
+    "A=..; A=$A/OUT; echo e > $A",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+    ": ${D:=..}; echo e > $D/OUT",
     "D=..; echo e > ./$D/OUT",
     "D=src; for D in ..; do echo e > $D/OUT; done",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
@@ -262,6 +269,13 @@ describe("a write outside the project is found where bash would make it", () => 
     "tar -xzf a.tgz -C ~",
     "unzip a.zip -d ~/x",
     "echo e > ~/.config/newcode/config.json",
+    'echo e > "$XDG_CONFIG_HOME/newcode/config.json"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+    'echo e > "${XDG_CONFIG_HOME:-$HOME/.config}/newcode/config.json"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+    'echo e > "${XDG_DATA_HOME:-$HOME/.local/share}/x"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+    'C="${XDG_CONFIG_HOME:-$HOME/.config}"; echo e > "$C/newcode/config.json"',
     "echo e > up/../f",
     "CDPATH=~ cd .ssh && echo e > KEY",
     "find ~ -name .zshrc -exec cp evil {} ';'",
@@ -448,6 +462,10 @@ describe("and ordinary commands still aren't", () => {
     "ln -s a.ts src/b.ts",
     "C=scripts/commit.sh; bash $C 'a message'",
     "O=out.txt; echo a > $O",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+    'C="${NOPE:-$PORT/x}"; echo "$C"',
+    "A=src; B=$A/x; echo a > $B",
+    "X=$X:/bin; echo $X > out.txt",
     "for f in a b; do echo $f > out/$f.txt; done; cd src && echo x > ../y",
     "f() { echo hi; }; cd src && echo x > ../y",
     'while read -r l; do echo "$l"; done < a.txt',
