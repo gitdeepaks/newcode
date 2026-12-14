@@ -47,6 +47,7 @@ describe("getSystemInstructions snapshots", () => {
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
       - Check git_status, and git_diff for the files involved, before editing files the user may have changed.
       - Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.
+      - newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.
       - Use paths relative to the workspace; paths outside it are rejected.
       </tool_use_policy>
 
@@ -164,6 +165,7 @@ describe("getSystemInstructions snapshots", () => {
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
       - Check git_status, and git_diff for the files involved, before editing files the user may have changed.
       - Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.
+      - newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.
       - Use paths relative to the workspace; paths outside it are rejected.
       - Keep going until the user's request is completely resolved before ending your turn. Only stop when the task is done or you need information only the user has.
 

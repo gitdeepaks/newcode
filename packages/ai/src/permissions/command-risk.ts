@@ -1,0 +1,581 @@
+import path from "node:path";
+import {
+  assessInterpreter,
+  assessScriptFile,
+  assessShell,
+  FROM_INPUT,
+  SHELLS,
+} from "./code-commands";
+import { COMMANDS } from "./known-commands";
+import {
+  type Args,
+  expandBraces,
+  hasExactly,
+  type Options,
+  parseOptions,
+  putUnknown,
+  valuesOf,
+} from "./options";
+import { readShell, type ShellCommand, type ShellWord } from "./read-shell";
+import {
+  ask,
+  assessWrite,
+  type Context,
+  deny,
+  isFolder,
+  type Place,
+  pathsOf,
+  type Risk,
+  UNKNOWN,
+  worst,
+} from "./risk";
+import { type Earlier, fillIn, isSet } from "./variables";
+
+export { assessChangedFile, type Place, type Risk } from "./risk";
+
+/**
+ * What newcode knows about commands that destroy something, can't be undone,
+ * or reach past the project. Anything it doesn't know runs (ADR-0016).
+ */
+
+/** One command of a script, as a rule sees it. */
+export type AssessedCommand = {
+  text: string;
+  /** The commands it starts in turn: `rm x` for `env A=1 rm x`. */
+  startsToo: string[];
+  risk: Risk | null;
+  /**
+   * Whether its text says all of what it does, so that the same text later
+   * means the same. Not so with a variable, code in its input, or a folder
+   * other than the Workspace's root.
+   */
+  isExact: boolean;
+};
+
+const MAX_DEPTH = 10;
+
+/** The longest command that the user can be shown in full. */
+const MAX_EXACT_CHARS = 500;
+
+/** Every command in a script, or null if it can't be read. */
+export function assessScript(
+  script: string,
+  place: Place,
+): AssessedCommand[] | null {
+  const assessed = assessIn(script, {
+    ...place,
+    folders: [place.root],
+    everywhere: [place.root],
+    earlier: [],
+    input: null,
+    depth: 0,
+    seen: nothingSeen(),
+    assessWords,
+    assessNested,
+  });
+  return assessed?.commands ?? null;
+}
+
+const nothingSeen = (): Context["seen"] => ({
+  startsToo: [],
+  isOpen: false,
+  goesTo: null,
+});
+
+/** With words of the reader's own: what a `for` or a function is called. */
+const isHeader = ({ words }: ShellCommand) =>
+  words[0]?.text === "for" || words[0]?.text === "function";
+
+/** After these, the same text may do something else. */
+const CHANGES_MEANING =
+  /^(?:function|alias|unalias|export|declare|typeset|local|readonly|unset|read|source|\.|eval|enable|hash)$/;
+
+const changesMeaning = ({ words: [first, second] }: Earlier) =>
+  first !== undefined &&
+  (isAssignment(first) ||
+    CHANGES_MEANING.test(first.text) ||
+    (first.text === "git" && /^(?:config|remote)$/.test(second?.text ?? "")));
+
+function assessIn(script: string, context: Context) {
+  const read = context.depth > MAX_DEPTH ? null : readShell(script);
+  if (read === null) {
+    return null;
+  }
+  const first = assessAll(read, context);
+  // What is in a loop or a function can run in a folder that comes later.
+  return read.some(
+    ({ isDeferred, words }) => isDeferred || words[0]?.text === "trap",
+  )
+    ? assessAll(read, { ...context, everywhere: first.everywhere })
+    : first;
+}
+
+function assessAll(read: readonly ShellCommand[], context: Context) {
+  const whereabouts = trackFolders(context);
+  const commands = read.flatMap((command, index): AssessedCommand[] => {
+    const seen = nothingSeen();
+    const { input, isInputFixed, isDeferred } = command;
+    const here: Context = {
+      ...context,
+      folders: whereabouts.of(command),
+      input:
+        input === null
+          ? null
+          : {
+              text: input,
+              raw: `"${input}"`,
+              isFixed: isInputFixed,
+              isPattern: false,
+            },
+      seen,
+      earlier: [
+        ...context.earlier,
+        ...(isDeferred
+          ? read.filter((other) => other !== command)
+          : read.slice(0, index)),
+      ],
+    };
+    if (isHeader(command)) {
+      return [];
+    }
+    const risk = worst([
+      assessWords(command.words, here),
+      ...command.writesTo.map((target) =>
+        forEachVariant([target], here, ([file]) =>
+          file === undefined ? null : assessWrite(file, here),
+        ),
+      ),
+      command.readsFrom.some((file) => showsVariables(file, here))
+        ? ask(SHOWS_VARIABLES)
+        : null,
+    ]);
+    if (seen.goesTo !== null) {
+      whereabouts.move(command, seen.goesTo, here);
+    }
+    const text = printCommand(command);
+    return [
+      {
+        text,
+        startsToo: seen.startsToo,
+        risk,
+        isExact:
+          here.folders.every((folder) => folder === context.root) &&
+          !command.isFed &&
+          !seen.isOpen &&
+          input === null &&
+          !here.earlier.some(changesMeaning) &&
+          [...command.words, ...command.writesTo].every(
+            ({ isFixed }) => isFixed,
+          ) &&
+          text.length <= MAX_EXACT_CHARS &&
+          !/\p{C}/u.test(text),
+      },
+    ];
+  });
+  return {
+    commands,
+    goesTo: whereabouts.end(),
+    everywhere: whereabouts.everywhere(),
+  };
+}
+
+function forEachVariant(
+  words: Args,
+  { earlier }: Context,
+  assess: (words: Args) => Risk | null,
+): Risk | null {
+  const variants = fillIn(words, earlier);
+  return variants === null
+    ? ask("is too complex for newcode to read")
+    : worst(variants.map(assess));
+}
+
+const SHOWS_VARIABLES = "shows the variables of other programs";
+
+/** `/proc/1/environ`, also from inside that folder. */
+function showsVariables({ text }: ShellWord, { earlier }: Context): boolean {
+  return (
+    /^\/proc\/.*\/(?:env|[^/]*[*?[][^/]*$)/.test(text) ||
+    (/^(?:\.\/)?env/.test(text) &&
+      earlier.some(({ words }) =>
+        words.some((word) => word.text.startsWith("/proc/")),
+      ))
+  );
+}
+
+// Folders ---------------------------------------------------------------------
+
+const union = (...lists: readonly (readonly string[])[]) => [
+  ...new Set(lists.flat()),
+];
+
+/**
+ * Follows a script's `cd`s. Where one may not have worked, or may not have
+ * run, the script may be in the old folder or in the new one.
+ */
+function trackFolders({ root, folders: start, everywhere }: Context) {
+  type Where = {
+    /** For a command that runs only if the one before it worked. */
+    now: readonly string[];
+    /** For any other. */
+    later: readonly string[];
+  };
+  const outermost: Where = { now: start, later: start };
+  const inSubshells = new Map<number, Where>();
+  let hasMoved = false;
+  let visited = union(start, everywhere);
+
+  function whereIs({ shells, isAfterSuccess }: ShellCommand): Where {
+    let where = outermost;
+    for (const shell of shells) {
+      const folders = isAfterSuccess ? where.now : where.later;
+      const inner = inSubshells.get(shell) ?? { now: folders, later: folders };
+      inSubshells.set(shell, inner);
+      where = inner;
+    }
+    return where;
+  }
+
+  return {
+    of(command: ShellCommand): readonly string[] {
+      const where = whereIs(command);
+      if (!command.isAfterSuccess) {
+        where.now = where.later;
+      }
+      return command.isDeferred ? union(where.now, everywhere) : where.now;
+    },
+    move(
+      command: ShellCommand,
+      targets: readonly (string | null)[],
+      { earlier }: Context,
+    ) {
+      const where = whereIs(command);
+      const known = targets.filter((target) => target !== null);
+      const isKnown = known.length === targets.length;
+      // Only bash knows where: go by every folder the script has been in.
+      const next = isKnown
+        ? known
+        : union(known, [root], where.now, where.later);
+      const isCertain =
+        !command.isMaybe &&
+        isPlain(command) &&
+        !earlier.some(movesFolders) &&
+        known.length === 1 &&
+        isKnown &&
+        known.every(isFolder);
+      where.later = isCertain ? next : union(where.later, where.now, next);
+      where.now = next;
+      visited = union(visited, next);
+      hasMoved ||= where === outermost;
+    },
+    /** Where the script leaves whoever runs it in place, if elsewhere. */
+    end: () => (hasMoved ? [...outermost.later] : null),
+    everywhere: () => visited,
+  };
+}
+
+/** A `cd` that can only fail if there is no such folder. */
+const isPlain = ({ words, writesTo, readsFrom, input }: ShellCommand) =>
+  writesTo.length === 0 &&
+  readsFrom.length === 0 &&
+  input === null &&
+  !words.some((word) => isAssignment(word) || /^-./.test(word.text));
+
+/** After these, the folder that is there now may be gone. */
+const movesFolders = ({ words }: Earlier) =>
+  words.some(({ text }) =>
+    /^(?:mv|rm|rmdir|ln|unlink|find|git|tar|unzip|rsync)$/i.test(
+      path.basename(text),
+    ),
+  );
+
+// Printing --------------------------------------------------------------------
+
+/** On one line, quoted so that two different commands never look the same. */
+function printCommand({ words, writesTo }: ShellCommand): string {
+  return [
+    ...words.map(printWord),
+    ...writesTo.map((target) => `> ${printWord(target)}`),
+  ].join(" ");
+}
+
+function printWord({ text, raw, isFixed, isPattern }: ShellWord): string {
+  if (!isFixed || isPattern) {
+    return raw;
+  }
+  return /^[\w@%+=:,./~-]+$/.test(text)
+    ? text
+    : `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+// One command -----------------------------------------------------------------
+
+const isAssignment = ({ raw }: ShellWord) => /^\w+\+?=/.test(raw);
+
+/** Variables that hold a command, which another program then runs. */
+const HOLDS_COMMAND =
+  /^(?:GIT_(?:SSH_COMMAND|SSH|EDITOR|SEQUENCE_EDITOR|PAGER|EXTERNAL_DIFF|ASKPASS)|EDITOR|VISUAL|PAGER|PROMPT_COMMAND)\+?=([\s\S]*)$/;
+
+/** Settings for git that don't come from its own files. */
+const GIVES_GIT_SETTINGS =
+  /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|PARAMETERS))?\+?=(?!(?:\/dev\/null)?$)/;
+
+export function assessAssignments(words: Args, context: Context): Risk | null {
+  return worst(
+    words.map(({ text }) => {
+      if (GIVES_GIT_SETTINGS.test(text)) {
+        return ask("can make git run other commands");
+      }
+      const command = HOLDS_COMMAND.exec(text)?.[1];
+      return command === undefined
+        ? null
+        : context.assessNested(command, context);
+    }),
+  );
+}
+
+function assessWords(all: Args, context: Context): Risk | null {
+  const start = all.findIndex((word) => !isAssignment(word));
+  const assignments = start === -1 ? all : all.slice(0, start);
+  const inner = withSettings(assignments, context);
+  return worst([
+    assessAssignments(assignments, context),
+    start === -1
+      ? null
+      : forEachVariant(all.slice(start), context, (words) =>
+          assessCommand(expandBraces(words), inner),
+        ),
+  ]);
+}
+
+/** For a command with variables of its own: `A=1 command`. */
+const withSettings = (settings: Args, context: Context): Context =>
+  settings.length === 0
+    ? context
+    : {
+        ...context,
+        earlier: [...context.earlier, { words: settings, writesTo: [] }],
+      };
+
+function assessCommand(words: Args, context: Context): Risk | null {
+  const [first, ...args] = words;
+  if (first === undefined) {
+    return null;
+  }
+  const name = nameOf(first, context);
+  if (name === null) {
+    return ask(UNKNOWN);
+  }
+  const shown = args.filter((word) => word !== FROM_INPUT).map(printWord);
+  context.seen.startsToo.push(
+    [name, ...shown].join(" "),
+    [printWord(first), ...shown].join(" "),
+  );
+  const risk = worst([
+    args.some((word) => showsVariables(word, context))
+      ? ask(SHOWS_VARIABLES)
+      : null,
+    first.text.includes("/") ? assessScriptFile(first, context) : null,
+    assessNamed(name, args, context),
+  ]);
+  if (first.text !== name) {
+    // `/usr/bin/cd` is a program, which can't move the script.
+    context.seen.goesTo = null;
+  }
+  return risk;
+}
+
+/** Commands of the shell itself, which can run `cd` in place. */
+const IN_PLACE = /^(?:command|builtin|time)$/;
+
+function assessNamed(name: string, args: Args, context: Context): Risk | null {
+  if (name === "env") {
+    const risk = assessEnv(args, context);
+    context.seen.goesTo = null;
+    return risk;
+  }
+  const wrapper = ownEntry(WRAPPERS, name);
+  if (wrapper !== undefined) {
+    const options = parseOptions(args, { ...wrapper, stopsAtOperand: true });
+    if (options.hasUnknown) {
+      return ask(UNKNOWN);
+    }
+    if (name === "command" && hasExactly(options, "v V")) {
+      return null;
+    }
+    const words = options.operands.slice(wrapper.skips ?? 0);
+    const risk =
+      name === "xargs"
+        ? assessXargs(words, options, context)
+        : assessWords(words, context);
+    if (!IN_PLACE.test(name)) {
+      context.seen.goesTo = null;
+    }
+    return risk;
+  }
+  if (SHELLS.has(name)) {
+    return assessShell(args, context);
+  }
+  const code = assessInterpreter(name, args, context);
+  if (code !== undefined) {
+    return code;
+  }
+  if (/^(?:export|declare|typeset|local|readonly)$/.test(name)) {
+    return assessAssignments(args, context);
+  }
+  if (name.startsWith("mkfs")) {
+    return deny("formats a disk");
+  }
+  const [verb] = parseOptions(args).operands;
+  return TAKES_VERB.test(name) && verb !== undefined && !verb.isFixed
+    ? ask(UNKNOWN)
+    : (ownEntry(COMMANDS, name)?.(args, context) ?? null);
+}
+
+/** What these do depends on their first argument. */
+const TAKES_VERB =
+  /^(?:docker|podman|docker-compose|cargo|gem|npm|pnpm|yarn|bun|gh|prisma|drizzle-kit)$/;
+
+/** Its command gets more words, or other ones, from its input. */
+function assessXargs(
+  words: Args,
+  options: Options,
+  context: Context,
+): Risk | null {
+  context.seen.isOpen = true;
+  if (words.length === 0) {
+    return null;
+  }
+  const [marker] = valuesOf(options, "I J");
+  return marker === undefined
+    ? assessWords([...words, FROM_INPUT], context)
+    : assessWords(putUnknown(words, marker.text), context);
+}
+
+/** The program a word starts, if that is known. */
+function nameOf(word: ShellWord, { earlier }: Context): string | null {
+  if (word.isPattern) {
+    return null;
+  }
+  if (word.isFixed) {
+    // macOS finds `RM` too.
+    return path.basename(word.text).toLowerCase();
+  }
+  // `HOME` is a folder, unless the script made it something else.
+  const [, rest] =
+    /^\$\{?HOME\}?\/(?:[^$`]*\/)?([^$`/]+)$/.exec(word.text) ?? [];
+  return rest === undefined || isSet("HOME", earlier)
+    ? null
+    : rest.toLowerCase();
+}
+
+/** A command can be called `constructor`, which every object has. */
+const ownEntry = <T>(table: Record<string, T>, name: string) =>
+  Object.hasOwn(table, name) ? table[name] : undefined;
+
+function assessNested(
+  script: string,
+  context: Context,
+  isInPlace = false,
+): Risk | null {
+  const assessed = assessIn(script, { ...context, depth: context.depth + 1 });
+  if (assessed === null) {
+    return ask("is too complex for newcode to read");
+  }
+  const { seen } = context;
+  for (const { text, startsToo, isExact } of assessed.commands) {
+    seen.startsToo.push(text, ...startsToo);
+    seen.isOpen ||= !isExact;
+  }
+  if (isInPlace) {
+    seen.goesTo = assessed.goesTo;
+  }
+  return worst(assessed.commands.map(({ risk }) => risk));
+}
+
+// Commands that run the one in their arguments --------------------------------
+
+type Wrapper = {
+  values?: string;
+  flags?: string;
+  /** How many arguments come before the command. */
+  skips?: number;
+};
+
+const TIME: Wrapper = {
+  values: "o f output format",
+  flags: "a h l p q v append portability quiet verbose",
+};
+const TIMEOUT: Wrapper = {
+  values: "k s kill-after signal",
+  flags: "f p v foreground preserve-status verbose",
+  skips: 1,
+};
+
+/** With an option that isn't here, it isn't known which word is the command. */
+const WRAPPERS: Record<string, Wrapper | undefined> = {
+  command: { flags: "p v V" },
+  builtin: {},
+  exec: { values: "a", flags: "c l" },
+  nohup: {},
+  setsid: { flags: "c f w ctty fork wait" },
+  time: TIME,
+  gtime: TIME,
+  nice: { values: "n adjustment", flags: "0 1 2 3 4 5 6 7 8 9" },
+  ionice: { values: "c n class classdata", flags: "t ignore" },
+  caffeinate: { values: "t w", flags: "d i m s u" },
+  stdbuf: { values: "i o e input output error" },
+  timeout: TIMEOUT,
+  gtimeout: TIMEOUT,
+  xargs: {
+    values:
+      "I J R S n P L s d E a max-args max-procs max-lines max-chars delimiter arg-file",
+    flags: "0 o p r t x null no-run-if-empty verbose interactive exit open-tty",
+  },
+  busybox: {},
+  toybox: {},
+};
+
+function assessEnv(args: Args, context: Context): Risk | null {
+  const options = parseOptions(args, {
+    values: "u C P S unset chdir split-string",
+    flags: "i 0 v ignore-environment null debug",
+    stopsAtOperand: true,
+  });
+  if (options.hasUnknown) {
+    return ask(UNKNOWN);
+  }
+  const rest = options.operands.filter(
+    ({ text }, index) => index > 0 || text !== "-",
+  );
+  const [script] = valuesOf(options, "S split-string");
+  if (script !== undefined) {
+    // It has rules of its own for quotes, comments and variables.
+    return !script.isFixed || /["'\\#$]/.test(script.text)
+      ? ask(UNKNOWN)
+      : assessEnv(
+          [
+            ...script.text
+              .split(/\s+/)
+              .filter(Boolean)
+              .map((text) => ({ ...script, text, raw: text })),
+            ...rest,
+          ],
+          context,
+        );
+  }
+  const [folder] = valuesOf(options, "C chdir");
+  // Here quotes make no difference: `env 'A=1' rm x` sets `A`.
+  const start = rest.findIndex(({ text }) => !text.includes("="));
+  const settings = start === -1 ? rest : rest.slice(0, start);
+  return worst([
+    assessAssignments(settings, context),
+    start === -1
+      ? null
+      : assessWords(rest.slice(start), {
+          ...withSettings(settings, context),
+          folders:
+            folder === undefined ? context.folders : pathsOf(folder, context),
+        }),
+  ]);
+}
