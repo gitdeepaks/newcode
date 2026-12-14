@@ -732,7 +732,6 @@ test("what the user can't see in full can't be remembered", () => {
 test("a script with many variables is read in no time, or asked about", () => {
   const lines = (count: number, line: (index: number) => string) =>
     Array.from({ length: count }, (_, index) => line(index)).join("\n");
-  const start = performance.now();
   for (const script of [
     `${lines(40, (i) => `A="$A --o${i}=$V${i}"`)}\necho build $A`,
     `${lines(200, (i) => `PATH=$PATH:/a${i}`)}\nls`,
@@ -743,11 +742,13 @@ test("a script with many variables is read in no time, or asked about", () => {
     `for i in 1 2; do ${lines(10, (i) => `cd d${i}; echo a > x`)}; done`,
     `V=1; echo ${"x".repeat(80_000)} ${"$V ".repeat(900)}`,
     "a[".repeat(50_000),
+    'a["'.repeat(50_000),
     `'${"[".repeat(90_000)}'`,
   ]) {
+    const start = performance.now();
     effect(script);
+    expect(performance.now() - start).toBeLessThan(2000);
   }
-  expect(performance.now() - start).toBeLessThan(5000);
 });
 
 test("a folder that is named ~ isn't your home folder", () => {
