@@ -21,6 +21,8 @@ const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 
 type PromptTextAreaProps = {
   onSubmitPrompt?: (prompt: string) => void;
+  /** Enter with nothing typed. Does nothing unless this is given. */
+  onSubmitEmpty?: () => void;
   onPromptChange?: (prompt: string) => void;
   onAcceptPlaceholder?: ((prompt: string) => void) | undefined;
   onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
@@ -36,6 +38,7 @@ type PromptTextAreaProps = {
 
 export function PromptTextArea({
   onSubmitPrompt,
+  onSubmitEmpty,
   onPromptChange,
   onAcceptPlaceholder,
   onCommand,
@@ -119,6 +122,7 @@ export function PromptTextArea({
     const parsedPrompt = promptSchema.safeParse(commandMenu.prompt);
 
     if (!parsedPrompt.success) {
+      onSubmitEmpty?.();
       return;
     }
 

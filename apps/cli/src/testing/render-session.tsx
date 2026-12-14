@@ -9,8 +9,9 @@ import { router } from "../routes/router";
  * by one. Each waits for the screen to show `until`, then types `input` and
  * presses enter; an empty `input` only presses it. `keys` are pressed instead,
  * one after the other, and `quit` closes the app as Ctrl+C does. The first
- * prompt is sent by opening the session, as from the home screen. Prints the screen at the
- * end of every step.
+ * prompt is sent by opening the session, as from the home screen; without one
+ * the app starts on the home screen. Prints the screen at the end of every
+ * step.
  *
  * Tests run this as a child process, because the CLI reads its server,
  * workspace and sign-in when it loads.
@@ -26,7 +27,7 @@ const keySchema = z.enum([
 ]);
 const { prompt, steps } = z
   .object({
-    prompt: z.string(),
+    prompt: z.string().nullable(),
     steps: z.array(
       z.object({
         until: z.string(),
@@ -38,9 +39,11 @@ const { prompt, steps } = z
   })
   .parse(JSON.parse(process.env.SCRIPT ?? "null"));
 
-await router.navigate("/sessions/test-session", {
-  state: { prompt, mode: "build" },
-});
+if (prompt !== null) {
+  await router.navigate("/sessions/test-session", {
+    state: { prompt, mode: "build" },
+  });
+}
 const screen = await testRender(<App />, { width: 100, height: 40 });
 
 async function waitFor(text: string): Promise<boolean> {

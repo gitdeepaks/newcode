@@ -26,7 +26,8 @@ export const sessionRoutes = new Hono<AuthVariables>()
     const userId = c.get("userId");
 
     const sessions = await prisma.session.findMany({
-      where: { userId },
+      // Opening a chat makes a session, also if nothing is ever sent in it.
+      where: { userId, messages: { some: {} } },
       orderBy: { updatedAt: "desc" },
       select: { id: true, updatedAt: true, ...SESSION_TITLE_SELECT },
     });
