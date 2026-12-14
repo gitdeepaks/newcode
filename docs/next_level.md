@@ -313,8 +313,8 @@ Reordered around what users feel. Where this list and the calendar differ, this 
 2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. No `/redo` yet.
 3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and built as it says.
 4. **Permissions** (Day 6). Built 2026-12-14, as decided in `docs/adr/0016-ask-before-what-cannot-be-undone.md`. Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
-5. **Release `v0.2.0`.** The steps are in the README, the notes in `docs/releases/v0.2.0.md`.
-6. **An OS-level sandbox** for `bash` and Checks: `sandbox-exec` on macOS, bubblewrap on Linux. Next after the release, because today's permission checks read commands and aren't a sandbox (`day-06.md`, backlog 4). An ADR first.
+5. **Release `v0.2.0`.** Published 2026-12-14. The notes are in `docs/releases/v0.2.0.md`.
+6. **An OS-level sandbox** for `bash` and Checks: `sandbox-exec` on macOS, bubblewrap on Linux. Next after the release, because today's permission checks read commands and aren't a sandbox (`day-06.md`, backlog 4). Proposed in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`, with three open questions.
 7. **Then:**
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
