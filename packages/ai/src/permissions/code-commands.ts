@@ -146,16 +146,45 @@ function parseShellArgs(args: Args) {
     // `-o pipefail`: the name of the setting is a word of its own.
     index += 1 + (text.match(/o/gi)?.length ?? 0);
   }
-  return { takesScript, readsInput, first: args[index] };
+  return {
+    takesScript,
+    readsInput,
+    first: args[index],
+    rest: args.slice(index + 1),
+  };
 }
 
+const word = (text: string): ShellWord => ({
+  text,
+  raw: text,
+  isFixed: true,
+  isPattern: false,
+  splits: false,
+});
+const SET = word("set");
+const DASHES = word("--");
+const NO_FILES = {
+  writesTo: [],
+  input: null,
+  isFed: false,
+  runsLater: false,
+  isCertain: true,
+};
+
 export function assessShell(args: Args, context: Context): Risk | null {
-  const { takesScript, readsInput, first } = parseShellArgs(args);
+  const { takesScript, readsInput, first, rest } = parseShellArgs(args);
   if (first === FROM_INPUT) {
     return assessShellInput({ ...context, input: null });
   }
   if (takesScript) {
-    return first === undefined ? null : assessCode([first], context);
+    // The first one after the script is `$0`.
+    const given = { words: [SET, DASHES, ...rest.slice(1)], ...NO_FILES };
+    return first === undefined
+      ? null
+      : assessCode([first], {
+          ...context,
+          earlier: [...context.earlier, given],
+        });
   }
   return first === undefined || readsInput || isStdin(first)
     ? assessShellInput(context)

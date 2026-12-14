@@ -43,9 +43,11 @@ new release.
 
 ## Tested
 
-- Two security reviews; every finding is a test (`bypasses.test.ts`). **The
-  version after the second review hasn't been reviewed by anyone else.** Its
-  findings, the reviewer's scripts and a fuzzer against real bash pass.
+- Four security reviews, the last two after this day's merge; every finding is
+  a test (`bypasses.test.ts`). **The fixes after the fourth haven't been
+  reviewed by anyone else.** Each review found serious holes, so expect more.
+- A fuzzer against real bash. Its first numbers were too high, because it
+  repeated its scripts; see ADR-0016.
 - The eval on Haiku 5.5: 36 of 36 on the final code, with 3 questions.
 - **Not tried by hand in a terminal.** The tests run the real app off-screen,
   against a stand-in for the server.

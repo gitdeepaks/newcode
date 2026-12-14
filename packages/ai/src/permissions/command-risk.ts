@@ -70,7 +70,7 @@ export function assessScript(
   script: string,
   place: Place,
 ): AssessedCommand[] | null {
-  const assessed = assessIn(script, {
+  const context: Context = {
     ...place,
     folders: [place.root],
     everywhere: [place.root],
@@ -81,8 +81,12 @@ export function assessScript(
     seen: nothingSeen(),
     assessWords,
     assessNested,
-  });
-  return assessed?.commands ?? null;
+  };
+  const assessed = assessIn(script, context);
+  // What was left out because of the limit could have been the worst of it.
+  return assessed === null || context.budget.left <= 0
+    ? null
+    : assessed.commands;
 }
 
 const nothingSeen = (): Context["seen"] => ({
@@ -102,11 +106,12 @@ const CHANGES_MEANING =
 function changesMeaning({ words }: Earlier): boolean {
   const [first, second] = withoutPrefix(words);
   return (
-    first !== undefined &&
-    (isAssignment(first) ||
-      CHANGES_MEANING.test(first.text) ||
-      (first.text === "printf" && second?.text.startsWith("-v") === true) ||
-      (first.text === "git" && /^(?:config|remote)$/.test(second?.text ?? "")))
+    (words[0] !== undefined && isAssignment(words[0])) ||
+    (first !== undefined &&
+      (CHANGES_MEANING.test(first.text) ||
+        (first.text === "printf" && second?.text.startsWith("-v") === true) ||
+        (first.text === "git" &&
+          /^(?:config|remote)$/.test(second?.text ?? ""))))
   );
 }
 
@@ -136,48 +141,34 @@ const settingsAround = (
     .filter((other) => other.shells.length < shells.length)
     .map(({ words }) => words.filter(isAssignment))
     .filter((words) => words.length > 0)
-    .map((words) => ({
-      words,
-      writesTo: [],
-      isFed: false,
-      isCertain: false,
-    }));
+    .map((words) => ({ ...SETTINGS, words, isCertain: false }));
+
+/** What isn't a command of the script, but sets variables like one. */
+const SETTINGS = {
+  writesTo: [],
+  input: null,
+  isFed: false,
+  runsLater: false,
+  isCertain: true,
+};
 
 /** Whether what a command sets can be seen by another, in a subshell or not. */
 const isAround = (other: ShellCommand, { shells }: ShellCommand) =>
   other.shells.every((shell, index) => shell === shells[index]);
 
-/** Whether a command surely ran before another one, and set what it says. */
+/** Whether a command surely ran before a later one, and set what it says. */
 const isCertain = (other: ShellCommand, command: ShellCommand) =>
-  !other.isMaybe &&
-  !other.isDeferred &&
+  (other.list === command.list || !(other.isMaybe || other.isDeferred)) &&
   // If a file can't be opened, nothing is set.
   other.writesTo.length === 0 &&
   other.readsFrom.length === 0 &&
   isAround(other, command);
-
-/**
- * Where the `a && b && c` that a command is in starts: all of it before the
- * command ran and worked.
- */
-function chainStart(read: readonly ShellCommand[], index: number): number {
-  const level = read[index]?.shells.length ?? 0;
-  let at = index;
-  while (
-    at > 0 &&
-    (read[at]?.isAfterSuccess || (read[at]?.shells.length ?? 0) > level)
-  ) {
-    at -= 1;
-  }
-  return at;
-}
 
 function assessAll(read: readonly ShellCommand[], context: Context) {
   const whereabouts = trackFolders(context);
   const commands = read.flatMap((command, index): AssessedCommand[] => {
     const seen = nothingSeen();
     const { input, isInputFixed, words } = command;
-    const chain = chainStart(read, index);
     const runsLater = command.isDeferred || words[0]?.text === "trap";
     const here: Context = {
       ...context,
@@ -203,11 +194,10 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
                   {
                     words: other.words,
                     writesTo: other.writesTo,
+                    input: other.input,
                     isFed: other.isFed,
-                    isCertain:
-                      at < index &&
-                      (isCertain(other, command) ||
-                        (at >= chain && isAround(other, command))),
+                    runsLater: other.isDeferred,
+                    isCertain: at < index && isCertain(other, command),
                   },
                 ],
         ),
@@ -264,6 +254,9 @@ function forEachVariant(
   assess: (words: Args) => Risk | null,
 ): Risk | null {
   const variants = fillIn(words, context);
+  if (variants === null && /^(?:echo|printf)$/.test(words[0]?.text ?? "")) {
+    return null;
+  }
   return variants === null
     ? ask("is too complex for newcode to read")
     : worst(variants.map(assess));
@@ -284,6 +277,8 @@ function showsVariables({ text }: ShellWord, { earlier }: Context): boolean {
 
 // Folders ---------------------------------------------------------------------
 
+const MAX_FOLDERS = 64;
+
 const union = (...lists: readonly (readonly string[])[]) => [
   ...new Set(lists.flat()),
 ];
@@ -292,35 +287,50 @@ const union = (...lists: readonly (readonly string[])[]) => [
  * Follows a script's `cd`s. Where one may not have worked, or may not have
  * run, the script may be in the old folder or in the new one.
  */
-function trackFolders({ root, folders: start, everywhere }: Context) {
+function trackFolders({ root, folders: start, everywhere, budget }: Context) {
   type Where = {
+    /** The list that `now` is about. */
+    list: number;
     /** For a command that runs only if the one before it worked. */
     now: readonly string[];
     /** For any other. */
     later: readonly string[];
   };
-  const outermost: Where = { now: start, later: start };
+  const outermost: Where = { list: 0, now: start, later: start };
   const inSubshells = new Map<number, Where>();
   let hasMoved = false;
   let visited = union(start, everywhere);
 
-  function whereIs({ shells, isAfterSuccess }: ShellCommand): Where {
+  function whereIs({ shells, list }: ShellCommand): Where {
     let where = outermost;
     for (const shell of shells) {
-      const folders = isAfterSuccess ? where.now : where.later;
-      const inner = inSubshells.get(shell) ?? { now: folders, later: folders };
-      inSubshells.set(shell, inner);
+      let inner = inSubshells.get(shell);
+      if (inner === undefined) {
+        const folders = foldersIn(where, list);
+        inner = { list, now: folders, later: folders };
+        inSubshells.set(shell, inner);
+      }
       where = inner;
     }
+    where.now = foldersIn(where, list);
+    where.list = list;
     return where;
+  }
+  /** In another list, the last `cd` may not have worked. */
+  const foldersIn = (where: Where, list: number) =>
+    where.list === list ? where.now : where.later;
+
+  /** Each `cd` that may fail doubles them, so there has to be an end. */
+  function limited(folders: readonly string[]) {
+    if (folders.length > MAX_FOLDERS) {
+      budget.left = 0;
+    }
+    return folders.slice(0, MAX_FOLDERS);
   }
 
   return {
     of(command: ShellCommand): readonly string[] {
       const where = whereIs(command);
-      if (!command.isAfterSuccess) {
-        where.now = where.later;
-      }
       return command.isDeferred ? union(where.now, everywhere) : where.now;
     },
     move(
@@ -332,9 +342,9 @@ function trackFolders({ root, folders: start, everywhere }: Context) {
       const known = targets.filter((target) => target !== null);
       const isKnown = known.length === targets.length;
       // Only bash knows where: go by every folder the script has been in.
-      const next = isKnown
-        ? known
-        : union(known, [root], where.now, where.later);
+      const next = limited(
+        isKnown ? known : union(known, [root], where.now, where.later),
+      );
       const isCertain =
         !command.isMaybe &&
         isPlain(command) &&
@@ -342,9 +352,11 @@ function trackFolders({ root, folders: start, everywhere }: Context) {
         known.length === 1 &&
         isKnown &&
         known.every(isFolder);
-      where.later = isCertain ? next : union(where.later, where.now, next);
+      where.later = isCertain
+        ? next
+        : limited(union(where.later, where.now, next));
       where.now = next;
-      visited = union(visited, next);
+      visited = limited(union(visited, next));
       hasMoved ||= where === outermost;
     },
     /** Where the script leaves whoever runs it in place, if elsewhere. */
@@ -401,7 +413,7 @@ const GIVES_GIT_SETTINGS =
 
 /** Bash runs what is in these, or the file that they name. */
 const RUNS_BY_ITSELF =
-  /^(?:PS4\+?=[\s\S]*(?:\$\(|`|\uE000|\uE001)|(?:BASH_)?ENV\+?=.)/;
+  /^(?:PS4\+?=[\s\S]*(?:\$\(|`|\uE000|\uE001)|BASH_ENV\+?=.)/;
 
 export function assessAssignments(words: Args, context: Context): Risk | null {
   return worst(
@@ -440,10 +452,7 @@ const withSettings = (settings: Args, context: Context): Context =>
     ? context
     : {
         ...context,
-        earlier: [
-          ...context.earlier,
-          { words: settings, writesTo: [], isFed: false, isCertain: true },
-        ],
+        earlier: [...context.earlier, { ...SETTINGS, words: settings }],
       };
 
 function assessCommand(words: Args, context: Context): Risk | null {

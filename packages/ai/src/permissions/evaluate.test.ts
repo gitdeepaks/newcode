@@ -136,7 +136,9 @@ describe("commands that destroy, or reach past the project, are asked about", ()
     ["python3 -c 'import shutil; shutil.rmtree(\"src\")'", "runs code"],
     ["node -e 'fs.rmSync(\"src\", {recursive: true})'", "runs code"],
     ["python3 <<'EOF'\nimport os\nos.remove('a')\nEOF", "runs code"],
-    ["$CMD now", "only known once it runs"],
+    ["CMD=$(cat a); $CMD now", "only known once it runs"],
+    // Not run in `bypasses.test.ts`: not every system has it.
+    ["tcsh -c 'rm y'", "deletes files"],
     ["echo ls | sh", "only known once it runs"],
     ["echo 'never closed", "too complex"],
   ])("%s", (command, reason) => {

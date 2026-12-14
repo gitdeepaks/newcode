@@ -135,6 +135,14 @@ function followLinks(file: string, depth = 0): string {
 /** A write by a command that neither the project nor `/undo` covers. */
 export function assessWrite(target: ShellWord, context: Context): Risk | null {
   const paths = pathsOf(target, context);
+  // However `..$a/b` is filled in, it mostly leads up.
+  const shortest = target.text.replace(/\$(?:\w+|\{[^{}]*\})/g, "");
+  if (paths.length === 0 && /^\.\.(?:\/|$)/.test(shortest)) {
+    return assessWrite(
+      { ...target, text: shortest, raw: shortest, isFixed: true },
+      context,
+    );
+  }
   // Of `~/a/$b`, the folder is known.
   const [, folder] = /^(.*\/)[^/]*?[$`]/s.exec(target.text) ?? [];
   const known =

@@ -114,6 +114,7 @@ test("what only mentions a variable isn't a hint", () => {
     null,
   );
   expect(missing("✓ DATABASE_URL is required\nexpected 1")).toBeNull();
+  expect(missing("● auth › rejects a missing API key")).toBeNull();
   // The script has a value of its own for it.
   expect(missing("1 fail", "DATABASE_URL=a.db; bun test $DATABASE_URL")).toBe(
     null,
@@ -134,4 +135,11 @@ test("without variables to share there is no hint", () => {
   expect(
     missingEnv({ output: "Missing API key", exitCode: 1 }, [], {}),
   ).toBeNull();
+});
+
+test("an odd name in the environment breaks nothing", () => {
+  const odd = { ...env, "BAD(NAME": "a" };
+  expect(missingEnv({ command: "a", output: "b", exitCode: 1 }, [], odd)).toBe(
+    null,
+  );
 });

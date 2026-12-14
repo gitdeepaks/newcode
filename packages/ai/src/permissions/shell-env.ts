@@ -111,7 +111,7 @@ const NEARBY = 4;
 
 /** What a test is called says nothing about what is missing here. */
 const TEST_NAME =
-  /^\s*(?:\((?:pass|fail|skip|todo)\)|[✓✔√✗✘✕×•]|(?:not )?ok \d|(?:PASS|FAIL)\b|--- (?:PASS|FAIL))/;
+  /^\s*(?:\((?:pass|fail|skip|todo)\)|[✓✔√✗✘✕×•●]|(?:not )?ok \d|(?:PASS|FAIL)\b|--- (?:PASS|FAIL))/;
 
 /** These print what is in files, which can say anything. */
 const PRINTS_FILES =
@@ -140,7 +140,7 @@ export function missingEnv(
     (name) =>
       name.length > 3 &&
       !new RegExp(
-        `(?:^|[\\s;&|(])(?:${name}=|(?:for|read)\\s(?:-\\w+\\s)*${name}\\b)`,
+        `(?:^|[\\s;&|(])(?:${RegExp.escape(name)}=|(?:for|read)\\s(?:-\\w+\\s)*${RegExp.escape(name)}\\b)`,
       ).test(command),
   );
   if (withheld.length === 0 || (!hasFailed && !HIDES_FAILURE.test(command))) {

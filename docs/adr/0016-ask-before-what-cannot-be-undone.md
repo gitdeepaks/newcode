@@ -34,7 +34,7 @@ After the build, three runs of the whole eval on Haiku 5.5 (36 tasks each, all p
 ## How it works
 
 1. **The command is read the way bash reads it** (`read-shell.ts`): quotes, substitutions, heredocs, loops, functions. Each command in a script is judged by itself, also behind `env`, `xargs`, `bash -c` or `find -exec`. What bash could read in two ways isn't guessed at: the CLI asks.
-2. **Variables are filled in** (`variables.ts`). The script is followed in order. A value counts as the only one if its assignment surely ran before, in the same shell; after `[ -n "$CI" ] && RUN=echo`, `$RUN rm x` is also read as `rm x`. After `eval` or `source`, any variable may be something else. The work for one script has a limit, and past it the CLI asks. The word that `xargs` adds counts as unknown.
+2. **Variables are filled in** (`variables.ts`). The script is followed in order. A value counts as the only one if its assignment surely ran before, in the same shell, and no function, loop or trap sets the variable too; after `[ -n "$CI" ] && RUN=echo`, `$RUN rm x` is also read as `rm x`. After `eval` or `source`, any variable may be something else. The work for one script has a limit, and past it the CLI asks. The word that `xargs` adds counts as unknown.
 3. **Each command is looked up** (`command-risk.ts`, with the table in `known-commands.ts`): safe, ask with a reason, or never. Options are read by one parser (`options.ts`) that knows which ones take a value. The folder is followed through `cd`, and where that may have failed, both folders count. What is in a loop, a function or a `trap` can run later than it is written, so for it every folder of the script counts.
 4. **Rules are applied** (`evaluate.ts`). The last rule that matches a command wins. For a whole script the strictest result counts: `deny`, then `ask`, then `allow`.
 5. **The user is asked** (`permissions.ts`), before the Checkpoint is taken. Otherwise files the user saves while deciding would count as the agent's.
@@ -74,18 +74,20 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 
 ## How it was tested
 
-Two security reviews attacked it, and every finding is a test (`bypasses.test.ts`).
+Four security reviews attacked it, and every finding is a test (`bypasses.test.ts`).
 
 | Review of | Found | Main causes | What changed |
 | --- | --- | --- | --- |
 | the first version | 14 ways past it, such as `bash -ce` | options matched by pattern; shell grammar read wrongly | one option parser, a new reader |
 | the second | 11 groups, such as `xargs -0 bash -c` | an unknown word counted as harmless; code judged where it is written, not where it runs; a long question drew its lines over each other | `variables.ts`, folders for code that runs later, pages in the dialog |
+| the third, by a fresh reviewer | 5 serious, such as `[ -n "$CI" ] && RUN=echo; $RUN rm x`, and a script that froze the CLI | a variable looked up for the whole script at once | variables followed in order, with a limit on the work |
+| the fourth, by the same one | 5 serious, such as a function that changes a variable, or `false && X=echo; a \| b && $X rm x` | `&&` lists worked out after reading; assignments that replaced too much | the reader numbers the lists; more limits |
 
-Nobody has reviewed the third version yet. The second review's own scripts were replayed against it.
+The fixes after the fourth review were tested, but not reviewed again. Each review found ways past the version before it, so expect that there are more: this is a gate, not a sandbox, and an OS-level sandbox is in the backlog.
 
-Many of the tests run the script in real bash with a harmless stand-in for `rm`, so they test what bash does and not what we think it does. A throwaway fuzzer did the same with random scripts. Against the first version it missed 14 of 1,500. Against the third there was no real miss in 26,000, also with variables, functions, `xargs` and links in them. (It reported two, which were background jobs of the script before.)
+Many of the tests run the script in real bash with a harmless stand-in for `rm`, so they test what bash does and not what we think it does. A throwaway fuzzer did the same with random scripts. Against the first version it missed 14 of 1,500. An earlier text here said "no real miss in 26,000" for the third. That was wrong: the fuzzer's random numbers repeated, so 30,000 scripts were only about 3,900 different ones, whatever the seed. The reviews after it found what the fuzzer should have. With that fixed, the version after the fourth review has no real miss in 7,773 different scripts. (It reported one, `bash rm x`, which only runs `rm` if `rm` is a shell script, like the stand-in.)
 
-How much it asks didn't change: 381 of 2,073 commands from real sessions on this repository (18%), mostly changes on GitHub, pushes and `rm`.
+How much it asks stayed the same: 405 of 2,201 commands from real sessions on this repository (18%), mostly changes on GitHub, pushes and `rm`.
 
 ## Consequences
 

@@ -10,8 +10,12 @@ export type Environment = Readonly<Record<string, string>>;
 export type Earlier = Readonly<{
   words: Args;
   writesTo: Args;
+  /** Its input, if the script says it. */
+  input: string | null;
   /** Whether its input comes from another command or a file. */
   isFed: boolean;
+  /** In a function or a loop: it can run after commands that come later. */
+  runsLater: boolean;
   /** Whether it surely ran before, in the same shell. */
   isCertain: boolean;
 }>;
@@ -22,6 +26,8 @@ export type Script = {
   env: Environment;
   /** Where it may be running, for `$PWD`. */
   folders: readonly string[];
+  /** Every folder the script is ever in, for `$OLDPWD`. */
+  everywhere: readonly string[];
   /** How much more may be worked out. A long script can't be worth more. */
   budget: { left: number };
 };
@@ -38,7 +44,7 @@ type Lookup = (name: string) => Values;
  * `$1` and a 0.
  */
 const VARIABLE =
-  /\$(?:(\d|[A-Za-z_]\w*|[@*])|\{(\w+|[@*])(?:\[(?:[@*]|\d+)\]|:?([-=+])((?:[^{}$`]|\$\w+|\$\{\w+\})*))?\})/g;
+  /\$(?:(\d|[A-Za-z_]\w*|[@*])|\{(\w+|[@*])(?:\[(?:[@*]|\d+)\]|:?([-=+]|##?|%%?|\/|\^|,)((?:[^{}$`]|\$\w+|\$\{\w+\})*))?\})/g;
 
 /** A variable by itself, such as one inside the `b` of `${a:-b}`. */
 const PLAIN_VARIABLE = /\$(?:(\w+)|\{(\w+)\})/g;
@@ -58,25 +64,37 @@ const MAX_ROUNDS = 4;
 
 /** Bash gives these a value by itself. */
 const SET_BY_BASH =
-  /^(?:BASH\w*|PWD|OLDPWD|RANDOM|SECONDS|LINENO|E?UID|PPID|HOST\w*|MACHTYPE|OSTYPE|IFS|OPT\w+|REPLY|SHLVL|_|\d|PIPESTATUS|FUNCNAME|DIRSTACK|GROUPS|MAPFILE|COPROC|PS\d|[@*])$/;
+  /^(?:BASH\w*|PWD|OLDPWD|RANDOM|SECONDS|LINENO|E?UID|PPID|HOSTNAME|HOSTTYPE|MACHTYPE|OSTYPE|IFS|OPTARG|OPTIND|REPLY|SHELLOPTS|SHLVL|_|\d|PIPESTATUS|FUNCNAME|DIRSTACK|GROUPS|MAPFILE|COPROC|PS\d|[@*])$/;
+
+/** With one of these, or a sum that fails, none of a line may be set. */
+const MAY_FAIL = /^(?:E?UID|PPID|SHELLOPTS|BASHOPTS)\+?=|\$\(\(|:?\?/;
 
 const ASSIGNMENT = /^(\w+)(\+?)=([\s\S]*)$/;
 const DECLARES = /^(?:export|declare|typeset|local|readonly)$/;
 const SETS_BY_NAME =
   /^(?:read|printf|mapfile|readarray|getopts|unset|export|declare|typeset|local|readonly)$/;
 
-/** Without `builtin` and `command`, which run what comes after them. */
+/** Without `A=1`, and `builtin` or `command`, which run what comes after. */
 export function withoutPrefix(words: Args): Args {
   const start = words.findIndex(
-    ({ text }) => !/^(?:builtin|command|-p|--)$/.test(text),
+    ({ text, raw }) =>
+      !/^(?:builtin|command|-p|--)$/.test(text) && !/^\w+\+?=/.test(raw),
   );
   return start === -1 ? [] : words.slice(start);
 }
 
 /** Whether a command may set variables that its words don't name. */
-function setsUnnamed({ words }: Earlier): boolean {
-  const [first, ...args] = withoutPrefix(words);
+function setsUnnamed(
+  { words }: Earlier,
+  [first, ...args]: Args = withoutPrefix(words),
+): boolean {
   const name = first?.text ?? "";
+  if (name === "trap") {
+    // Its code can run between any two commands.
+    return /[=+]|\b(?:read|unset|eval|source|printf)\b|(?:^|;)\s*\./.test(
+      args[0]?.text ?? "",
+    );
+  }
   if (/^(?:eval|source|\.)$/.test(name)) {
     return true;
   }
@@ -119,27 +137,49 @@ export const isSet = (variable: string, earlier: readonly Earlier[]) =>
   });
 
 /** What the variables may be after the commands before. */
-function follow({ earlier, env, folders, budget }: Script): Lookup {
+function follow(script: Script): Lookup {
+  const { earlier, env, folders, everywhere, budget } = script;
   const state = new Map<string, Values>();
   /** After `eval` and the like, any variable may have changed. */
   let isOpen = false;
-  let isReadonly = false;
+  /** Variables that a function, a loop or a trap may change at any time. */
+  const changing = new Set<string>();
+  let mayAllChange = false;
+  const readonlyNames = new Set<string>();
 
+  /** The value it has without the script. */
   function initially(name: string): Values {
-    const given = name === "PWD" ? folders : [env[name]];
-    const known = given.filter((value) => value !== undefined);
-    return new Set<Value>([...known, ...(isOpen ? [null] : [])]);
-  }
-  const lookup: Lookup = (name) => {
-    const values = state.get(name) ?? initially(name);
-    return values.size > 0 ? values : new Set([null]);
-  };
-  function set(name: string, values: Iterable<Value>, isCertain: boolean) {
-    const before = isCertain ? [] : (state.get(name) ?? initially(name));
-    const all = new Set<Value>([...before, ...values]);
-    if (!isCertain && !state.has(name) && env[name] === undefined) {
-      all.add(SET_BY_BASH.test(name) ? null : UNSET);
+    const given =
+      name === "PWD"
+        ? folders
+        : name === "OLDPWD"
+          ? [...everywhere, ...folders]
+          : env[name] === undefined
+            ? []
+            : [env[name]];
+    const isUnknown = isOpen || (given.length === 0 && SET_BY_BASH.test(name));
+    const values = new Set<Value>(given.filter((value) => value !== undefined));
+    if (isUnknown) {
+      values.add(null);
+    } else if (values.size === 0) {
+      values.add(UNSET);
     }
+    return values;
+  }
+  const lookup: Lookup = (name) => state.get(name) ?? initially(name);
+
+  function set(name: string, values: Iterable<Value>, isCertain: boolean) {
+    const replaces =
+      isCertain &&
+      !mayAllChange &&
+      !changing.has(name) &&
+      !readonlyNames.has(name) &&
+      !SET_BY_BASH.test(name);
+    const all = new Set<Value>([
+      ...(replaces ? [] : lookup(name)),
+      ...values,
+      ...(SET_BY_BASH.test(name) ? [null] : []),
+    ]);
     budget.left -= all.size;
     state.set(
       name,
@@ -169,10 +209,38 @@ function follow({ earlier, env, folders, budget }: Script): Lookup {
     ),
   );
 
+  function setPositional(name: string, words: Args) {
+    // `--` and the options of `set` come before what it sets.
+    const start = words.findIndex(({ text }) => text === "--");
+    const args = words
+      .slice(name === "set" && start !== -1 ? start + 1 : 0)
+      .map(valuesOf);
+    set("@", [null, ...args.flat()], false);
+    set("*", [null, ...args.flat()], false);
+    // One that has several words, or a `shift`, moves the others.
+    const moves = shifts || args.some(({ length }) => length > 1);
+    for (let index = 1; index <= Math.min(9, args.length); index += 1) {
+      const given = args.slice(index - 1, moves ? undefined : index);
+      set(`${index}`, [null, ...given.flat()], false);
+    }
+  }
+
   const shifts = earlier.some(({ words }) => words[0]?.text === "shift");
 
+  /** With the name of the command filled in, where that says which it is. */
+  function commandIn(words: Args): Args[] {
+    const [first, ...args] = withoutPrefix(words);
+    if (first === undefined || first.isFixed) {
+      return first === undefined ? [] : [[first, ...args]];
+    }
+    return (fillWords([first], lookup, budget) ?? []).map((filled) => [
+      ...filled,
+      ...args,
+    ]);
+  }
+
   function readCommand(command: Earlier) {
-    const { words, isCertain } = command;
+    const { words, isCertain, input } = command;
     budget.left -= 1;
     const [first, second, ...more] = words;
     if (first === undefined) {
@@ -192,22 +260,16 @@ function follow({ earlier, env, folders, budget }: Script): Lookup {
       );
       return;
     }
-    if (functions.has(first.text) || first.text === "set") {
-      // `--` and the options of `set` come before what it sets.
-      const start = words.findIndex(({ text }) => text === "--");
-      const args = words
-        .slice(first.text === "set" && start !== -1 ? start + 1 : 1)
-        .map(valuesOf);
-      set("@", [null, ...args.flat()], false);
-      set("*", [null, ...args.flat()], false);
-      // One that has several words, or a `shift`, moves the others.
-      const moves = shifts || args.some(({ length }) => length > 1);
-      for (let index = 1; index <= Math.min(9, args.length); index += 1) {
-        const given = args.slice(index - 1, moves ? undefined : index);
-        set(`${index}`, [null, ...given.flat()], false);
+    const commands = commandIn(words);
+    for (const [name, ...given] of commands) {
+      if (
+        name !== undefined &&
+        (functions.has(name.text) || name.text === "set")
+      ) {
+        setPositional(name.text, given);
       }
     }
-    if (setsUnnamed(command)) {
+    if (commands.some((each) => setsUnnamed(command, each))) {
       isOpen = true;
       for (const [name, values] of state) {
         state.set(name, new Set([...values, null]));
@@ -219,14 +281,24 @@ function follow({ earlier, env, folders, budget }: Script): Lookup {
       first.text !== "local" &&
       !words.some(({ text }) => text.startsWith("-"));
     // The others set it for another command only, or may not at all.
-    const isSure = isCertain && !isReadonly && (isAll || declares);
-    isReadonly ||=
-      first.text === "readonly" ||
-      (DECLARES.test(first.text) && /^-\w*r/.test(second?.text ?? ""));
-    const isNamed = namesVariables(words);
+    const isSure =
+      isCertain &&
+      (isAll || declares) &&
+      !words.some(({ text }) => MAY_FAIL.test(text));
+    const [builtin] = withoutPrefix(words);
+    const isReadonly =
+      builtin?.text === "readonly" ||
+      (DECLARES.test(builtin?.text ?? "") &&
+        words.some(({ text }) => /^-\w*r/.test(text)));
+    const isNamed = commands.some(([each]) =>
+      SETS_BY_NAME.test(each?.text ?? ""),
+    );
 
     for (const word of words) {
       const { text } = word;
+      if (isReadonly) {
+        readonlyNames.add(/^\w*/.exec(text)?.[0] ?? "");
+      }
       const [, name, plus, value = ""] = ASSIGNMENT.exec(text) ?? [];
       if (name !== undefined) {
         const given =
@@ -248,7 +320,11 @@ function follow({ earlier, env, folders, budget }: Script): Lookup {
       } else if (/^[A-Za-z_]\w*$/.test(text)) {
         // Such as `read name`.
         if (isNamed && word !== first) {
-          set(text, [null], false);
+          set(
+            text,
+            [null, ...(input === null ? [] : [input, ...input.split(/\s+/)])],
+            false,
+          );
         }
       } else if (/^\w+\[/.test(text)) {
         // Such as `name[0]=value`.
@@ -260,6 +336,17 @@ function follow({ earlier, env, folders, budget }: Script): Lookup {
         // `${a:=b}` sets it too, if it has no value yet.
         set(target, /[$`]/.test(other) ? [null] : [other], false);
       }
+    }
+  }
+
+  mayAllChange = earlier.some(
+    (command) =>
+      setsUnnamed(command) &&
+      (command.runsLater || command.words[0]?.text === "trap"),
+  );
+  for (const { words, runsLater } of earlier) {
+    for (const { text } of runsLater ? words : []) {
+      changing.add(/^\w*/.exec(text)?.[0] ?? "");
     }
   }
 
@@ -280,9 +367,6 @@ function follow({ earlier, env, folders, budget }: Script): Lookup {
   }
   return lookup;
 }
-
-const namesVariables = (words: Args) =>
-  SETS_BY_NAME.test(withoutPrefix(words)[0]?.text ?? "");
 
 /** The words that each value is, unless it stood in quotes. */
 const splitOf = (values: readonly Value[], { splits }: ShellWord): Value[] =>
@@ -383,7 +467,8 @@ function fillWords(
       choices.map((choice) => new Map(variant).set(name, choice)),
     );
   }
-  budget.left -= variants.length * words.length;
+  const length = words.reduce((sum, { text }) => sum + text.length, 0);
+  budget.left -= variants.length * (words.length + length / 100);
   if (budget.left <= 0) {
     return null;
   }
@@ -398,6 +483,19 @@ function fillWords(
       return takesDefaults && !hasDefault ? [] : [filled];
     }),
   );
+}
+
+/** `${a#b}` and `${a%b}`, where `b` is just a text. */
+function cut(value: string, kind: string, part: string): string | null {
+  if (!/^[#%]/.test(kind) || /[*?[\]\\'"$]/.test(part)) {
+    return null;
+  }
+  if (kind.startsWith("#")) {
+    return value.startsWith(part) ? value.slice(part.length) : value;
+  }
+  return value.endsWith(part)
+    ? value.slice(0, value.length - part.length)
+    : value;
 }
 
 function fillWord(
@@ -419,8 +517,16 @@ function fillWord(
     (written, bare?: string, braced?: string, kind?: string, other = "") => {
       count += 1;
       const value = values.get(bare ?? braced ?? "") ?? null;
+      if (kind !== undefined && !/[-=+]/.test(kind)) {
+        // A part of the value.
+        const part = typeof value === "string" ? cut(value, kind, other) : null;
+        hasChanged ||= part !== null;
+        isKnown &&= part !== null;
+        hasSpace ||= /\s/.test(part ?? "");
+        return part ?? written;
+      }
       const hasOther = kind !== undefined;
-      if (hasOther && (takesDefaults || kind === "+")) {
+      if (hasOther && (takesDefaults || kind === "+" || value === UNSET)) {
         usesDefault ||= kind !== "+";
         hasChanged = true;
         const filled = withTilde(other).replace(

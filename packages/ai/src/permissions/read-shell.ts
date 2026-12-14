@@ -55,6 +55,11 @@ export type ShellCommand = {
   shells: readonly number[];
   /** It follows `&&`, so it runs only if the command before it worked. */
   isAfterSuccess: boolean;
+  /**
+   * The `a && b && c` it is in: what comes before it there ran and worked. A
+   * command in a subshell starts in the one around it.
+   */
+  list: number;
   /** It may not run, or only in a subshell that we can't tell. */
   isMaybe: boolean;
   /** In a loop or a function: it may run later than where it is written. */
@@ -141,15 +146,19 @@ type Heredoc = {
 type Script = {
   found: ShellCommand[];
   shellCount: number;
+  listCount: number;
   /** Whether it does sums, and whether it quotes a command in a subscript. */
   hasSum: boolean;
   hidesCommand: boolean;
+  /** Whether it quotes a command, and puts a variable in a subscript. */
+  quotesCommand: boolean;
+  fillsSubscript: boolean;
 };
 
 /** Where in the script a reader starts. */
 type Position = Pick<
   ShellCommand,
-  "shells" | "isFed" | "isMaybe" | "isAfterSuccess" | "isDeferred"
+  "shells" | "isFed" | "isMaybe" | "isAfterSuccess" | "isDeferred" | "list"
 >;
 
 /**
@@ -168,8 +177,11 @@ export function readShell(script: string): ShellCommand[] | null {
     const shared: Script = {
       found: [],
       shellCount: 0,
+      listCount: 0,
       hasSum: false,
       hidesCommand: false,
+      quotesCommand: false,
+      fillsSubscript: false,
     };
     const start = {
       shells: [],
@@ -177,11 +189,13 @@ export function readShell(script: string): ShellCommand[] | null {
       isMaybe: false,
       isAfterSuccess: false,
       isDeferred: false,
+      list: 0,
     };
     readNested(script, shared, start, 0);
     const { found } = shared;
-    const isUnclear =
-      shared.hidesCommand && (shared.hasSum || found.some(doesSum));
+    const hidesCommand =
+      shared.hidesCommand || (shared.quotesCommand && shared.fillsSubscript);
+    const isUnclear = hidesCommand && (shared.hasSum || found.some(doesSum));
     return isUnclear || found.length > MAX_COMMANDS ? null : found;
   } catch (error) {
     if (error instanceof UnreadableError) {
@@ -211,6 +225,11 @@ function createReader(
   function inSubshell(position: Position): Position {
     shared.shellCount += 1;
     return { ...position, shells: [...position.shells, shared.shellCount] };
+  }
+
+  function newList(): number {
+    shared.listCount += 1;
+    return shared.listCount;
   }
 
   const peek = (text: string) => source.startsWith(text, pos);
@@ -259,6 +278,7 @@ function createReader(
     pos += 1;
     const waiting = heredocs;
     heredocs = [];
+    const before = found.length;
     for (const heredoc of waiting) {
       const { command, isInput, end, stripsTabs, isQuoted } = heredoc;
       const lines: string[] = [];
@@ -278,6 +298,11 @@ function createReader(
       const { text, isFixed } = isQuoted
         ? { text: body, isFixed: true }
         : readExpansions(body, shared, inSubshell(here), depth + 1);
+      const since = found.slice(found.indexOf(command) + 1, before);
+      if (found.length > before && since.some(({ isFed }) => !isFed)) {
+        // Its commands run before those that were read already.
+        fail();
+      }
       if (isInput) {
         command.input = isFixed ? plain(text) : text;
         command.isInputFixed = isFixed;
@@ -314,6 +339,8 @@ function createReader(
       closer: Closer;
       base: Position;
       from: number;
+      /** Where the list around it starts in `found`. */
+      listFrom: number;
       /** A `for` or the like, before its `do`. */
       awaitsBody: boolean;
       isFunction: boolean;
@@ -322,6 +349,8 @@ function createReader(
     let closedAt: number | null = null;
     /** Whether that block was a function's body. */
     let closedFunction = false;
+    /** Where in `found` the commands since the last `;` start. */
+    let listFrom = found.length;
     /** After `name()`: the block that comes next is its body. */
     let isBody = false;
     /** The number before `<` or `>`. */
@@ -362,9 +391,11 @@ function createReader(
         closer,
         base,
         from: found.length,
+        listFrom,
         awaitsBody: isLoop,
         isFunction: isBody,
       });
+      listFrom = found.length;
       const { isAfterSuccess } = here;
       base = {
         ...here,
@@ -381,8 +412,9 @@ function createReader(
         fail();
       }
       base = block.base;
-      here = { ...base, isAfterSuccess: false };
+      here = { ...base, isAfterSuccess: false, list: newList() };
       closedAt = block.from;
+      listFrom = block.listFrom;
       closedFunction = block.isFunction;
     }
     /** `name() …`: what it does is read as if it ran here. */
@@ -395,15 +427,23 @@ function createReader(
     /** At `;`, or the end of a line. */
     function startNext() {
       isEither = false;
-      here = { ...base, isAfterSuccess: false };
+      here = { ...base, isAfterSuccess: false, list: newList() };
+      listFrom = found.length;
     }
-    /** At `|` or `&`: what came before runs in a subshell of its own. */
-    function isolate() {
-      for (const each of closedAt === null ? [] : found.slice(closedAt)) {
-        each.isMaybe = true;
-      }
-      if (command !== null) {
-        command.shells = inSubshell(here).shells;
+    /**
+     * At `|` or `&`: what came before runs in a subshell of its own. For `|`
+     * that is one command or block, for `&` all since the last `;`.
+     */
+    function isolate(from: number | null) {
+      const { length } = base.shells;
+      const [shell = 0] = inSubshell(base).shells.slice(length);
+      const own = command === null ? [] : [command];
+      for (const each of [...found.slice(from ?? found.length), ...own]) {
+        each.shells = [
+          ...each.shells.slice(0, length),
+          shell,
+          ...each.shells.slice(length),
+        ];
       }
     }
     /** `do`, or the `{` that some write instead. */
@@ -503,24 +543,30 @@ function createReader(
         const isAfterSuccess = command !== null && block === null && !isEither;
         finish();
         closedAt = null;
-        here = { ...base, isAfterSuccess, isMaybe: true };
+        const list = isAfterSuccess ? here.list : newList();
+        here = { ...base, isAfterSuccess, list, isMaybe: true };
         isWaiting = true;
         pos += 2;
       } else if (peek("||")) {
         finish();
         closedAt = null;
-        here = { ...base, isAfterSuccess: false, isMaybe: true };
+        here = {
+          ...base,
+          isAfterSuccess: false,
+          list: newList(),
+          isMaybe: true,
+        };
         isEither = true;
         isWaiting = true;
         pos += 2;
       } else if (char === "&") {
-        isolate();
+        isolate(listFrom);
         finish();
         closedAt = null;
         startNext();
         pos += 1;
       } else if (char === "|") {
-        isolate();
+        isolate(closedAt);
         finish();
         closedAt = null;
         here = { ...inSubshell(here), isFed: true };
@@ -668,7 +714,12 @@ function createReader(
           fail();
         }
       }
-      readCommands("branch", level + 1);
+      // Only one of the branches runs.
+      readCommands("branch", level + 1, {
+        ...here,
+        isAfterSuccess: false,
+        list: newList(),
+      });
       const end = [";;&", ";;", ";&"].find(peek);
       pos += end === undefined ? 0 : end.length;
     }
@@ -690,7 +741,7 @@ function createReader(
       if (raw === "]]") {
         return;
       }
-      if (raw === "=~") {
+      if (raw === "=~" || (source[pos] === "(" && /[?*+@!]$/.test(raw))) {
         skipRegex(level);
       }
       // These do sums with what they compare.
@@ -698,7 +749,7 @@ function createReader(
     }
   }
 
-  /** What follows `=~`: between its brackets, anything goes. */
+  /** What follows `=~`, or `@(a|b)`: between its brackets, anything goes. */
   function skipRegex(level: number) {
     skipSpaces();
     let open = 0;
@@ -880,8 +931,9 @@ function createReader(
         const isExpanded = readExpansion(level);
         isFixed &&= !isExpanded;
         splits ||= isExpanded;
-        const written = source.slice(from, pos);
-        text += isExpanded ? written : keepApart(written);
+        text += isExpanded
+          ? expansion(from)
+          : keepApart(source.slice(from, pos));
       } else {
         isPattern ||= /[*?[{]/.test(char);
         text += char;
@@ -894,7 +946,11 @@ function createReader(
     }
     const raw = source.slice(start, pos);
     // What isn't quoted has been read as a command already.
-    shared.hidesCommand ||= /['\\]/.test(raw) && hidesCommand(raw);
+    if (/['\\]/.test(raw)) {
+      shared.hidesCommand ||= hidesCommand(raw);
+      shared.quotesCommand ||= /\$\(|`/.test(raw);
+    }
+    shared.fillsSubscript ||= /\w\[[^\]@*]*\$/.test(raw);
     return {
       text: isFixed ? plain(text) : text,
       raw,
@@ -929,13 +985,27 @@ function createReader(
         const from = pos;
         const isExpanded = readExpansion(level);
         isFixed &&= !isExpanded;
-        const written = source.slice(from, pos);
-        text += isExpanded ? written : keepApart(written);
+        text += isExpanded
+          ? expansion(from)
+          : keepApart(source.slice(from, pos));
       } else {
         text += char;
         pos += 1;
       }
     }
+  }
+
+  /** What was just read, written so that it says the same next to other text. */
+  function expansion(from: number): string {
+    const written = source.slice(from, pos);
+    if (/^(?:\$\(\s*pwd\s*\)|`pwd`)$/.test(written)) {
+      return `\${PWD}`;
+    }
+    // In `"$a"b` the quotes say where the name ends, and they are left out.
+    return written.replace(
+      /^\$(\d|[A-Za-z_]\w*)/,
+      (_, name: string) => `\${${name}}`,
+    );
   }
 
   /** Reads `$x`, `${x}`, `$(…)`, `$((…))` or `` `…` ``. False for a lone `$`. */
@@ -984,7 +1054,10 @@ function createReader(
       }
       // `${a:b:1}` and `${a[b]}` do sums with `b`.
       shared.hasSum ||=
-        /^[^[]*\[(?![@*\d]+\]|$)/.test(inner) || /^\w+:[^-=+?]/.test(inner);
+        /^[^[]*\[(?![@*\d]+\]|$)/.test(inner) ||
+        /^(?:\w+|[@*])(?:\[[@*\d]+\])?:[^-=+?]/.test(inner) ||
+        // `${!a}` is the variable that `a` names.
+        inner.startsWith("!");
       pos = end + 1;
       return true;
     }

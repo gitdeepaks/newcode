@@ -220,8 +220,26 @@ export const COMMANDS: Record<string, Assess | undefined> = {
   cargo: onVerb(/^(?:publish|yank|owner)$/, PUBLISHES),
   gem: onVerb(/^(?:push|yank)$/, PUBLISHES),
   twine: always(ask(PUBLISHES)),
+  changeset: onVerb(/^publish$/, PUBLISHES),
+  lerna: onVerb(/^publish$/, PUBLISHES),
+  np: always(ask(PUBLISHES)),
+  "semantic-release": always(ask(PUBLISHES)),
 
   // Programs that write where they are told.
+  sort: (args, context) =>
+    assessWrites(
+      valuesOf(
+        parseOptions(args, { values: "o k t S T output key" }),
+        "o output",
+      ),
+      context,
+    ),
+  patch: (args, context) =>
+    assessWrites(
+      parseOptions(args, { values: "d i p o r F input output directory" })
+        .operands,
+      context,
+    ),
   tee: (args, context) => assessWrites(parseOptions(args).operands, context),
   cp: assessCopy,
   install: assessCopy,
@@ -703,7 +721,11 @@ function assessCurl(args: Args, context: Context): Risk | null {
       /^(?:[dFTK]|data.*|form.*|json|up.*|config|variable|expand-.*)$/.test(
         name,
       ),
-    ) || changesData(valuesOf(options, "X request"));
+    ) ||
+    has(options, "json") ||
+    // `@file` sends what is in it.
+    valuesOf(options, "H header").some(({ text }) => text.startsWith("@")) ||
+    changesData(valuesOf(options, "X request"));
   const goesElsewhere = has(
     options,
     "x K proxy preproxy socks4 socks4a socks5 socks5-hostname resolve connect-to config",
@@ -785,6 +807,10 @@ const PROJECT_TOOLS = new Set([
   "supabase",
   "railway",
   "heroku",
+  "changeset",
+  "lerna",
+  "np",
+  "semantic-release",
 ]);
 
 /** `npx tool@version …` and `bunx`. */
@@ -871,13 +897,16 @@ function assessPackageCommand(
   all: Args,
   context: Context,
 ): Risk | null {
+  const verb = command?.text ?? "";
+  const isReading =
+    /^(?:own|acc)/.test(verb) && /^(?:ls|list|get)$/.test(rest[0]?.text ?? "");
   // npm takes the start of a name for all of it.
   if (
     /^(?:pu|pub|publ|publi|publis|publish|unp.*|depr.*|dist-tags?|own.*|author|acc.*)$/.test(
-      command?.text ?? "",
+      verb,
     )
   ) {
-    return ask(PUBLISHES);
+    return isReading ? null : ask(PUBLISHES);
   }
   switch (command?.text) {
     case undefined:
