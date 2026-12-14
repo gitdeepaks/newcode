@@ -86,7 +86,7 @@ export async function runCommand({
     }
     const text = plainText(output.text());
     const missing =
-      exitCode === 0 ? null : missingEnv({ output: text }, passEnv);
+      exitCode === 0 ? null : missingEnv({ output: text, exitCode }, passEnv);
     return {
       ended: "exited",
       exitCode,

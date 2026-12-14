@@ -16,8 +16,12 @@ const ASK_ABOUT_ALL: readonly PermissionRule[] = guardedTools.map((tool) => ({
 /** What was allowed for a Session. It ends with the CLI. */
 const sessionRules = new Map<string, readonly PermissionRule[]>();
 
-/** What couldn't be saved holds until the CLI is closed. */
-let unsavedProjectRules: readonly PermissionRule[] | null = null;
+/**
+ * What couldn't be saved holds until the CLI is closed. Kept apart from the
+ * rules in the file, which the user may be correcting.
+ */
+let unsavedRules: readonly PermissionRule[] = [];
+let unsavedRemovals: readonly PermissionRule[] = [];
 
 export type PermissionScope = "session" | "project";
 
@@ -33,9 +37,12 @@ export function rulesFor(
     case "global":
       return configService.getPermissions(workspace).global;
     case "project":
-      return (
-        unsavedProjectRules ?? configService.getPermissions(workspace).project
-      );
+      return [
+        ...configService
+          .getPermissions(workspace)
+          .project.filter((rule) => !hasRule(unsavedRemovals, rule)),
+        ...unsavedRules,
+      ];
     case "session":
       return sessionId === null ? [] : (sessionRules.get(sessionId) ?? []);
   }
@@ -55,12 +62,16 @@ export function addRules(
   sessionId: string,
   added: readonly PermissionRule[],
 ) {
-  setRules(scope, sessionId, [
-    ...rulesFor(scope, sessionId).filter(
-      (rule) => !added.some((other) => isSame(rule, other)),
-    ),
-    ...added,
-  ]);
+  const before = rulesFor(scope, sessionId);
+  const rules = [...before.filter((rule) => !hasRule(added, rule)), ...added];
+  if (scope === "session") {
+    sessionRules.set(sessionId, rules);
+  } else if (!saveProjectRules(rules)) {
+    unsavedRules = [
+      ...unsavedRules.filter((rule) => !hasRule(added, rule)),
+      ...added,
+    ];
+  }
 }
 
 export function removeRule(
@@ -68,36 +79,37 @@ export function removeRule(
   sessionId: string | null,
   removed: PermissionRule,
 ) {
-  setRules(
-    scope,
-    sessionId,
-    rulesFor(scope, sessionId).filter((rule) => !isSame(rule, removed)),
+  const rules = rulesFor(scope, sessionId).filter(
+    (rule) => !isSame(rule, removed),
   );
-}
-
-function setRules(
-  scope: PermissionScope,
-  sessionId: string | null,
-  rules: readonly PermissionRule[],
-) {
   if (scope === "session") {
     if (sessionId !== null) {
       sessionRules.set(sessionId, rules);
     }
-    return;
+  } else if (!saveProjectRules(rules)) {
+    unsavedRules = unsavedRules.filter((rule) => !isSame(rule, removed));
+    unsavedRemovals = [...unsavedRemovals, removed];
   }
+}
+
+function saveProjectRules(rules: readonly PermissionRule[]): boolean {
   try {
     configService.setProjectPermissions(workspace, rules);
-    unsavedProjectRules = null;
+    unsavedRules = [];
+    unsavedRemovals = [];
+    return true;
   } catch {
-    unsavedProjectRules = rules;
     toast.warning("Your answer could not be saved", {
       description:
         "It holds until you close newcode. Check that its config.json is valid and writable.",
       duration: 9000,
     });
+    return false;
   }
 }
+
+const hasRule = (rules: readonly PermissionRule[], rule: PermissionRule) =>
+  rules.some((other) => isSame(rule, other));
 
 function isSame(one: PermissionRule, other: PermissionRule): boolean {
   return (

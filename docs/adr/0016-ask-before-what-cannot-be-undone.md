@@ -34,7 +34,7 @@ After the build, three runs of the whole eval on Haiku 5.5 (36 tasks each, all p
 ## How it works
 
 1. **The command is read the way bash reads it** (`read-shell.ts`): quotes, substitutions, heredocs, loops, functions. Each command in a script is judged by itself, also behind `env`, `xargs`, `bash -c` or `find -exec`. What bash could read in two ways isn't guessed at: the CLI asks.
-2. **Variables are filled in** (`variables.ts`), with every value the script may give them, or the one from the environment that its commands see. The word that `xargs` adds counts as unknown.
+2. **Variables are filled in** (`variables.ts`). The script is followed in order. A value counts as the only one if its assignment surely ran before, in the same shell; after `[ -n "$CI" ] && RUN=echo`, `$RUN rm x` is also read as `rm x`. After `eval` or `source`, any variable may be something else. The work for one script has a limit, and past it the CLI asks. The word that `xargs` adds counts as unknown.
 3. **Each command is looked up** (`command-risk.ts`, with the table in `known-commands.ts`): safe, ask with a reason, or never. Options are read by one parser (`options.ts`) that knows which ones take a value. The folder is followed through `cd`, and where that may have failed, both folders count. What is in a loop, a function or a `trap` can run later than it is written, so for it every folder of the script counts.
 4. **Rules are applied** (`evaluate.ts`). The last rule that matches a command wins. For a whole script the strictest result counts: `deny`, then `ask`, then `allow`.
 5. **The user is asked** (`permissions.ts`), before the Checkpoint is taken. Otherwise files the user saves while deciding would count as the agent's.

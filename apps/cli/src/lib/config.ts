@@ -94,11 +94,17 @@ export const configService = {
       : { global: [], project: [], isReadable: false };
   },
 
-  /** Throws if the config can't be written. */
+  /**
+   * Throws if the config can't be written, or has rules that can't be read:
+   * they would be lost, and one of them may say no.
+   */
   setProjectPermissions(
     workspace: string,
     permissions: readonly PermissionRule[],
   ) {
+    if (!configService.getPermissions(workspace).isReadable) {
+      throw new Error(`${configPath} has permission rules that can't be read`);
+    }
     updateProject(workspace, (project) => ({ ...project, permissions }));
   },
 

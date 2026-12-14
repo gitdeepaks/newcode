@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { assessCode } from "./code-commands";
+import { assessCode, FROM_INPUT } from "./code-commands";
 import { type Args, has, hasExactly, parseOptions, valuesOf } from "./options";
 import { ask, type Context, pathsOf, type Risk, UNKNOWN } from "./risk";
 
@@ -86,10 +86,15 @@ function assessGitCommand(
         operands.some(({ text }) => /^[+:]/.test(text))
         ? ask(OVERWRITES)
         : ask("sends commits to the remote");
+    case "subtree":
+    case "lfs":
+      return first === "push" ? ask("sends commits to the remote") : null;
     case "send-pack":
       return ask(OVERWRITES);
     case "reset":
-      return has(options, "hard merge keep") ? ask(DISCARDS) : null;
+      return has(options, "hard merge keep") || mayBeOption(args)
+        ? ask(DISCARDS)
+        : null;
     case "clean":
       return hasExactly(options, "n dry-run")
         ? null
@@ -124,7 +129,9 @@ function assessGitCommand(
     case "rebase":
       return hasExactly(options, "continue") ? null : ask(REWRITES);
     case "commit":
-      return has(options, "amend") ? ask("rewrites the last commit") : null;
+      return has(options, "amend") || args.includes(FROM_INPUT)
+        ? ask("rewrites the last commit")
+        : null;
     case "filter-branch":
     case "filter-repo":
     case "update-ref":
@@ -160,6 +167,10 @@ function assessGitCommand(
       return null;
   }
 }
+
+/** Whether one is only known at run time, and could be `--hard`. */
+const mayBeOption = (args: Args) =>
+  args.some(({ text, isFixed }) => !isFixed && /^(?:[$`]|$)/.test(text));
 
 /** It switches branches, or throws away the changes to files it is given. */
 function assessCheckout(args: Args, context: Context): Risk | null {

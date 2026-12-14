@@ -13,6 +13,8 @@ import { getConfigRoot, getDataRoot } from "../lib/config-paths";
 import { addRules, allRules } from "../lib/permissions";
 import { workspaceRoot } from "../lib/workspace-root";
 
+let questionCount = 0;
+
 /** Asks the user before the agent does something that can't be undone. */
 export function usePermissions(sessionId: string): Permissions {
   const { openDialog } = useDialog();
@@ -20,9 +22,12 @@ export function usePermissions(sessionId: string): Permissions {
   return useMemo(() => {
     function ask(request: PermissionRequest): Promise<PermissionAnswer> {
       return new Promise((resolve) => {
+        questionCount += 1;
         openDialog({
           title: "Permission needed",
           content: createElement(PermissionDialog, {
+            // Each is a dialog of its own, so no answer can go to another.
+            key: questionCount,
             request,
             onAnswer: resolve,
           }),

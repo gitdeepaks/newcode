@@ -7,7 +7,11 @@
  */
 
 export type ShellWord = {
-  /** Its value: without quotes and escapes, with `$…` left as written. */
+  /**
+   * Its value: without quotes and escapes, with `$…` left as written. In one
+   * that isn't fixed, a `$` that only stands for itself is kept apart; see
+   * `plain`.
+   */
   text: string;
   /** As written. */
   raw: string;
@@ -15,7 +19,22 @@ export type ShellWord = {
   isFixed: boolean;
   /** Has a wildcard or a brace list that bash will fill in. */
   isPattern: boolean;
+  /** Has a `$…` outside quotes, which bash may make several words of. */
+  splits: boolean;
+  /** For `name=(a b)`, what is in the list. */
+  items?: readonly ShellWord[];
 };
+
+/** Stand for a `$` and a `` ` `` that were quoted, next to others that weren't. */
+const QUOTED_DOLLAR = "\uE000";
+const QUOTED_TICK = "\uE001";
+
+const keepApart = (text: string) =>
+  text.replaceAll("$", QUOTED_DOLLAR).replaceAll("`", QUOTED_TICK);
+
+/** The text as a program gets it, once bash has filled in the rest. */
+export const plain = (text: string) =>
+  text.replaceAll(QUOTED_DOLLAR, "$").replaceAll(QUOTED_TICK, "`");
 
 export type ShellCommand = {
   words: ShellWord[];
@@ -44,6 +63,8 @@ export type ShellCommand = {
 
 const MAX_LENGTH = 100_000;
 const MAX_DEPTH = 30;
+/** Each is compared with those before it. */
+const MAX_COMMANDS = 1000;
 
 /** Words that come before a command and aren't one. */
 const KEYWORDS = new Set([
@@ -64,14 +85,46 @@ const KEYWORDS = new Set([
 
 type Closer = "fi" | "done" | "}";
 
-/** A command with a command in its text, for when bash sums it up. */
-const HIDES_COMMAND = /\[[\s\S]*(?:\$\(|`)/;
+/** A command after a `[` in its text, for when bash sums it up. */
+function hidesCommand(text: string): boolean {
+  const from = text.indexOf("[");
+  return from !== -1 && /\$\(|`/.test(text.slice(from));
+}
 
 /**
- * A subscript with a command in it, which bash runs when a sum uses the
- * variable, even if it was quoted where it is written.
+ * Whether there is a subscript with a command in it, which bash runs when a
+ * sum uses the variable, even if it was quoted where it is written.
  */
-const HIDDEN_IN_SUBSCRIPT = /\w\[[^\]\n]*(?:\$\(|`)/;
+function hidesInSubscript(script: string): boolean {
+  let isInside = false;
+  for (let at = 0; at < script.length; at += 1) {
+    const char = script.charAt(at);
+    if (char === "]" || char === "\n") {
+      isInside = false;
+    } else if (char === "[") {
+      isInside ||= /\w/.test(script.charAt(at - 1));
+    } else if (
+      isInside &&
+      (char === "`" || (char === "$" && script[at + 1] === "("))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** These do sums with a subscript in a name they are given. */
+const TAKES_NAMES =
+  /^(?:let|declare|typeset|local|readonly|export|read|unset|mapfile|readarray|getopts)$/;
+
+function doesSum({ words }: ShellCommand): boolean {
+  return words.some(
+    ({ text }, index) =>
+      TAKES_NAMES.test(text) ||
+      (/^(?:printf|test|\[)$/.test(text) &&
+        words.slice(index).some((word) => word.text.startsWith("-v"))),
+  );
+}
 
 class UnreadableError extends Error {}
 
@@ -104,7 +157,11 @@ type Position = Pick<
  * could read in two ways isn't read either: a wrong guess hides a command.
  */
 export function readShell(script: string): ShellCommand[] | null {
-  if (script.length > MAX_LENGTH || HIDDEN_IN_SUBSCRIPT.test(script)) {
+  if (
+    script.length > MAX_LENGTH ||
+    /[\uE000\uE001]/.test(script) ||
+    hidesInSubscript(script)
+  ) {
     return null;
   }
   try {
@@ -122,7 +179,10 @@ export function readShell(script: string): ShellCommand[] | null {
       isDeferred: false,
     };
     readNested(script, shared, start, 0);
-    return shared.hasSum && shared.hidesCommand ? null : shared.found;
+    const { found } = shared;
+    const isUnclear =
+      shared.hidesCommand && (shared.hasSum || found.some(doesSum));
+    return isUnclear || found.length > MAX_COMMANDS ? null : found;
   } catch (error) {
     if (error instanceof UnreadableError) {
       return null;
@@ -215,10 +275,11 @@ function createReader(
         lines.push(line);
       }
       const body = lines.join("\n");
-      const isFixed =
-        isQuoted || readExpansions(body, shared, inSubshell(here), depth + 1);
+      const { text, isFixed } = isQuoted
+        ? { text: body, isFixed: true }
+        : readExpansions(body, shared, inSubshell(here), depth + 1);
       if (isInput) {
-        command.input = body;
+        command.input = isFixed ? plain(text) : text;
         command.isInputFixed = isFixed;
       }
     }
@@ -255,9 +316,12 @@ function createReader(
       from: number;
       /** A `for` or the like, before its `do`. */
       awaitsBody: boolean;
+      isFunction: boolean;
     }[] = [];
     /** Right after a block: where in `found` its commands start. */
     let closedAt: number | null = null;
+    /** Whether that block was a function's body. */
+    let closedFunction = false;
     /** After `name()`: the block that comes next is its body. */
     let isBody = false;
     /** The number before `<` or `>`. */
@@ -294,7 +358,13 @@ function createReader(
       isHeader = false;
     }
     function open(closer: Closer, isLoop: boolean, isMaybe = isLoop) {
-      blocks.push({ closer, base, from: found.length, awaitsBody: isLoop });
+      blocks.push({
+        closer,
+        base,
+        from: found.length,
+        awaitsBody: isLoop,
+        isFunction: isBody,
+      });
       const { isAfterSuccess } = here;
       base = {
         ...here,
@@ -313,6 +383,7 @@ function createReader(
       base = block.base;
       here = { ...base, isAfterSuccess: false };
       closedAt = block.from;
+      closedFunction = block.isFunction;
     }
     /** `name() …`: what it does is read as if it ran here. */
     function startFunction(name: ShellWord) {
@@ -398,6 +469,7 @@ function createReader(
             isMaybe: inside.isMaybe || isBody,
             isDeferred: inside.isDeferred || isBody,
           });
+          closedFunction = isBody;
           isBody = false;
           closedAt = from;
           pos += 1;
@@ -423,7 +495,9 @@ function createReader(
       } else if (peek("&>")) {
         pos += peek("&>>") ? 3 : 2;
         skipSpaces();
-        current().writesTo.push(readWord(level));
+        const command = current();
+        command.isDeferred ||= block !== null && closedFunction;
+        command.writesTo.push(readWord(level));
       } else if (peek("&&")) {
         // After a block it isn't known which of its commands ran.
         const isAfterSuccess = command !== null && block === null && !isEither;
@@ -453,7 +527,10 @@ function createReader(
         isWaiting = true;
         pos += peek("|&") ? 2 : 1;
       } else if ((char === "<" || char === ">") && source[pos + 1] !== "(") {
-        readRedirect(current(), level, number);
+        const command = current();
+        // A function's own redirects open when it is called.
+        command.isDeferred ||= block !== null && closedFunction;
+        readRedirect(command, level, number);
         // `{ …; } < file` is the input of all that is in it.
         if (char === "<" && block !== null) {
           for (const each of found.slice(block)) {
@@ -519,8 +596,11 @@ function createReader(
         } else if (word.raw === "coproc") {
           fail();
         } else if (word.raw === "for" || word.raw === "select") {
+          // Its list is read before the loop, and once.
+          const header = current();
+          // An answer that isn't in the list leaves the variable empty.
+          header.isMaybe ||= word.raw === "select";
           open("done", true);
-          current();
           isHeader = true;
         } else if (word.raw === "function") {
           skipSpaces();
@@ -610,8 +690,35 @@ function createReader(
       if (raw === "]]") {
         return;
       }
+      if (raw === "=~") {
+        skipRegex(level);
+      }
       // These do sums with what they compare.
       shared.hasSum ||= /^-(?:eq|ne|lt|le|gt|ge|v)$/.test(raw);
+    }
+  }
+
+  /** What follows `=~`: between its brackets, anything goes. */
+  function skipRegex(level: number) {
+    skipSpaces();
+    let open = 0;
+    for (;;) {
+      const char = source.charAt(pos);
+      if (char === "" || char === "\n") {
+        fail();
+      }
+      if (open === 0 && /\s/.test(char)) {
+        return;
+      }
+      if (open === 0 && /[;&<>)]/.test(char)) {
+        fail();
+      }
+      if (/[\s()|;&<>]/.test(char)) {
+        open += char === "(" ? 1 : char === ")" ? -1 : 0;
+        pos += 1;
+      } else {
+        readWord(level);
+      }
     }
   }
 
@@ -708,6 +815,8 @@ function createReader(
     let text = "";
     let isFixed = true;
     let isPattern = false;
+    let splits = false;
+    let items: ShellWord[] | undefined;
 
     while (!isAtEnd()) {
       const char = source.charAt(pos);
@@ -727,11 +836,12 @@ function createReader(
         if (heredocs.length > 0) {
           fail();
         }
+        items = [];
         for (skipBlank(); source[pos] !== ")"; skipBlank()) {
           if (isAtEnd()) {
             fail();
           }
-          readWord(level + 1);
+          items.push(readWord(level + 1));
         }
         pos += 1;
         text += source.slice(from, pos);
@@ -741,14 +851,14 @@ function createReader(
         if (source[pos + 1] === "\n") {
           fail();
         }
-        text += source[pos + 1] ?? "";
+        text += keepApart(source[pos + 1] ?? "");
         pos += 2;
       } else if (char === "'") {
         const end = source.indexOf("'", pos + 1);
         if (end === -1) {
           fail();
         }
-        text += source.slice(pos + 1, end);
+        text += keepApart(source.slice(pos + 1, end));
         pos = end + 1;
       } else if (char === '"' || peek('$"')) {
         pos += char === '"' ? 1 : 2;
@@ -764,13 +874,14 @@ function createReader(
         isFixed &&= spelled !== null;
         // It can spell `$(` in another way.
         shared.hidesCommand ||= spelled === null;
-        text += spelled ?? end[1] ?? "";
+        text += keepApart(spelled ?? end[1] ?? "");
         pos += end[0].length;
       } else if (char === "$" || char === "`") {
-        if (readExpansion(level)) {
-          isFixed = false;
-        }
-        text += source.slice(from, pos);
+        const isExpanded = readExpansion(level);
+        isFixed &&= !isExpanded;
+        splits ||= isExpanded;
+        const written = source.slice(from, pos);
+        text += isExpanded ? written : keepApart(written);
       } else {
         isPattern ||= /[*?[{]/.test(char);
         text += char;
@@ -783,11 +894,13 @@ function createReader(
     }
     const raw = source.slice(start, pos);
     // What isn't quoted has been read as a command already.
-    shared.hidesCommand ||= /['\\]/.test(raw) && HIDES_COMMAND.test(raw);
+    shared.hidesCommand ||= /['\\]/.test(raw) && hidesCommand(raw);
     return {
-      text,
+      text: isFixed ? plain(text) : text,
       raw,
       isFixed,
+      splits,
+      ...(items === undefined ? {} : { items }),
       // These are commands and keywords by themselves.
       isPattern: isPattern && raw !== "[" && raw !== "{" && raw !== "[[",
     };
@@ -808,14 +921,16 @@ function createReader(
       }
       if (char === "\\") {
         const next = source[pos + 1] ?? "";
-        text += next === "\n" ? "" : /[$`"\\]/.test(next) ? next : `\\${next}`;
+        // In a here-document, a quote isn't special.
+        const isEscaped = (until === null ? /[$`\\]/ : /[$`"\\]/).test(next);
+        text += next === "\n" ? "" : keepApart(isEscaped ? next : `\\${next}`);
         pos += 2;
       } else if (char === "$" || char === "`") {
         const from = pos;
-        if (readExpansion(level)) {
-          isFixed = false;
-        }
-        text += source.slice(from, pos);
+        const isExpanded = readExpansion(level);
+        isFixed &&= !isExpanded;
+        const written = source.slice(from, pos);
+        text += isExpanded ? written : keepApart(written);
       } else {
         text += char;
         pos += 1;
@@ -839,7 +954,8 @@ function createReader(
       readNested(script, shared, inSubshell(here), depth + level + 1);
       return true;
     }
-    if (peek("$\\\n")) {
+    // `$[…]` is a sum too, in the way it was once written.
+    if (peek("$\\\n") || peek("$[")) {
       fail();
     }
     if (peek("$((")) {
@@ -866,6 +982,9 @@ function createReader(
       if (/[`$'"\\{]|[<>]\(|@\w$/.test(inner.replace(/^\$/, ""))) {
         fail();
       }
+      // `${a:b:1}` and `${a[b]}` do sums with `b`.
+      shared.hasSum ||=
+        /^[^[]*\[(?![@*\d]+\]|$)/.test(inner) || /^\w+:[^-=+?]/.test(inner);
       pos = end + 1;
       return true;
     }
@@ -881,13 +1000,15 @@ function createReader(
 }
 
 /** `${a:-$b/c}`: no command can be in it. */
-const DEFAULT_VALUE = /^\$\{\w+:?[-=+](?:[^{}$`'"\\<>()]|\$\w+|\$\{\w+\})*\}/;
+const DEFAULT_VALUE =
+  /^\$\{\w+:?[-=+](?:[^{}$`'"\\<>()]|\$\w+(?!\w)|\$\{\w+\})*\}/;
 
 const literal = (text: string): ShellWord => ({
   text,
   raw: text,
   isFixed: true,
   isPattern: false,
+  splits: false,
 });
 
 const ESCAPES: Record<string, string | undefined> = {
@@ -927,9 +1048,9 @@ function readExpansions(
   shared: Script,
   start: Position,
   depth: number,
-): boolean {
+): { text: string; isFixed: boolean } {
   if (depth > MAX_DEPTH) {
     throw new UnreadableError();
   }
-  return createReader(source, shared, start, depth).expansions().isFixed;
+  return createReader(source, shared, start, depth).expansions();
 }

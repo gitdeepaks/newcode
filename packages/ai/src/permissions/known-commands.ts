@@ -34,7 +34,7 @@ import {
   UNKNOWN,
   worst,
 } from "./risk";
-import { isSet, settingsOf } from "./variables";
+import { isSet, textsOf } from "./variables";
 
 const DATABASE = "can change a database";
 const ONLINE = "changes something outside this machine";
@@ -172,6 +172,12 @@ export const COMMANDS: Record<string, Assess | undefined> = {
     return null;
   },
   eval: assessEval,
+  // Bash runs what they are given with `-C`, and fills in a list of words.
+  mapfile: assessCallback,
+  readarray: assessCallback,
+  compgen: assessCallback,
+  complete: assessCallback,
+  enable: (args) => (has(parseOptions(args), "f") ? ask(UNKNOWN) : null),
   source: assessSource,
   ".": assessSource,
   trap: (args, context) => {
@@ -206,6 +212,7 @@ export const COMMANDS: Record<string, Assess | undefined> = {
   bun: assessPackageManager,
   npx: assessPackageRunner,
   bunx: assessPackageRunner,
+  pnpx: assessPackageRunner,
   make: (args) => assessTaskNames(parseOptions(args).operands),
   just: (args) => assessTaskNames(parseOptions(args).operands),
   turbo: (args) => assessTaskNames(parseOptions(args).operands),
@@ -347,19 +354,24 @@ const HERE: ShellWord = {
   raw: ".",
   isFixed: true,
   isPattern: false,
+  splits: false,
 };
 
 function assessCd(args: Args, context: Context): Risk | null {
   const [target] = parseOptions(args).operands;
   context.seen.goesTo = foldersOf(target, context);
-  const { values, unfilled, isOpen, isSet } = settingsOf(
-    "CDPATH",
-    context.earlier,
-  );
   // `CDPATH= cd a` is a common way to make sure that it has no effect.
-  return isSet &&
-    (isOpen || unfilled.length > 0 || values.some(({ text }) => text !== ""))
+  return isSet("CDPATH", context.earlier) &&
+    textsOf("CDPATH", context)?.every((text) => text === "") !== true
     ? ask("goes to a folder that is only known once it runs")
+    : null;
+}
+
+function assessCallback(args: Args): Risk | null {
+  const options = parseOptions(args, { values: "A C F G P S W X c d n O s u" });
+  const lists = valuesOf(options, "W");
+  return has(options, "C") || lists.some(({ text }) => /[$`]/.test(text))
+    ? ask(UNKNOWN)
     : null;
 }
 
@@ -859,6 +871,14 @@ function assessPackageCommand(
   all: Args,
   context: Context,
 ): Risk | null {
+  // npm takes the start of a name for all of it.
+  if (
+    /^(?:pu|pub|publ|publi|publis|publish|unp.*|depr.*|dist-tags?|own.*|author|acc.*)$/.test(
+      command?.text ?? "",
+    )
+  ) {
+    return ask(PUBLISHES);
+  }
   switch (command?.text) {
     case undefined:
       return null;
@@ -866,13 +886,6 @@ function assessPackageCommand(
     case "exec":
     case "dlx":
       return assessPackageRunner(rest, context);
-    case "publish":
-    case "unpublish":
-    case "deprecate":
-    case "dist-tag":
-    case "owner":
-    case "access":
-      return ask(PUBLISHES);
     case "npm":
       return assessPackageManager(rest, context);
     case "global":
@@ -953,6 +966,9 @@ function assessDocker(args: Args, context: Context): Risk | null {
       return assessCompose(rest, context);
     case "push":
       return ask(ONLINE);
+    case "exec":
+    case "run":
+      return assessInContainer(rest, context);
     case "rm":
     case "rmi":
     case "kill":
@@ -976,7 +992,20 @@ function assessDocker(args: Args, context: Context): Risk | null {
   }
 }
 
-function assessCompose(args: Args, _context: Context): Risk | null {
+/**
+ * What runs in a container mostly stays there, but its database can be the
+ * one that counts.
+ */
+function assessInContainer(args: Args, context: Context): Risk | null {
+  const start = args.findIndex(({ text }) =>
+    /^(?:psql|mysql|mariadb|mongosh|redis-cli|dropdb)$/.test(
+      path.basename(text),
+    ),
+  );
+  return start === -1 ? null : context.assessWords(args.slice(start), context);
+}
+
+function assessCompose(args: Args, context: Context): Risk | null {
   const options = parseOptions(args, {
     values:
       "f file p project-name env-file profile project-directory ansi progress parallel",
@@ -986,6 +1015,9 @@ function assessCompose(args: Args, _context: Context): Risk | null {
   switch (command?.text) {
     case "push":
       return ask(ONLINE);
+    case "exec":
+    case "run":
+      return assessInContainer(rest, context);
     case "rm":
     case "kill":
       return ask(DELETES_CONTAINERS);

@@ -53,8 +53,12 @@ test("what isn't a secret passes by itself", () => {
   expect(shellEnv([], common)).toEqual(common);
 });
 
-const missing = (output: string, command = "bun test", extra: string[] = []) =>
-  missingEnv({ command, output }, extra, env);
+const missing = (
+  output: string,
+  command = "bun test",
+  extra: string[] = [],
+  exitCode = 1,
+) => missingEnv({ command, output, exitCode }, extra, env);
 
 test("a failure says which variables it seems to miss", () => {
   expect(missing("error: DATABASE_URL is not set")).toEqual(["DATABASE_URL"]);
@@ -65,6 +69,9 @@ test("a failure says which variables it seems to miss", () => {
     "DATABASE_URL",
   ]);
   expect(missingEnvNote(["DATABASE_URL"])).toContain("kept DATABASE_URL");
+  expect(missing('path: [ "DATABASE_URL" ],\nmessage: "Required"')).toEqual([
+    "DATABASE_URL",
+  ]);
   // The user passes it on already.
   expect(missing("DATABASE_URL", "", ["DATABASE_URL"])).toBeNull();
 });
@@ -90,6 +97,41 @@ test.each([
   expect(missing(output, command)).toBeNull();
 });
 
+test("a failure that the exit code hides counts if a line says so", () => {
+  const error = "error: DATABASE_URL is not set";
+  const hidden = (output: string, command: string) =>
+    missing(output, command, [], 0);
+  expect(hidden(error, "bun test 2>&1 | tail -5")).toEqual(["DATABASE_URL"]);
+  expect(hidden(error, 'bun test; echo "exit=$?"')).toEqual(["DATABASE_URL"]);
+  expect(hidden(error, "bun test")).toBeNull();
+  expect(hidden("Missing API key", "bun test | tail")).toBeNull();
+  expect(hidden(error, "grep -rn 'is not set' src | head")).toBeNull();
+  expect(hidden(error, "cat docs/setup.md | head")).toBeNull();
+});
+
+test("what only mentions a variable isn't a hint", () => {
+  expect(missing("(pass) rejects when the API key is missing\n1 fail")).toBe(
+    null,
+  );
+  expect(missing("✓ DATABASE_URL is required\nexpected 1")).toBeNull();
+  // The script has a value of its own for it.
+  expect(missing("1 fail", "DATABASE_URL=a.db; bun test $DATABASE_URL")).toBe(
+    null,
+  );
+  expect(
+    missing("no file", "for DATABASE_URL in a b; do ls $DATABASE_URL; done"),
+  ).toBeNull();
+  expect(missing("DATABASE_URL connected\n1 fail")).toBeNull();
+});
+
+test("what bash sets itself isn't kept back", () => {
+  expect(withheldNames([], { OLDPWD: "/a", PWD: "/b", SHLVL: "1" })).toEqual(
+    [],
+  );
+});
+
 test("without variables to share there is no hint", () => {
-  expect(missingEnv({ output: "Missing API key" }, [], {})).toBeNull();
+  expect(
+    missingEnv({ output: "Missing API key", exitCode: 1 }, [], {}),
+  ).toBeNull();
 });

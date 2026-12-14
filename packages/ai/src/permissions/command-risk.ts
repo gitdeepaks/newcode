@@ -16,7 +16,12 @@ import {
   putUnknown,
   valuesOf,
 } from "./options";
-import { readShell, type ShellCommand, type ShellWord } from "./read-shell";
+import {
+  plain,
+  readShell,
+  type ShellCommand,
+  type ShellWord,
+} from "./read-shell";
 import {
   ask,
   assessWrite,
@@ -29,7 +34,7 @@ import {
   UNKNOWN,
   worst,
 } from "./risk";
-import { type Earlier, fillIn, isSet } from "./variables";
+import { type Earlier, fillIn, isSet, withoutPrefix } from "./variables";
 
 export { assessChangedFile, type Place, type Risk } from "./risk";
 
@@ -54,6 +59,9 @@ export type AssessedCommand = {
 
 const MAX_DEPTH = 10;
 
+/** How much may be worked out for one script. It takes less than a second. */
+const MAX_WORK = 200_000;
+
 /** The longest command that the user can be shown in full. */
 const MAX_EXACT_CHARS = 500;
 
@@ -69,6 +77,7 @@ export function assessScript(
     earlier: [],
     input: null,
     depth: 0,
+    budget: { left: MAX_WORK },
     seen: nothingSeen(),
     assessWords,
     assessNested,
@@ -88,13 +97,18 @@ const isHeader = ({ words }: ShellCommand) =>
 
 /** After these, the same text may do something else. */
 const CHANGES_MEANING =
-  /^(?:function|alias|unalias|export|declare|typeset|local|readonly|unset|read|source|\.|eval|enable|hash)$/;
+  /^(?:function|for|alias|unalias|export|declare|typeset|local|readonly|unset|read|mapfile|readarray|getopts|source|\.|eval|enable|hash|shopt)$/;
 
-const changesMeaning = ({ words: [first, second] }: Earlier) =>
-  first !== undefined &&
-  (isAssignment(first) ||
-    CHANGES_MEANING.test(first.text) ||
-    (first.text === "git" && /^(?:config|remote)$/.test(second?.text ?? "")));
+function changesMeaning({ words }: Earlier): boolean {
+  const [first, second] = withoutPrefix(words);
+  return (
+    first !== undefined &&
+    (isAssignment(first) ||
+      CHANGES_MEANING.test(first.text) ||
+      (first.text === "printf" && second?.text.startsWith("-v") === true) ||
+      (first.text === "git" && /^(?:config|remote)$/.test(second?.text ?? "")))
+  );
+}
 
 function assessIn(script: string, context: Context) {
   const read = context.depth > MAX_DEPTH ? null : readShell(script);
@@ -122,13 +136,49 @@ const settingsAround = (
     .filter((other) => other.shells.length < shells.length)
     .map(({ words }) => words.filter(isAssignment))
     .filter((words) => words.length > 0)
-    .map((words) => ({ words, writesTo: [] }));
+    .map((words) => ({
+      words,
+      writesTo: [],
+      isFed: false,
+      isCertain: false,
+    }));
+
+/** Whether what a command sets can be seen by another, in a subshell or not. */
+const isAround = (other: ShellCommand, { shells }: ShellCommand) =>
+  other.shells.every((shell, index) => shell === shells[index]);
+
+/** Whether a command surely ran before another one, and set what it says. */
+const isCertain = (other: ShellCommand, command: ShellCommand) =>
+  !other.isMaybe &&
+  !other.isDeferred &&
+  // If a file can't be opened, nothing is set.
+  other.writesTo.length === 0 &&
+  other.readsFrom.length === 0 &&
+  isAround(other, command);
+
+/**
+ * Where the `a && b && c` that a command is in starts: all of it before the
+ * command ran and worked.
+ */
+function chainStart(read: readonly ShellCommand[], index: number): number {
+  const level = read[index]?.shells.length ?? 0;
+  let at = index;
+  while (
+    at > 0 &&
+    (read[at]?.isAfterSuccess || (read[at]?.shells.length ?? 0) > level)
+  ) {
+    at -= 1;
+  }
+  return at;
+}
 
 function assessAll(read: readonly ShellCommand[], context: Context) {
   const whereabouts = trackFolders(context);
   const commands = read.flatMap((command, index): AssessedCommand[] => {
     const seen = nothingSeen();
-    const { input, isInputFixed, isDeferred } = command;
+    const { input, isInputFixed, words } = command;
+    const chain = chainStart(read, index);
+    const runsLater = command.isDeferred || words[0]?.text === "trap";
     const here: Context = {
       ...context,
       folders: whereabouts.of(command),
@@ -140,13 +190,27 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
               raw: `"${input}"`,
               isFixed: isInputFixed,
               isPattern: false,
+              splits: false,
             },
       seen,
       earlier: [
         ...context.earlier,
-        ...(isDeferred
-          ? read.filter((other) => other !== command)
-          : read.slice(0, index)),
+        ...(runsLater ? read : read.slice(0, index)).flatMap(
+          (other, at): Earlier[] =>
+            other === command
+              ? []
+              : [
+                  {
+                    words: other.words,
+                    writesTo: other.writesTo,
+                    isFed: other.isFed,
+                    isCertain:
+                      at < index &&
+                      (isCertain(other, command) ||
+                        (at >= chain && isAround(other, command))),
+                  },
+                ],
+        ),
         ...settingsAround(command, read.slice(index + 1)),
       ],
     };
@@ -335,11 +399,18 @@ const HOLDS_COMMAND =
 const GIVES_GIT_SETTINGS =
   /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|PARAMETERS))?\+?=(?!(?:\/dev\/null)?$)/;
 
+/** Bash runs what is in these, or the file that they name. */
+const RUNS_BY_ITSELF =
+  /^(?:PS4\+?=[\s\S]*(?:\$\(|`|\uE000|\uE001)|(?:BASH_)?ENV\+?=.)/;
+
 export function assessAssignments(words: Args, context: Context): Risk | null {
   return worst(
     words.map(({ text }) => {
       if (GIVES_GIT_SETTINGS.test(text)) {
         return ask("can make git run other commands");
+      }
+      if (RUNS_BY_ITSELF.test(text)) {
+        return ask(UNKNOWN);
       }
       const command = HOLDS_COMMAND.exec(text)?.[1];
       return command === undefined
@@ -369,7 +440,10 @@ const withSettings = (settings: Args, context: Context): Context =>
     ? context
     : {
         ...context,
-        earlier: [...context.earlier, { words: settings, writesTo: [] }],
+        earlier: [
+          ...context.earlier,
+          { words: settings, writesTo: [], isFed: false, isCertain: true },
+        ],
       };
 
 function assessCommand(words: Args, context: Context): Risk | null {
@@ -467,14 +541,17 @@ function assessXargs(
     : assessWords(putUnknown(words, marker.text), context);
 }
 
+const GNU_NAME =
+  /^g(rm|rmdir|unlink|shred|truncate|sed|find|xargs|env|cp|mv|ln|dd|tee|tar|install|chmod|chown|chgrp|kill|nice|nohup|stdbuf|time|timeout)$/;
+
 /** The program a word starts, if that is known. */
 function nameOf(word: ShellWord, { earlier }: Context): string | null {
   if (word.isPattern) {
     return null;
   }
   if (word.isFixed) {
-    // macOS finds `RM` too.
-    return path.basename(word.text).toLowerCase();
+    // macOS finds `RM` too. Homebrew calls GNU's programs `grm` and the like.
+    return path.basename(word.text).toLowerCase().replace(GNU_NAME, "$1");
   }
   // `HOME` is a folder, unless the script made it something else.
   const [, rest] =
@@ -493,7 +570,14 @@ function assessNested(
   context: Context,
   isInPlace = false,
 ): Risk | null {
-  const assessed = assessIn(script, { ...context, depth: context.depth + 1 });
+  const assessed = assessIn(plain(script), {
+    ...context,
+    // Another shell only gets the variables that are exported.
+    earlier: isInPlace
+      ? context.earlier
+      : context.earlier.map((command) => ({ ...command, isCertain: false })),
+    depth: context.depth + 1,
+  });
   if (assessed === null) {
     return ask("is too complex for newcode to read");
   }
@@ -535,13 +619,11 @@ const WRAPPERS: Record<string, Wrapper | undefined> = {
   nohup: {},
   setsid: { flags: "c f w ctty fork wait" },
   time: TIME,
-  gtime: TIME,
   nice: { values: "n adjustment", flags: "0 1 2 3 4 5 6 7 8 9" },
   ionice: { values: "c n class classdata", flags: "t ignore" },
   caffeinate: { values: "t w", flags: "d i m s u" },
   stdbuf: { values: "i o e input output error" },
   timeout: TIMEOUT,
-  gtimeout: TIMEOUT,
   xargs: {
     values:
       "I J R S n P L s d E a max-args max-procs max-lines max-chars delimiter arg-file",

@@ -560,16 +560,14 @@ export async function bash(
 
     const stdout = capBashBytes(stdoutRaw);
     const stderr = capBashBytes(stderrRaw);
-    const missing =
-      exitCode === 0
-        ? null
-        : missingEnv(
-            {
-              command: input.command,
-              output: `${stdout.text}\n${stderr.text}`,
-            },
-            passEnv,
-          );
+    const missing = missingEnv(
+      {
+        command: input.command,
+        output: `${stdout.text}\n${stderr.text}`,
+        exitCode,
+      },
+      passEnv,
+    );
     const truncated = stdout.truncated || stderr.truncated;
 
     return {
