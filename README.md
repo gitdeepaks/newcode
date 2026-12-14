@@ -202,7 +202,7 @@ bun unlink @newcode/cli
 
 The public CLI is distributed through GitHub Releases. The installer downloads the correct release tarball for your machine, installs it into `~/.newcode`, and links the `newcode` command into `~/.local/bin`.
 
-The installed CLI requires Bun on your machine.
+The installed CLI requires Bun 1.3.3 or newer on your machine.
 
 Install Bun first if needed:
 
@@ -237,7 +237,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release tag:
 
 ```bash
-NEWCODE_VERSION=v0.1.0 curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.1.0/install.sh | sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.2.0/install.sh | NEWCODE_VERSION=v0.2.0 sh
 ```
 
 To reinstall or upgrade later, run the latest install command again.
@@ -256,7 +256,7 @@ The simplest release path is the manual GitHub Actions workflow in `.github/work
 
 To publish a release:
 
-1. Merge your changes to `master` and wait for CI.
+1. Write the release notes in `docs/releases/<tag>.md`, merge everything to `master` and wait for CI.
 2. Deploy the server first, and check that it runs that commit. An older server can reject what a newer CLI sends.
 3. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
 4. Fill in:

@@ -23,9 +23,16 @@ if ! command -v bun >/dev/null 2>&1; then
   exit 1
 fi
 
-# Older versions load a .env file from the folder newcode is started in.
-if ! bun -e 'process.exit(Bun.semver.satisfies(Bun.version, ">=1.3.3") ? 0 : 1)'; then
-  echo "newcode requires Bun 1.3.3 or newer. Run: bun upgrade" >&2
+# Older versions load a .env file from the folder newcode is started in. Only
+# ask for the version: `bun -e` would run code that this folder's bunfig names.
+bun_version="$(bun --version 2>/dev/null || true)"
+if ! printf '%s\n' "$bun_version" | awk -F '[.-]' '
+  { ok = $1 > 1 || ($1 == 1 && ($2 > 3 || ($2 == 3 && $3 >= 3))) }
+  END { exit !(ok && $1 ~ /^[0-9]+$/) }
+'; then
+  echo "newcode needs Bun 1.3.3 or newer. You have Bun ${bun_version:-unknown}." >&2
+  echo "Upgrade it, then run this installer again:" >&2
+  echo "  bun upgrade" >&2
   exit 1
 fi
 
