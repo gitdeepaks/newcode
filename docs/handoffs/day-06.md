@@ -91,5 +91,5 @@ new release.
 
 ## Next
 
-§5.1 of `docs/next_level.md`, item 5: a separate database for Railway's PR
-previews first.
+§5.1 of `docs/next_level.md`: release `v0.2.0`, then the OS-level sandbox
+(backlog 4).

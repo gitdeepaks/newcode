@@ -51,6 +51,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check that the release has notes
+        run: test -s "docs/releases/$TAG.md"
+        env:
+          TAG: ${{ inputs.tag }}
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -100,6 +105,7 @@ jobs:
         with:
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
+          body_path: docs/releases/${{ inputs.tag }}.md
           fail_on_unmatched_files: true
           files: |
             release/install.sh
