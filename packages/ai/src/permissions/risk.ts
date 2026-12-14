@@ -3,7 +3,7 @@ import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import type { Args } from "./options";
 import type { ShellWord } from "./read-shell";
-import type { Earlier } from "./variables";
+import type { Environment, Script } from "./variables";
 
 export type Risk = { effect: "ask" | "deny"; reason: string };
 
@@ -16,39 +16,39 @@ export type Place = {
   tempDirs: readonly string[];
   /** newcode's own folders: who can write there can allow anything. */
   ownDirs: readonly string[];
+  /** The variables its commands see. */
+  env: Environment;
 };
 
 /** What is known while one command is assessed. */
-export type Context = Place & {
-  /** Where it may be running. More than one if a `cd` before it may fail. */
-  folders: readonly string[];
-  /** Every folder the script is ever in, for what runs later. */
-  everywhere: readonly string[];
+export type Context = Place &
   /**
-   * The script's commands before this one, and the variables set for it. In a
-   * loop or a function, those after it too.
+   * The script's other commands, as far as they count for this one, and the
+   * folders it may be in: more than one if a `cd` before it may fail.
    */
-  earlier: readonly Earlier[];
-  /** Its input, if the script says it. */
-  input: ShellWord | null;
-  depth: number;
-  /** What was found out on the way. */
-  seen: {
-    /** The commands it starts in turn. */
-    startsToo: string[];
-    /** Its input says what it does, so its text doesn't. */
-    isOpen: boolean;
-    /** Where the script goes on: a path, or null if only bash knows. */
-    goesTo: (string | null)[] | null;
+  Script & {
+    /** Every folder the script is ever in, for what runs later. */
+    everywhere: readonly string[];
+    /** Its input, if the script says it. */
+    input: ShellWord | null;
+    depth: number;
+    /** What was found out on the way. */
+    seen: {
+      /** The commands it starts in turn. */
+      startsToo: string[];
+      /** Its input says what it does, so its text doesn't. */
+      isOpen: boolean;
+      /** Where the script goes on: a path, or null if only bash knows. */
+      goesTo: (string | null)[] | null;
+    };
+    assessWords: (words: Args, context: Context) => Risk | null;
+    assessNested: (
+      script: string,
+      context: Context,
+      /** Whether a `cd` in it moves the script around it too. */
+      isInPlace?: boolean,
+    ) => Risk | null;
   };
-  assessWords: (words: Args, context: Context) => Risk | null;
-  assessNested: (
-    script: string,
-    context: Context,
-    /** Whether a `cd` in it moves the script around it too. */
-    isInPlace?: boolean,
-  ) => Risk | null;
-};
 
 export type Assess = (args: Args, context: Context) => Risk | null;
 
@@ -95,7 +95,11 @@ function walk(from: string, text: string): string {
 /** The paths a word may name: one for each folder the script may be in. */
 export function pathsOf(word: ShellWord, context: Context): string[] {
   const { home, folders } = context;
-  const { text, isFixed } = word;
+  const { text, raw, isFixed } = word;
+  if (isFixed && text.startsWith("~") && /^["'\\]/.test(raw)) {
+    // In quotes, it is a name like any other.
+    return folders.map((folder) => walk(folder, `./${text}`));
+  }
   const [, rest] = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)(.*)$/s.exec(text) ?? [];
   if (rest !== undefined) {
     return home === null || rest.includes("$") ? [] : [walk(home, `.${rest}`)];
@@ -130,8 +134,26 @@ function followLinks(file: string, depth = 0): string {
 
 /** A write by a command that neither the project nor `/undo` covers. */
 export function assessWrite(target: ShellWord, context: Context): Risk | null {
+  const paths = pathsOf(target, context);
+  // However `..$a/b` is filled in, it mostly leads up.
+  const shortest = target.text.replace(/\$(?:\w+|\{[^{}]*\})/g, "");
+  if (paths.length === 0 && /^\.\.(?:\/|$)/.test(shortest)) {
+    return assessWrite(
+      { ...target, text: shortest, raw: shortest, isFixed: true },
+      context,
+    );
+  }
+  // Of `~/a/$b`, the folder is known.
+  const [, folder] = /^(.*\/)[^/]*?[$`]/s.exec(target.text) ?? [];
+  const known =
+    paths.length > 0 || folder === undefined || /[$`]/.test(folder.slice(5))
+      ? paths
+      : pathsOf(
+          { ...target, text: folder, raw: folder, isFixed: true },
+          context,
+        );
   return worst(
-    pathsOf(target, context).map((file) => {
+    known.map((file) => {
       if (/^\/dev\/(?:null|std\w+|tty|fd\/\d+)$/.test(file)) {
         return null;
       }

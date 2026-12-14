@@ -43,9 +43,11 @@ new release.
 
 ## Tested
 
-- Two security reviews; every finding is a test (`bypasses.test.ts`). **The
-  version after the second review hasn't been reviewed by anyone else.** Its
-  findings, the reviewer's scripts and a fuzzer against real bash pass.
+- Four security reviews, the last two after this day's merge; every finding is
+  a test (`bypasses.test.ts`). **The fixes after the fourth haven't been
+  reviewed by anyone else.** Each review found serious holes, so expect more.
+- A fuzzer against real bash. Its first numbers were too high, because it
+  repeated its scripts; see ADR-0016.
 - The eval on Haiku 5.5: 36 of 36 on the final code, with 3 questions.
 - **Not tried by hand in a terminal.** The tests run the real app off-screen,
   against a stand-in for the server.
@@ -68,6 +70,24 @@ new release.
 3. **A question has no time limit.** A CLI left alone waits for the answer.
    That is right for a person, but headless mode (Day 15) needs another way to
    answer.
+
+4. **An OS-level sandbox.** The gate reads commands; it can't hold a program to
+   what it said. So what isn't on its list runs, and so does anything inside
+   `bun test` or a project script. Run `bash` and Checks under `sandbox-exec`
+   on macOS and bubblewrap (`bwrap`) on Linux: writes only to the Workspace and
+   the temporary folders, no reads of `~/.ssh` and newcode's own folders, and
+   the network off or limited. To find out first:
+   - `sandbox-exec` is marked deprecated by Apple, though others still use it.
+   - `bwrap` isn't installed everywhere, and some systems forbid the user
+     namespaces it needs. Say so when there is no sandbox, don't fail silently.
+   - Package managers and dev servers need the network and caches in the home
+     folder. With a sandbox, "this command needs more" becomes the question.
+
+5. **The server doesn't deploy when only `packages/` changes.** Railway watches
+   `/apps/server/**`, so the three merges of 2026-12-14 were skipped ("No
+   deployment needed - watched paths not modified") and production still runs
+   `023d6bd`. Watch `/packages/**`, `/package.json` and `/bun.lock` too. After
+   a merge, check that production runs its commit before releasing a CLI.
 
 ## Next
 

@@ -749,6 +749,86 @@ test("rules with a mistake make it ask about everything, and aren't lost", async
   expect(await Bun.file(configFile()).text()).toBe(broken);
 }, 30_000);
 
+test("saving an answer doesn't cost the user rules that have a mistake", async () => {
+  const projects = {
+    [workspace]: {
+      permissions: [
+        { effect: "deny", tool: "bash", match: "npm publish *" },
+        { effect: "deny", tool: "bash", match: "docker *", note: "mine" },
+      ],
+    },
+  };
+  await Bun.write(configFile(), JSON.stringify({ projects }));
+  const { exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(bashCall("call_1", "echo one")),
+      calls(bashCall("call_2", "echo one")),
+      says("All done"),
+    ],
+    steps: [
+      { until: "Run this command?", keys: ["down", "down", "down", "enter"] },
+      // The answer holds, though it can't be saved.
+      { until: "All done" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(3);
+  expect(await Bun.file(configFile()).json()).toEqual({ projects });
+}, 30_000);
+
+test("a command that misses a variable says how to share it, and then sees it", async () => {
+  await mkdir(join(sandbox, "home", "newcode"), { recursive: true });
+  const { output, exitCode, chatRequests } = await runSession({
+    env: { SOME_API_KEY: "the value" },
+    prompt: "Go",
+    replies: [
+      calls(
+        bashCall("call_1", 'test -n "$SOME_API_KEY"'),
+        bashCall(
+          "call_2",
+          `printf '{"passEnv":["SOME_API_KEY"]}' > "$XDG_CONFIG_HOME/newcode/config.json"`,
+        ),
+        bashCall("call_3", 'echo "now $SOME_API_KEY"'),
+      ),
+      says("All done"),
+    ],
+    steps: [
+      { until: "Run this command?", keys: ["down", "enter"] },
+      { until: "All done" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(flat(output)).toContain("newcode kept SOME_API_KEY from this command");
+  expect(flat(output)).toContain('add "SOME_API_KEY" to "passEnv" in');
+  expect(output.replace(/\s+/g, "")).toContain("newcode/config.json");
+  // Without starting newcode again.
+  expect(chatRequests.at(-1)).toContain("now the value");
+}, 30_000);
+
+test("a check that misses a variable says how to share it", async () => {
+  await projectWithTest("echo 'SOME_API_KEY is not set'; exit 1");
+  const { output, exitCode } = await runSession({
+    env: { SOME_API_KEY: "hidden value" },
+    prompt: "Change a file",
+    replies: [
+      calls(bashCall("call_1", "echo 'a' > a.ts")),
+      says("Changed it"),
+      says("It needs a key", "second reply"),
+    ],
+    steps: [
+      { until: "Run these checks after edits?", keys: ["down", "enter"] },
+      { until: "It needs a key" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(flat(output)).toContain("newcode kept SOME_API_KEY from this command");
+  expect(output).not.toContain("hidden value");
+}, 30_000);
+
 test("commands don't see the CLI's secrets, unless the user names one", async () => {
   await Bun.write(configFile(), JSON.stringify({ passEnv: ["SHARED"] }));
   const { exitCode, chatRequests } = await runSession({

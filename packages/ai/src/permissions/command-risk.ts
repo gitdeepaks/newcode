@@ -16,7 +16,12 @@ import {
   putUnknown,
   valuesOf,
 } from "./options";
-import { readShell, type ShellCommand, type ShellWord } from "./read-shell";
+import {
+  plain,
+  readShell,
+  type ShellCommand,
+  type ShellWord,
+} from "./read-shell";
 import {
   ask,
   assessWrite,
@@ -29,7 +34,7 @@ import {
   UNKNOWN,
   worst,
 } from "./risk";
-import { type Earlier, fillIn, isSet } from "./variables";
+import { type Earlier, fillIn, isSet, withoutPrefix } from "./variables";
 
 export { assessChangedFile, type Place, type Risk } from "./risk";
 
@@ -54,6 +59,9 @@ export type AssessedCommand = {
 
 const MAX_DEPTH = 10;
 
+/** How much may be worked out for one script. It takes less than a second. */
+const MAX_WORK = 200_000;
+
 /** The longest command that the user can be shown in full. */
 const MAX_EXACT_CHARS = 500;
 
@@ -62,18 +70,23 @@ export function assessScript(
   script: string,
   place: Place,
 ): AssessedCommand[] | null {
-  const assessed = assessIn(script, {
+  const context: Context = {
     ...place,
     folders: [place.root],
     everywhere: [place.root],
     earlier: [],
     input: null,
     depth: 0,
+    budget: { left: MAX_WORK },
     seen: nothingSeen(),
     assessWords,
     assessNested,
-  });
-  return assessed?.commands ?? null;
+  };
+  const assessed = assessIn(script, context);
+  // What was left out because of the limit could have been the worst of it.
+  return assessed === null || context.budget.left <= 0
+    ? null
+    : assessed.commands;
 }
 
 const nothingSeen = (): Context["seen"] => ({
@@ -88,13 +101,19 @@ const isHeader = ({ words }: ShellCommand) =>
 
 /** After these, the same text may do something else. */
 const CHANGES_MEANING =
-  /^(?:function|alias|unalias|export|declare|typeset|local|readonly|unset|read|source|\.|eval|enable|hash)$/;
+  /^(?:function|for|alias|unalias|export|declare|typeset|local|readonly|unset|read|mapfile|readarray|getopts|source|\.|eval|enable|hash|shopt)$/;
 
-const changesMeaning = ({ words: [first, second] }: Earlier) =>
-  first !== undefined &&
-  (isAssignment(first) ||
-    CHANGES_MEANING.test(first.text) ||
-    (first.text === "git" && /^(?:config|remote)$/.test(second?.text ?? "")));
+function changesMeaning({ words }: Earlier): boolean {
+  const [first, second] = withoutPrefix(words);
+  return (
+    (words[0] !== undefined && isAssignment(words[0])) ||
+    (first !== undefined &&
+      (CHANGES_MEANING.test(first.text) ||
+        (first.text === "printf" && second?.text.startsWith("-v") === true) ||
+        (first.text === "git" &&
+          /^(?:config|remote)$/.test(second?.text ?? ""))))
+  );
+}
 
 function assessIn(script: string, context: Context) {
   const read = context.depth > MAX_DEPTH ? null : readShell(script);
@@ -110,11 +129,47 @@ function assessIn(script: string, context: Context) {
     : first;
 }
 
+/**
+ * In `D=a x="$(b)"`, bash sets `D` before it runs `b`, which is read first.
+ * So what `b` sees includes the variables of the command that it is in.
+ */
+const settingsAround = (
+  { shells }: ShellCommand,
+  after: readonly ShellCommand[],
+): Earlier[] =>
+  after
+    .filter((other) => other.shells.length < shells.length)
+    .map(({ words }) => words.filter(isAssignment))
+    .filter((words) => words.length > 0)
+    .map((words) => ({ ...SETTINGS, words, isCertain: false }));
+
+/** What isn't a command of the script, but sets variables like one. */
+const SETTINGS = {
+  writesTo: [],
+  input: null,
+  isFed: false,
+  runsLater: false,
+  isCertain: true,
+};
+
+/** Whether what a command sets can be seen by another, in a subshell or not. */
+const isAround = (other: ShellCommand, { shells }: ShellCommand) =>
+  other.shells.every((shell, index) => shell === shells[index]);
+
+/** Whether a command surely ran before a later one, and set what it says. */
+const isCertain = (other: ShellCommand, command: ShellCommand) =>
+  (other.list === command.list || !(other.isMaybe || other.isDeferred)) &&
+  // If a file can't be opened, nothing is set.
+  other.writesTo.length === 0 &&
+  other.readsFrom.length === 0 &&
+  isAround(other, command);
+
 function assessAll(read: readonly ShellCommand[], context: Context) {
   const whereabouts = trackFolders(context);
   const commands = read.flatMap((command, index): AssessedCommand[] => {
     const seen = nothingSeen();
-    const { input, isInputFixed, isDeferred } = command;
+    const { input, isInputFixed, words } = command;
+    const runsLater = command.isDeferred || words[0]?.text === "trap";
     const here: Context = {
       ...context,
       folders: whereabouts.of(command),
@@ -126,13 +181,27 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
               raw: `"${input}"`,
               isFixed: isInputFixed,
               isPattern: false,
+              splits: false,
             },
       seen,
       earlier: [
         ...context.earlier,
-        ...(isDeferred
-          ? read.filter((other) => other !== command)
-          : read.slice(0, index)),
+        ...(runsLater ? read : read.slice(0, index)).flatMap(
+          (other, at): Earlier[] =>
+            other === command
+              ? []
+              : [
+                  {
+                    words: other.words,
+                    writesTo: other.writesTo,
+                    input: other.input,
+                    isFed: other.isFed,
+                    runsLater: other.isDeferred,
+                    isCertain: at < index && isCertain(other, command),
+                  },
+                ],
+        ),
+        ...settingsAround(command, read.slice(index + 1)),
       ],
     };
     if (isHeader(command)) {
@@ -181,10 +250,13 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
 
 function forEachVariant(
   words: Args,
-  { earlier }: Context,
+  context: Context,
   assess: (words: Args) => Risk | null,
 ): Risk | null {
-  const variants = fillIn(words, earlier);
+  const variants = fillIn(words, context);
+  if (variants === null && /^(?:echo|printf)$/.test(words[0]?.text ?? "")) {
+    return null;
+  }
   return variants === null
     ? ask("is too complex for newcode to read")
     : worst(variants.map(assess));
@@ -205,6 +277,8 @@ function showsVariables({ text }: ShellWord, { earlier }: Context): boolean {
 
 // Folders ---------------------------------------------------------------------
 
+const MAX_FOLDERS = 64;
+
 const union = (...lists: readonly (readonly string[])[]) => [
   ...new Set(lists.flat()),
 ];
@@ -213,35 +287,50 @@ const union = (...lists: readonly (readonly string[])[]) => [
  * Follows a script's `cd`s. Where one may not have worked, or may not have
  * run, the script may be in the old folder or in the new one.
  */
-function trackFolders({ root, folders: start, everywhere }: Context) {
+function trackFolders({ root, folders: start, everywhere, budget }: Context) {
   type Where = {
+    /** The list that `now` is about. */
+    list: number;
     /** For a command that runs only if the one before it worked. */
     now: readonly string[];
     /** For any other. */
     later: readonly string[];
   };
-  const outermost: Where = { now: start, later: start };
+  const outermost: Where = { list: 0, now: start, later: start };
   const inSubshells = new Map<number, Where>();
   let hasMoved = false;
   let visited = union(start, everywhere);
 
-  function whereIs({ shells, isAfterSuccess }: ShellCommand): Where {
+  function whereIs({ shells, list }: ShellCommand): Where {
     let where = outermost;
     for (const shell of shells) {
-      const folders = isAfterSuccess ? where.now : where.later;
-      const inner = inSubshells.get(shell) ?? { now: folders, later: folders };
-      inSubshells.set(shell, inner);
+      let inner = inSubshells.get(shell);
+      if (inner === undefined) {
+        const folders = foldersIn(where, list);
+        inner = { list, now: folders, later: folders };
+        inSubshells.set(shell, inner);
+      }
       where = inner;
     }
+    where.now = foldersIn(where, list);
+    where.list = list;
     return where;
+  }
+  /** In another list, the last `cd` may not have worked. */
+  const foldersIn = (where: Where, list: number) =>
+    where.list === list ? where.now : where.later;
+
+  /** Each `cd` that may fail doubles them, so there has to be an end. */
+  function limited(folders: readonly string[]) {
+    if (folders.length > MAX_FOLDERS) {
+      budget.left = 0;
+    }
+    return folders.slice(0, MAX_FOLDERS);
   }
 
   return {
     of(command: ShellCommand): readonly string[] {
       const where = whereIs(command);
-      if (!command.isAfterSuccess) {
-        where.now = where.later;
-      }
       return command.isDeferred ? union(where.now, everywhere) : where.now;
     },
     move(
@@ -253,9 +342,9 @@ function trackFolders({ root, folders: start, everywhere }: Context) {
       const known = targets.filter((target) => target !== null);
       const isKnown = known.length === targets.length;
       // Only bash knows where: go by every folder the script has been in.
-      const next = isKnown
-        ? known
-        : union(known, [root], where.now, where.later);
+      const next = limited(
+        isKnown ? known : union(known, [root], where.now, where.later),
+      );
       const isCertain =
         !command.isMaybe &&
         isPlain(command) &&
@@ -263,9 +352,11 @@ function trackFolders({ root, folders: start, everywhere }: Context) {
         known.length === 1 &&
         isKnown &&
         known.every(isFolder);
-      where.later = isCertain ? next : union(where.later, where.now, next);
+      where.later = isCertain
+        ? next
+        : limited(union(where.later, where.now, next));
       where.now = next;
-      visited = union(visited, next);
+      visited = limited(union(visited, next));
       hasMoved ||= where === outermost;
     },
     /** Where the script leaves whoever runs it in place, if elsewhere. */
@@ -320,11 +411,18 @@ const HOLDS_COMMAND =
 const GIVES_GIT_SETTINGS =
   /^GIT_CONFIG(?:_(?:COUNT|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|PARAMETERS))?\+?=(?!(?:\/dev\/null)?$)/;
 
+/** Bash runs what is in these, or the file that they name. */
+const RUNS_BY_ITSELF =
+  /^(?:PS4\+?=[\s\S]*(?:\$\(|`|\uE000|\uE001)|BASH_ENV\+?=.)/;
+
 export function assessAssignments(words: Args, context: Context): Risk | null {
   return worst(
     words.map(({ text }) => {
       if (GIVES_GIT_SETTINGS.test(text)) {
         return ask("can make git run other commands");
+      }
+      if (RUNS_BY_ITSELF.test(text)) {
+        return ask(UNKNOWN);
       }
       const command = HOLDS_COMMAND.exec(text)?.[1];
       return command === undefined
@@ -354,7 +452,7 @@ const withSettings = (settings: Args, context: Context): Context =>
     ? context
     : {
         ...context,
-        earlier: [...context.earlier, { words: settings, writesTo: [] }],
+        earlier: [...context.earlier, { ...SETTINGS, words: settings }],
       };
 
 function assessCommand(words: Args, context: Context): Risk | null {
@@ -452,14 +550,17 @@ function assessXargs(
     : assessWords(putUnknown(words, marker.text), context);
 }
 
+const GNU_NAME =
+  /^g(rm|rmdir|unlink|shred|truncate|sed|find|xargs|env|cp|mv|ln|dd|tee|tar|install|chmod|chown|chgrp|kill|nice|nohup|stdbuf|time|timeout)$/;
+
 /** The program a word starts, if that is known. */
 function nameOf(word: ShellWord, { earlier }: Context): string | null {
   if (word.isPattern) {
     return null;
   }
   if (word.isFixed) {
-    // macOS finds `RM` too.
-    return path.basename(word.text).toLowerCase();
+    // macOS finds `RM` too. Homebrew calls GNU's programs `grm` and the like.
+    return path.basename(word.text).toLowerCase().replace(GNU_NAME, "$1");
   }
   // `HOME` is a folder, unless the script made it something else.
   const [, rest] =
@@ -478,7 +579,14 @@ function assessNested(
   context: Context,
   isInPlace = false,
 ): Risk | null {
-  const assessed = assessIn(script, { ...context, depth: context.depth + 1 });
+  const assessed = assessIn(plain(script), {
+    ...context,
+    // Another shell only gets the variables that are exported.
+    earlier: isInPlace
+      ? context.earlier
+      : context.earlier.map((command) => ({ ...command, isCertain: false })),
+    depth: context.depth + 1,
+  });
   if (assessed === null) {
     return ask("is too complex for newcode to read");
   }
@@ -520,13 +628,11 @@ const WRAPPERS: Record<string, Wrapper | undefined> = {
   nohup: {},
   setsid: { flags: "c f w ctty fork wait" },
   time: TIME,
-  gtime: TIME,
   nice: { values: "n adjustment", flags: "0 1 2 3 4 5 6 7 8 9" },
   ionice: { values: "c n class classdata", flags: "t ignore" },
   caffeinate: { values: "t w", flags: "d i m s u" },
   stdbuf: { values: "i o e input output error" },
   timeout: TIMEOUT,
-  gtimeout: TIMEOUT,
   xargs: {
     values:
       "I J R S n P L s d E a max-args max-procs max-lines max-chars delimiter arg-file",

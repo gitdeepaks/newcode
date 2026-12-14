@@ -157,7 +157,16 @@ function combine(
       return { effect: "deny", text, reason: risk.reason };
     }
     if (risk !== null) {
-      questions.set(text, { text, reason: risk.reason, canRemember });
+      // The same command can run in two places, where it does something else.
+      const same = questions.get(text);
+      questions.set(text, {
+        text,
+        reason:
+          same === undefined || same.reason.includes(risk.reason)
+            ? (same?.reason ?? risk.reason)
+            : `${same.reason}, and ${risk.reason}`,
+        canRemember: canRemember && same?.canRemember !== false,
+      });
     }
   }
   return questions.size === 0

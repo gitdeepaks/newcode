@@ -47,14 +47,14 @@ export function createTurnChecker({
   checkpoints,
   allow,
   timeLimitMs = CHECKS_TIME_LIMIT_MS,
-  passEnv = [],
+  getPassEnv = () => [],
 }: {
   workspaceRoot: string;
   checkpoints: Pick<Checkpoints, "recordCheck" | "turnChanges">;
   allow: AllowChecks;
   timeLimitMs?: number;
   /** Variables of the user's environment the checks may see, by name. */
-  passEnv?: readonly string[];
+  getPassEnv?: () => readonly string[];
 }) {
   /** What the last result was about, so it isn't checked twice. */
   let checked = { turnId: "", version: 0 };
@@ -89,7 +89,7 @@ export function createTurnChecker({
         cwd: path.join(workspaceRoot, check.folder),
         timeoutMs,
         signal,
-        passEnv,
+        passEnv: getPassEnv(),
       }),
     );
     const run: CheckRun = {
@@ -187,11 +187,11 @@ export function createTurnChecker({
 function readResult(
   { kind, argv }: FoundCheck,
   result: CommandEnd,
-): Pick<CheckRun, "outcome" | "tests" | "problems" | "output"> {
+): Pick<CheckRun, "outcome" | "tests" | "problems" | "output" | "missingEnv"> {
   if (result.ended !== "exited") {
     return { outcome: result.ended, tests: null, problems: null, output: "" };
   }
-  const { exitCode, output } = result;
+  const { exitCode, output, missing } = result;
   // A `check` script can run tests too, but is judged by its exit code.
   const tests = kind === "test" ? countTests(output) : null;
   if (kind === "test") {
@@ -212,5 +212,11 @@ function readResult(
   }
   const problems =
     tests !== null && tests.failed > 0 ? tests.failed : countErrors(output);
-  return { outcome: "failed", tests, problems, output: usefulOutput(output) };
+  return {
+    outcome: "failed",
+    tests,
+    problems,
+    output: usefulOutput(output),
+    ...(missing === null ? {} : { missingEnv: missing }),
+  };
 }

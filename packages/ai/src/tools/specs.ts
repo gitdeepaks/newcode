@@ -265,6 +265,11 @@ export const bashOutput = z.object({
   exitCode: z.number().int(),
   truncated: z.boolean(),
   timedOut: z.boolean(),
+  /**
+   * Variables newcode kept from a command that seems to have failed for lack
+   * of them. Empty if it isn't clear which.
+   */
+  missingEnv: z.array(z.string()).optional(),
 });
 
 export type BashInput = z.infer<typeof bashInput>;

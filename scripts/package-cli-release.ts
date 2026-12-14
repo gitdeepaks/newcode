@@ -1,4 +1,5 @@
-import { cp, mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
 
@@ -54,6 +55,52 @@ async function assertExists(path: string, label: string) {
   }
 }
 
+/** What the build leaves out of the bundle; see `apps/cli/scripts/build.ts`. */
+const UNBUNDLED = [
+  "@opentui/core",
+  "@opentui/react",
+  "@vscode/ripgrep",
+  "react",
+  "react-reconciler",
+  "web-tree-sitter",
+];
+
+/** The versions that this was tested with, from `bun.lock`. */
+async function lockedVersions() {
+  const lock = await Bun.file(join(root, "bun.lock")).text();
+  return Object.fromEntries(
+    UNBUNDLED.map((name) => {
+      const entry = `"${name}": ["${name}@`;
+      const start = lock.indexOf(entry);
+      if (start === -1) {
+        throw new Error(`${name} is not in bun.lock`);
+      }
+      const from = start + entry.length;
+      return [name, lock.slice(from, lock.indexOf('"', from))];
+    }),
+  );
+}
+
+/** Starts the packaged CLI, and its ripgrep, away from this repository. */
+async function smokeTest() {
+  const elsewhere = await mkdtemp(join(tmpdir(), "newcode-release-"));
+  try {
+    const app = join(elsewhere, "newcode");
+    await cp(stageDir, app, { recursive: true, verbatimSymlinks: true });
+    const help = await $`${join(app, "bin", "newcode")} --help`
+      .cwd(elsewhere)
+      .text();
+    if (!help.includes("Usage: newcode")) {
+      throw new Error("The packaged CLI doesn't start");
+    }
+    await $`bun -e ${'const { rgPath } = await import("@vscode/ripgrep"); process.exit(Bun.spawnSync([rgPath, "--version"]).exitCode);'}`
+      .cwd(app)
+      .quiet();
+  } finally {
+    await rm(elsewhere, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const artifact = `newcode-${platformName()}-${archName()}.tar.gz`;
   const artifactPath = join(releaseDir, artifact);
@@ -77,13 +124,7 @@ async function main() {
         bin: {
           newcode: "./bin/newcode",
         },
-        dependencies: {
-          "@opentui/core": "0.2.2",
-          "@opentui/react": "0.2.2",
-          react: "^19.2.4",
-          "react-reconciler": "^0.32.0",
-          "web-tree-sitter": "0.25.10",
-        },
+        dependencies: await lockedVersions(),
       },
       null,
       2,
@@ -92,6 +133,7 @@ async function main() {
 
   await $`chmod +x ${join(stageDir, "bin", "newcode")}`;
   await $`bun install --production --cwd ${stageDir}`;
+  await smokeTest();
   await rm(artifactPath, { force: true });
   await $`tar -czf ${artifactPath} -C ${releaseDir} newcode`;
 

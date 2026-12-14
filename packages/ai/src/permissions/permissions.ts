@@ -3,6 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import type { Place } from "./command-risk";
 import { evaluatePermission, type PermissionQuestion } from "./evaluate";
 import { allowExactly, type GuardedTool, type PermissionRule } from "./rule";
+import { shellEnv } from "./shell-env";
 
 export type PermissionRequest = {
   tool: GuardedTool;
@@ -37,6 +38,7 @@ export function createPermissions({
   remember = () => {},
   neverAsks = false,
   ownDirs = [],
+  getPassEnv = () => [],
 }: {
   workspaceRoot: string;
   /** In order: the last that matches wins. Read again for every call. */
@@ -51,8 +53,10 @@ export function createPermissions({
   neverAsks?: boolean;
   /** Where newcode keeps its settings and snapshots. */
   ownDirs?: readonly string[];
+  /** Variables that `bash` may see besides the usual ones, by name. */
+  getPassEnv?: () => readonly string[];
 }): Permissions {
-  const place: Place = {
+  const place: Omit<Place, "env"> = {
     root: realpathSync(workspaceRoot),
     home: homedir(),
     ownDirs,
@@ -67,7 +71,12 @@ export function createPermissions({
 
   return {
     async check(tool, input) {
-      const permission = evaluatePermission(rules(), place, tool, input);
+      const permission = evaluatePermission(
+        rules(),
+        { ...place, env: shellEnv(getPassEnv()) },
+        tool,
+        input,
+      );
       if (permission.effect === "allow") {
         return;
       }

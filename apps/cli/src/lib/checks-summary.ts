@@ -16,6 +16,8 @@ const MAX_NAMED = 5;
 export type ChecksLine = {
   tone: "passed" | "failed" | "unchecked";
   text: string;
+  /** Variables newcode kept from a check that failed, as in `CheckRun`. */
+  missingEnv?: string[] | undefined;
 };
 
 /**
@@ -51,8 +53,12 @@ export function describeResult(checks: Checks): ChecksLine {
           `${nameCommand(run)} changed ${run.changed.total === 1 ? "1 file" : `${run.changed.total} files`}: ${nameFiles(run.changed, MAX_NAMED)} (/undo puts them back).`,
         ],
   );
+  const kept = runs.flatMap(({ missingEnv }) =>
+    missingEnv === undefined ? [] : [missingEnv],
+  );
   return {
     tone,
+    ...(kept.length === 0 ? {} : { missingEnv: [...new Set(kept.flat())] }),
     text: [
       `${heading(tone, runs)}: ${[...runs].sort(byImportance).map(describeRun).join(" · ")}.`,
       ...changes,

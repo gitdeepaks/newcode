@@ -1,7 +1,15 @@
 import path from "node:path";
 import { type Args, parseOptions, valuesOf } from "./options";
-import type { ShellWord } from "./read-shell";
-import { ask, type Context, deny, type Risk, UNKNOWN, worst } from "./risk";
+import { plain, type ShellWord } from "./read-shell";
+import {
+  ask,
+  assessWrites,
+  type Context,
+  deny,
+  type Risk,
+  UNKNOWN,
+  worst,
+} from "./risk";
 import { type Earlier, fillIn } from "./variables";
 
 /** Commands that run code: shells, interpreters, and scripts by path. */
@@ -17,18 +25,36 @@ const isDownload = ({ words }: Earlier) =>
 const printsDownload = ({ isFixed, text }: ShellWord) =>
   !isFixed && /\b(?:curl|wget)\b/.test(text);
 
-const STDIN = /^(?:-|\/dev\/stdin|\/dev\/fd\/\d+|\/proc\/self\/fd\/\d+)$/;
+/** Also for `/dev/./stdin`. */
+export const isStdin = ({ text }: ShellWord) =>
+  /^(?:-|\/dev\/stdin|\/dev\/fd\/\d+|\/proc\/self\/fd\/\d+)$/.test(
+    path.posix.normalize(text),
+  );
 
-/** Whether a command before this one saved a file by that name. */
+/** These can save what a download before them printed or saved. */
+const PASSES_ON = /^(?:tee|cp|mv|ln|dd|install|unzip|tar|gunzip|gzip|base64)$/;
+
+/**
+ * Whether a command before this one saved a file by that name, or one after
+ * a download did with what it got.
+ */
 function wasDownloaded(file: ShellWord, { earlier }: Context): boolean {
   const name = path.basename(file.text);
-  return earlier.some(
-    (command) =>
-      isDownload(command) &&
-      [...command.words, ...command.writesTo].some(({ text }) =>
+  const first = earlier.findIndex(isDownload);
+  return (
+    first !== -1 &&
+    earlier.slice(first).some((command) => {
+      const { words, writesTo, isFed } = command;
+      const isSaving =
+        isDownload(command) ||
+        isFed ||
+        words.some(({ text }) => PASSES_ON.test(path.basename(text)));
+      return (
+        isSaving &&
         // Also `-ofile`.
-        text.endsWith(name),
-      ),
+        [...words, ...writesTo].some(({ text }) => text.endsWith(name))
+      );
+    })
   );
 }
 
@@ -40,9 +66,12 @@ export function assessScriptFile(
   if (printsDownload(file)) {
     return deny(RUNS_DOWNLOAD);
   }
-  return wasDownloaded(file, context)
-    ? ask("runs a script it just downloaded")
-    : null;
+  if (!wasDownloaded(file, context)) {
+    return null;
+  }
+  // The next download can be another script.
+  context.seen.isOpen = true;
+  return ask("runs a script it just downloaded");
 }
 
 /**
@@ -73,6 +102,7 @@ export const FROM_INPUT: ShellWord = {
   raw: "",
   isFixed: false,
   isPattern: false,
+  splits: true,
 };
 
 /** Code that comes in through a pipe, a file or a here-document. */
@@ -89,7 +119,9 @@ function assessInput(
 
 // Shells ----------------------------------------------------------------------
 
-export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+export const SHELLS = new Set(
+  "sh bash zsh dash ksh mksh ash fish csh tcsh".split(" "),
+);
 
 /** `bash -xc 'script' name`, `bash -s arg` or `bash file arg`. */
 function parseShellArgs(args: Args) {
@@ -114,25 +146,54 @@ function parseShellArgs(args: Args) {
     // `-o pipefail`: the name of the setting is a word of its own.
     index += 1 + (text.match(/o/gi)?.length ?? 0);
   }
-  return { takesScript, readsInput, first: args[index] };
+  return {
+    takesScript,
+    readsInput,
+    first: args[index],
+    rest: args.slice(index + 1),
+  };
 }
 
+const word = (text: string): ShellWord => ({
+  text,
+  raw: text,
+  isFixed: true,
+  isPattern: false,
+  splits: false,
+});
+const SET = word("set");
+const DASHES = word("--");
+const NO_FILES = {
+  writesTo: [],
+  input: null,
+  isFed: false,
+  runsLater: false,
+  isCertain: true,
+};
+
 export function assessShell(args: Args, context: Context): Risk | null {
-  const { takesScript, readsInput, first } = parseShellArgs(args);
+  const { takesScript, readsInput, first, rest } = parseShellArgs(args);
   if (first === FROM_INPUT) {
     return assessShellInput({ ...context, input: null });
   }
   if (takesScript) {
-    return first === undefined ? null : assessCode([first], context);
+    // The first one after the script is `$0`.
+    const given = { words: [SET, DASHES, ...rest.slice(1)], ...NO_FILES };
+    return first === undefined
+      ? null
+      : assessCode([first], {
+          ...context,
+          earlier: [...context.earlier, given],
+        });
   }
-  return first === undefined || readsInput || STDIN.test(first.text)
+  return first === undefined || readsInput || isStdin(first)
     ? assessShellInput(context)
     : assessSourceFile(first, context);
 }
 
 function assessShellInput(context: Context): Risk | null {
   const risk = assessInput(context, (input) => {
-    const variants = fillIn([input], context.earlier);
+    const variants = fillIn([input], context);
     return variants === null
       ? ask(UNKNOWN)
       : worst(variants.map((words) => assessCode(words, context)));
@@ -147,17 +208,21 @@ function assessSourceFile(file: ShellWord, context: Context): Risk | null {
 }
 
 /** `source file` and `. file`. */
-export function assessSource([file]: Args, context: Context): Risk | null {
+export function assessSource(args: Args, context: Context): Risk | null {
+  const [file] = withoutDashes(args);
   if (file === undefined) {
     return null;
   }
-  return STDIN.test(file.text)
+  return isStdin(file)
     ? assessShellInput(context)
     : assessSourceFile(file, context);
 }
 
 export const assessEval = (args: Args, context: Context): Risk | null =>
-  assessCode(args, context, true);
+  assessCode(withoutDashes(args), context, true);
+
+const withoutDashes = (args: Args): Args =>
+  args[0]?.text === "--" ? args.slice(1) : args;
 
 // Interpreters ----------------------------------------------------------------
 
@@ -182,12 +247,24 @@ const RISKY_CODE =
 
 /** A quick look, not an analysis. */
 export const assessCodeText = (code: string): Risk | null =>
-  RISKY_CODE.test(code)
+  RISKY_CODE.test(plain(code))
     ? ask("runs code that deletes files or starts other commands")
     : null;
 
 export const assessCodeInput = (context: Context): Risk | null =>
-  assessInput(context, ({ text }) => assessCodeText(text));
+  assessInput(context, (input) =>
+    printsDownload(input) ? deny(RUNS_DOWNLOAD) : assessCodeText(input.text),
+  );
+
+/** A program that names newcode's own folders probably changes them. */
+function namesOwnFolder(words: Args, { ownDirs, home }: Context): boolean {
+  const names = ownDirs.map((folder) =>
+    home !== null && folder.startsWith(home + path.sep)
+      ? path.relative(home, folder)
+      : folder,
+  );
+  return words.some(({ text }) => names.some((name) => text.includes(name)));
+}
 
 /** Undefined if `name` is no interpreter. */
 export function assessInterpreter(
@@ -202,11 +279,31 @@ export function assessInterpreter(
   const [, { code, values }] = found;
   const start = args.findIndex(({ text }) => code.test(text));
   if (start !== -1) {
-    return assessCodeText(
-      [...args.slice(start), ...(context.input === null ? [] : [context.input])]
-        .map(({ text }) => text)
-        .join("\n"),
-    );
+    const given = [
+      ...args.slice(start),
+      ...(context.input === null ? [] : [context.input]),
+    ];
+    // `perl -pi -e …` changes the files it is given.
+    const changesFiles =
+      /^(?:perl|ruby)$/.test(name) &&
+      args.some(({ text }) => /^-[a-zA-Z0-9]*i/.test(text));
+    return worst([
+      given.some(printsDownload) ? deny(RUNS_DOWNLOAD) : null,
+      namesOwnFolder(args, context)
+        ? ask("can change newcode's own settings, such as what it may do")
+        : null,
+      changesFiles
+        ? assessWrites(
+            args.filter(
+              ({ text }, index) =>
+                !text.startsWith("-") &&
+                !code.test(args[index - 1]?.text ?? ""),
+            ),
+            context,
+          )
+        : null,
+      assessCodeText(given.map(({ text }) => text).join("\n")),
+    ]);
   }
   const options = parseOptions(args, { values, stopsAtOperand: true });
   if (name.startsWith("python") && valuesOf(options, "m").length > 0) {
@@ -217,9 +314,7 @@ export function assessInterpreter(
   if (file === FROM_INPUT) {
     return ask(UNKNOWN);
   }
-  return file === undefined || STDIN.test(file.text)
+  return file === undefined || isStdin(file)
     ? assessCodeInput(context)
     : assessScriptFile(file, context);
 }
-
-export const isStdin = ({ text }: ShellWord) => STDIN.test(text);

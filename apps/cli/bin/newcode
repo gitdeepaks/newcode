@@ -2,4 +2,11 @@
 // Those flags are a safety measure: without them Bun loads `.env` and
 // `bunfig.toml` from the folder newcode is started in, so a cloned repository
 // could run code, or point newcode at another config, before the first prompt.
-import "../dist/index.js";
+// Bun before 1.3.3 ignores the first flag without a word, so it isn't enough.
+if (!Bun.semver.satisfies(Bun.version, ">=1.3.3")) {
+  console.error(
+    `newcode needs Bun 1.3.3 or newer, and this is ${Bun.version}. Run "bun upgrade".`,
+  );
+  process.exit(1);
+}
+await import("../dist/index.js");

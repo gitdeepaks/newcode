@@ -68,12 +68,15 @@ export type RunTool = {
 export function createRunTool({
   workspaceRoot,
   mode,
-  passEnv = [],
+  getPassEnv = () => [],
 }: {
   workspaceRoot: string;
   mode: Mode;
-  /** Variables of the user's environment that `bash` may see, by name. */
-  passEnv?: readonly string[];
+  /**
+   * Variables of the user's environment that `bash` may see, by name. Read for
+   * each command, so the user can add one without starting again.
+   */
+  getPassEnv?: () => readonly string[];
 }): RunTool {
   const root = realpathSync(workspaceRoot);
   const toolHandlers = getCodingToolHandlersForMode(mode);
@@ -97,7 +100,7 @@ export function createRunTool({
       throw new Error(`Tool ${name} is not available in ${mode} mode`);
     }
 
-    return toolHandler(root, input, { passEnv });
+    return toolHandler(root, input, { passEnv: getPassEnv() });
   }
 
   return runTool;
@@ -154,7 +157,7 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   mode,
   checkpoints,
   permissions,
-  passEnv = [],
+  getPassEnv = () => [],
   getAddToolOutput,
 }: {
   workspaceRoot: string;
@@ -163,7 +166,7 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   checkpoints: Checkpoints;
   /** Asked before each tool runs. */
   permissions: Permissions;
-  passEnv?: readonly string[];
+  getPassEnv?: () => readonly string[];
   getAddToolOutput: () => ChatAddToolOutputFunction<UI_MESSAGE>;
 }): ChatOnToolCallCallback<UI_MESSAGE> {
   const runTool = createGuardedRunTool({
@@ -171,7 +174,7 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
     mode,
     checkpoints,
     permissions,
-    passEnv,
+    getPassEnv,
   });
 
   return async function onToolCall({ toolCall }) {

@@ -256,14 +256,15 @@ The simplest release path is the manual GitHub Actions workflow in `.github/work
 
 To publish a release:
 
-1. Push your changes to GitHub.
-2. Open the repository on GitHub.
-3. Go to **Actions**.
-4. Choose **Release CLI**.
-5. Click **Run workflow**.
-6. Enter a tag like `v0.1.0`.
-7. Enter the deployed API URL to embed in the CLI, for example `https://api.example.com`.
-8. Run the workflow.
+1. Merge your changes to `master` and wait for CI.
+2. Deploy the server first, and check that it runs that commit. An older server can reject what a newer CLI sends.
+3. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
+4. Fill in:
+   - the tag, like `v0.2.0`
+   - the deployed API URL, like `https://api.example.com`
+   - the Clerk Frontend API URL (`CLERK_FRONTEND_API`) and OAuth client id (`CLERK_OAUTH_CLIENT_ID`) of the instance that the deployed server uses. They end up in the CLI, so they aren't secrets. Never enter the Clerk secret key.
+   - the redirect URI, which is right as it is unless you changed it in Clerk
+5. Run the workflow. Each build starts the packaged CLI before it is uploaded.
 
 The workflow builds and publishes these release assets:
 
@@ -277,7 +278,7 @@ newcode-linux-x64.tar.gz
 If you want to build a single release tarball locally instead, run this from the repository root:
 
 ```bash
-SERVER_URL=<deployed-api-url> bun run package:cli-release
+SERVER_URL=<deployed-api-url> CLERK_FRONTEND_API=<url> CLERK_OAUTH_CLIENT_ID=<id> bun run package:cli-release
 ```
 
 This writes a platform-specific artifact to `release/`, for example:
@@ -349,7 +350,7 @@ newcode asks before the agent runs a command that deletes files, discards work o
 
 - `/permissions` shows what you allowed and takes it back.
 - `newcode --yolo` never asks. A few commands are refused even then, such as `sudo` or deleting your home folder.
-- Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. To pass one on, add its name to `passEnv`.
+- Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins. newcode never reads permissions from a project's files.
 

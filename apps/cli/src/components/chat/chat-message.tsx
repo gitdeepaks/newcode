@@ -10,6 +10,7 @@ import {
   type UIMessage,
 } from "ai";
 import {
+  bashOutput,
   type CodingModelId,
   checksSchema,
   getCodingModel,
@@ -21,6 +22,7 @@ import {
   describeChecks,
   describeResult,
 } from "../../lib/checks-summary";
+import { describeMissingEnv } from "../../lib/env-hint";
 import { getMarkdownSyntaxStyle } from "../../lib/markdown-style";
 import { getModeColor } from "../../lib/mode-style";
 import { describeCutOff, unfinishedToolCall } from "../../lib/reply-cut-off";
@@ -250,18 +252,24 @@ function ChecksPart({ data }: { data: unknown }) {
   if (!checks.success) {
     return null;
   }
-  const { tone, text } = describeResult(checks.data);
+  const line = describeResult(checks.data);
   return (
     <ChecksLineText
       line={{
-        tone,
-        text: checks.data.sentBack ? `${text} Sent back to fix.` : text,
+        ...line,
+        text: checks.data.sentBack
+          ? `${line.text} Sent back to fix.`
+          : line.text,
       }}
     />
   );
 }
 
-function ChecksLineText({ line: { tone, text } }: { line: ChecksLine }) {
+function ChecksLineText({
+  line: { tone, text, missingEnv },
+}: {
+  line: ChecksLine;
+}) {
   const theme = useTheme();
   const color = {
     passed: theme.success,
@@ -269,9 +277,12 @@ function ChecksLineText({ line: { tone, text } }: { line: ChecksLine }) {
     unchecked: theme.warn,
   }[tone];
   return (
-    <text fg={color} wrapMode="word" selectable>
-      {text}
-    </text>
+    <box flexDirection="column">
+      <text fg={color} wrapMode="word" selectable>
+        {text}
+      </text>
+      <MissingEnvHint names={missingEnv} />
+    </box>
   );
 }
 
@@ -370,15 +381,22 @@ function ToolPart({
       );
     case "output-available":
       return (
-        <ToolLine
-          color={theme.textMuted}
-          summary={formatToolSummary({
-            name,
-            state: part.state,
-            input: part.input,
-            output: part.output,
-          })}
-        />
+        <box flexDirection="column">
+          <ToolLine
+            color={theme.textMuted}
+            summary={formatToolSummary({
+              name,
+              state: part.state,
+              input: part.input,
+              output: part.output,
+            })}
+          />
+          {name === "bash" ? (
+            <MissingEnvHint
+              names={bashOutput.safeParse(part.output).data?.missingEnv}
+            />
+          ) : null}
+        </box>
       );
     case "output-error":
       return (
@@ -404,6 +422,16 @@ function ToolPart({
         />
       );
   }
+}
+
+/** What a failed command seems to miss, and how to share it. */
+function MissingEnvHint({ names }: { names: readonly string[] | undefined }) {
+  const theme = useTheme();
+  return names === undefined ? null : (
+    <text fg={theme.warn} wrapMode="word" selectable>
+      {describeMissingEnv(names)}
+    </text>
+  );
 }
 
 function ToolLine({ color, summary }: { color: string; summary: string }) {

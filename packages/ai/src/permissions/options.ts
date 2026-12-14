@@ -3,12 +3,19 @@ import type { ShellWord } from "./read-shell";
 /** The words after a command's name. */
 export type Args = readonly ShellWord[];
 
+type Given = {
+  name: string;
+  value: ShellWord | null;
+  /** Written with two dashes. */
+  isLong: boolean;
+};
+
 /**
  * A command's options, by name and without their dashes. One letter is a
  * short option. Lists are written as in `"o output"`.
  */
 export type Options = {
-  given: readonly { name: string; value: ShellWord | null }[];
+  given: readonly Given[];
   /** What isn't an option or the value of one. */
   operands: Args;
   /** Whether there is an option that the command's lists don't name. */
@@ -17,10 +24,16 @@ export type Options = {
 
 const namesOf = (list: string) => list.split(" ").filter(Boolean);
 
+type Name = Pick<Given, "name" | "isLong">;
+
+/** `--n` isn't `-n`. */
+const isExactly = ({ name, isLong }: Name, full: string) =>
+  name === full && isLong === full.length > 1;
+
 /** GNU programs and git take the start of a long option for all of it. */
-const isShortFor = (name: string, full: string) =>
-  name === full ||
-  (name.length > 1 && full.length > 1 && full.startsWith(name));
+const isShortFor = (given: Name, full: string) =>
+  isExactly(given, full) ||
+  (given.isLong && full.length > 1 && full.startsWith(given.name));
 
 /** Part of a word, such as the value in `--file=a`. */
 const partOf = (word: ShellWord, text: string): ShellWord => ({
@@ -50,19 +63,20 @@ export function parseOptions(
 ): Options {
   const withValue = namesOf(values);
   const without = namesOf(flags);
-  const given: { name: string; value: ShellWord | null }[] = [];
+  const given: Given[] = [];
   const operands: ShellWord[] = [];
   let hasUnknown = false;
 
-  function takesValue(name: string): boolean {
-    if (withValue.includes(name)) {
+  function takesValue(option: Name): boolean {
+    if (withValue.some((full) => isExactly(option, full))) {
       return true;
     }
-    if (without.includes(name)) {
+    if (without.some((full) => isExactly(option, full))) {
       return false;
     }
-    const isStart = withValue.some((full) => isShortFor(name, full));
-    hasUnknown ||= !isStart && !without.some((full) => isShortFor(name, full));
+    const isStart = withValue.some((full) => isShortFor(option, full));
+    hasUnknown ||=
+      !isStart && !without.some((full) => isShortFor(option, full));
     return isStart;
   }
 
@@ -89,28 +103,30 @@ export function parseOptions(
     if (text.startsWith("--")) {
       const [, name = "", value] =
         /^--([^=]*)(?:=([\s\S]*))?$/.exec(text) ?? [];
-      const needsValue = takesValue(name);
+      const isLong = true;
+      const needsValue = takesValue({ name, isLong });
       if (value !== undefined) {
-        given.push({ name, value: partOf(word, value) });
+        given.push({ name, isLong, value: partOf(word, value) });
       } else if (needsValue) {
-        given.push({ name, value: args[index] ?? null });
+        given.push({ name, isLong, value: args[index] ?? null });
         index += 1;
       } else {
-        given.push({ name, value: null });
+        given.push({ name, isLong, value: null });
       }
       continue;
     }
     for (let at = 1; at < text.length; at += 1) {
       const name = text.charAt(at);
-      if (!takesValue(name)) {
-        given.push({ name, value: null });
+      const isLong = false;
+      if (!takesValue({ name, isLong })) {
+        given.push({ name, isLong, value: null });
         continue;
       }
       const rest = text.slice(at + 1);
       if (rest !== "") {
-        given.push({ name, value: partOf(word, rest) });
+        given.push({ name, isLong, value: partOf(word, rest) });
       } else {
-        given.push({ name, value: args[index] ?? null });
+        given.push({ name, isLong, value: args[index] ?? null });
         index += 1;
       }
       break;
@@ -122,7 +138,7 @@ export function parseOptions(
 /** Whether one of them is given, or could be meant by a shortened name. */
 export function has({ given }: Options, names: string): boolean {
   return namesOf(names).some((full) =>
-    given.some(({ name }) => isShortFor(name, full)),
+    given.some((option) => isShortFor(option, full)),
   );
 }
 
@@ -133,17 +149,22 @@ export function has({ given }: Options, names: string): boolean {
 export function hasExactly({ given }: Options, names: string): boolean {
   const all = namesOf(names);
   // `--no-dry-run` takes `-n` back.
-  const isTakenBack = given.some(({ name }) =>
-    all.some((full) => full.length > 1 && isShortFor(name, `no-${full}`)),
+  const isTakenBack = given.some((option) =>
+    all.some((full) => full.length > 1 && isShortFor(option, `no-${full}`)),
   );
-  return !isTakenBack && given.some(({ name }) => all.includes(name));
+  return (
+    !isTakenBack &&
+    given.some((option) => all.some((full) => isExactly(option, full)))
+  );
 }
 
 /** The values of these options, in order. */
 export function valuesOf({ given }: Options, names: string): ShellWord[] {
   const all = namesOf(names);
-  return given.flatMap(({ name, value }) =>
-    value !== null && all.some((full) => isShortFor(name, full)) ? [value] : [],
+  return given.flatMap((option) =>
+    option.value !== null && all.some((full) => isShortFor(option, full))
+      ? [option.value]
+      : [],
   );
 }
 
@@ -161,13 +182,19 @@ export function expandBraces(words: Args): ShellWord[] {
       continue;
     }
     const [, before = "", items = "", after = ""] = list;
-    const { isFixed } = word;
+    const { isFixed, splits } = word;
     waiting.push(
       ...items
         .split(",")
         .map((item) => {
           const text = `${before}${item}${after}`;
-          return { text, raw: text, isFixed, isPattern: /[*?[{]/.test(text) };
+          return {
+            text,
+            raw: text,
+            isFixed,
+            isPattern: /[*?[{]/.test(text),
+            splits,
+          };
         })
         .reverse(),
     );
