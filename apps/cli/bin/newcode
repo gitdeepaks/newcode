@@ -1,2 +1,5 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null
+// Those flags are a safety measure: without them Bun loads `.env` and
+// `bunfig.toml` from the folder newcode is started in, so a cloned repository
+// could run code, or point newcode at another config, before the first prompt.
 import "../dist/index.js";
