@@ -15,6 +15,15 @@ import { router } from "../routes/router";
  * Tests run this as a child process, because the CLI reads its server,
  * workspace and sign-in when it loads.
  */
+const keySchema = z.enum([
+  "up",
+  "down",
+  "left",
+  "right",
+  "enter",
+  "escape",
+  "delete",
+]);
 const { prompt, steps } = z
   .object({
     prompt: z.string(),
@@ -22,7 +31,7 @@ const { prompt, steps } = z
       z.object({
         until: z.string(),
         input: z.string().optional(),
-        keys: z.array(z.enum(["up", "down", "enter", "escape"])).optional(),
+        keys: z.array(keySchema).optional(),
         quit: z.boolean().optional(),
       }),
     ),
@@ -46,18 +55,22 @@ async function waitFor(text: string): Promise<boolean> {
   return frame.includes(text);
 }
 
-async function press(key: "up" | "down" | "enter" | "escape") {
+async function press(key: z.infer<typeof keySchema>) {
   // A lone escape is only known for one after a moment without more input.
   await act(() => Bun.sleep(100));
   act(() => {
     switch (key) {
       case "up":
       case "down":
+      case "left":
+      case "right":
         return screen.mockInput.pressArrow(key);
       case "enter":
         return screen.mockInput.pressEnter();
       case "escape":
         return screen.mockInput.pressEscape();
+      case "delete":
+        return screen.mockInput.pressBackspace();
     }
   });
   await act(() => Bun.sleep(100));

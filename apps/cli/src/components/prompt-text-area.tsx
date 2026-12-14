@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useRef } from "react";
 import { z } from "zod";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
+import { cliOptions } from "../lib/cli-options";
 import { getModeColor } from "../lib/mode-style";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { useTheme } from "../lib/theme";
@@ -277,6 +278,9 @@ export function PromptTextArea({
                   {" "}
                   {formatProvider(modelConfig.provider)}
                 </span>
+              ) : null}
+              {cliOptions.yolo ? (
+                <span fg={theme.warn}> · yolo, never asks</span>
               ) : null}
             </text>
             {status}

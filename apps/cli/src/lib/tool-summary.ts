@@ -46,6 +46,10 @@ export function formatToolSummary({
   }
 
   if (state === "output-error") {
+    // Permission was refused. The lines after the first are for the model.
+    if (errorText?.startsWith("Not run.")) {
+      return `[tool: ${name}] ${action}: ${errorText.split("\n")[0]}`;
+    }
     return `[tool: ${name}] ${action} failed: ${errorText || "Unknown error"}`;
   }
 

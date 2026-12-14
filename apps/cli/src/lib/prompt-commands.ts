@@ -35,6 +35,10 @@ const promptCommands = definePromptCommands([
     description: "Undo the last turn's file changes",
   },
   {
+    name: "/permissions",
+    description: "See and take back what you allowed",
+  },
+  {
     name: "/compact",
     description: "Summarize older history",
   },

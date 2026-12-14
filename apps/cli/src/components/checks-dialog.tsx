@@ -1,11 +1,9 @@
 import type { FoundCheck } from "newcode-ai/client";
 import { useEffect, useRef, useState } from "react";
+import { oneLine } from "../lib/one-line";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog, useDialog } from "./dialog";
-
-/** The most of a script that is shown. */
-const MAX_SCRIPT_CHARS = 400;
 
 const ANSWERS = [
   {
@@ -90,7 +88,7 @@ export function ChecksDialog({
                 {check.folder === "" ? "" : ` in ${check.folder}`}
               </span>
               <span fg={theme.textSecondary}>
-                {check.script === null ? "" : `  →  ${shown(check.script)}`}
+                {check.script === null ? "" : `  →  ${oneLine(check.script)}`}
               </span>
             </text>
           ))}
@@ -117,15 +115,4 @@ export function ChecksDialog({
       </box>
     </Dialog>
   );
-}
-
-/** A script on one line, without characters that could hide part of it. */
-function shown(script: string): string {
-  const line = Bun.stripANSI(script)
-    .replace(/[\p{C}\s]+/gu, " ")
-    .trim();
-  const more = line.length - MAX_SCRIPT_CHARS;
-  return more > 0
-    ? `${line.slice(0, MAX_SCRIPT_CHARS)}… (${more} more characters)`
-    : line;
 }

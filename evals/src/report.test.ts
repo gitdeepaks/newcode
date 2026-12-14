@@ -53,6 +53,7 @@ function taskResult(
     ],
     compactions: [],
     checks: [],
+    questions: [],
     wallTimeMs: 10_000,
     score: {
       passed,

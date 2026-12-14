@@ -17,11 +17,12 @@ import {
 } from "newcode-ai";
 import {
   type Checkpoints,
-  createRunTool,
+  createGuardedRunTool,
+  createPermissions,
   createTurnChecker,
   discoverProjectContext,
   openCheckpoints,
-  type RunTool,
+  type PermissionRequest,
 } from "newcode-ai/client";
 import {
   buildModelContext,
@@ -134,6 +135,8 @@ export type AgentRun = {
   compactions: CompactionRecord[];
   /** What the project's checks came to, each time they ran. */
   checks: Checks[];
+  /** What a user would have been asked. The eval answers "once". */
+  questions: PermissionRequest["questions"][number][];
 };
 
 type CodingAgent = ReturnType<typeof createCodingAgent>;
@@ -215,7 +218,6 @@ async function runTurns({
     allow: async () => (runsChecks ? "allow" : "deny"),
   });
   const model = getCodingModel(modelId);
-  const runTool = createRunTool({ workspaceRoot: workDir, mode: task.mode });
   const signal = AbortSignal.timeout(task.timeoutMs);
   const budgetTokens = task.contextBudgetTokens ?? contextTokenBudget(model);
   const [firstTurn, ...laterTurns] = task.turns;
@@ -227,7 +229,22 @@ async function runTurns({
     toolCalls: [],
     compactions: [],
     checks: [],
+    questions: [],
   };
+  const runTool = createGuardedRunTool({
+    workspaceRoot: workDir,
+    mode: task.mode,
+    checkpoints,
+    permissions: createPermissions({
+      workspaceRoot: workDir,
+      // Not the rules of whoever runs the eval.
+      rules: () => [],
+      ask: async ({ questions }) => {
+        run.questions.push(...questions);
+        return { allow: "once" };
+      },
+    }),
+  });
   let earlierTurns: Checks[] = [];
   let thisTurn: Checks[] = [];
   checkpoints.beginTurn(firstTurn);
@@ -332,7 +349,7 @@ async function runTurns({
     // otherwise the eval measures a different system.
     const results: ToolResultPart[] = [];
     for (const { step, call } of steps.pending) {
-      const part = await runToolCall(runTool, checkpoints, call);
+      const part = await runToolCall(runTool, call);
       run.toolCalls.push(
         toolCallRecord(request, step, call, toolErrorText(part.output)),
       );
@@ -437,8 +454,7 @@ async function streamSteps(
 }
 
 async function runToolCall(
-  runTool: RunTool,
-  checkpoints: Checkpoints,
+  runTool: (name: string, input: unknown) => Promise<unknown>,
   call: { toolCallId: string; toolName: string; input: unknown },
 ): Promise<ToolResultPart> {
   const base: Omit<ToolResultPart, "output"> = {
@@ -451,9 +467,7 @@ async function runToolCall(
   // text the CLI sends as `output-error` when a tool throws.
   try {
     const output = jsonValueSchema.parse(
-      await checkpoints.record(call.toolName, call.input, () =>
-        runTool(call.toolName, call.input),
-      ),
+      await runTool(call.toolName, call.input),
     );
     return { ...base, output: { type: "json", value: output } };
   } catch (error) {

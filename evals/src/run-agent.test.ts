@@ -233,6 +233,36 @@ describe("runAgent", () => {
     }
   });
 
+  test("records what a user would be asked, and what is never run", async () => {
+    const workDir = await writeTree({ "dist/a.js": "" });
+    const usage = { input: 10, output: 5 };
+    const bash = (toolCallId: string, command: string) =>
+      streamedReply({ tool: "bash", toolCallId, input: { command } }, usage);
+    scriptReplies([
+      bash("call_1", "rm -rf dist"),
+      bash("call_2", "sudo ls"),
+      streamedReply({ text: "Done." }, usage),
+    ]);
+
+    try {
+      const run = await runIn(workDir, false);
+
+      expect(run.questions).toEqual([
+        {
+          text: "rm -rf dist",
+          reason: "deletes folders and all that is in them",
+          canRemember: true,
+        },
+      ]);
+      expect(run.toolCalls.map(({ error }) => error)).toEqual([
+        null,
+        expect.stringContaining("newcode refused `sudo ls`"),
+      ]);
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
   test("with checks off, nothing runs and nothing goes back", async () => {
     const workDir = await writeTree({
       "bun.lock": "",

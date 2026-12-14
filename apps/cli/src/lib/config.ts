@@ -1,38 +1,61 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   type ChecksRule,
   type CodingModelId,
   checksRuleSchema,
+  type PermissionRule,
+  permissionRulesSchema,
   savedCodingModelIdSchema,
 } from "newcode-ai";
 import { z } from "zod";
+import { getConfigRoot } from "./config-paths";
 import { type ThemeName, themeNames } from "./theme-names";
 
-const configSchema = z.object({
+const projectSchema = z.looseObject({
+  checks: checksRuleSchema.optional().catch(undefined),
+});
+
+/**
+ * What the user decided, in one file of their own. Never read from a project:
+ * a cloned repository would decide for them. Each setting is read by itself,
+ * so a mistake in one doesn't cost the others.
+ */
+const configSchema = z.looseObject({
   // An unknown model must not cost the other settings.
   modelId: savedCodingModelIdSchema.optional().catch(undefined),
-  themeName: z.enum(themeNames).optional(),
-  /**
-   * What the user decided for a Workspace, by its real path. Never read from
-   * the project itself: a cloned repository would decide for them.
-   */
-  projects: z
-    .record(
-      z.string(),
-      z.object({ checks: checksRuleSchema.optional().catch(undefined) }),
-    )
-    .optional()
-    .catch(undefined),
+  themeName: z.enum(themeNames).optional().catch(undefined),
+  /** Variables of the user's environment that commands may see, by name. */
+  passEnv: z.array(z.string()).optional().catch(undefined),
+  /** By the Workspace's real path. */
+  projects: z.record(z.string(), projectSchema).optional().catch(undefined),
 });
 
 type NewcodeConfig = z.infer<typeof configSchema>;
 
-const configDirectory = process.env.XDG_CONFIG_HOME
-  ? join(process.env.XDG_CONFIG_HOME, "newcode")
-  : join(homedir(), ".config", "newcode");
-const configPath = join(configDirectory, "config.json");
+const jsonObjectSchema = z.record(z.string(), z.unknown());
+
+/** The rules, which must not be lost without the user knowing. */
+const rulesSchema = z.object({
+  permissions: permissionRulesSchema.default([]),
+  projects: z
+    .record(
+      z.string(),
+      z.object({ permissions: permissionRulesSchema.default([]) }),
+    )
+    .default({}),
+});
+
+export type PermissionSettings = {
+  /** For every project. Written by hand. */
+  global: PermissionRule[];
+  /** What the user always allowed in this one. */
+  project: PermissionRule[];
+  /** False if there are rules that can't be read. */
+  isReadable: boolean;
+};
+
+export const configPath = join(getConfigRoot(), "config.json");
 
 export const configService = {
   getModelId() {
@@ -41,7 +64,7 @@ export const configService = {
 
   setModelId(modelId: CodingModelId) {
     try {
-      writeConfig({ ...readConfig(), modelId });
+      updateConfig((config) => ({ ...config, modelId }));
     } catch {
       // Model selection should still work for the current session if config is not writable.
     }
@@ -51,16 +74,36 @@ export const configService = {
     return readConfig().projects?.[workspace]?.checks ?? null;
   },
 
+  /** Null makes the CLI ask again. Throws if the config can't be written. */
+  setChecksRule(workspace: string, checks: ChecksRule | null) {
+    updateProject(workspace, ({ checks: _earlier, ...project }) => ({
+      ...project,
+      ...(checks === null ? {} : { checks }),
+    }));
+  },
+
+  getPermissions(workspace: string): PermissionSettings {
+    const raw = readRaw();
+    const rules = rulesSchema.safeParse(raw);
+    return rules.success
+      ? {
+          global: rules.data.permissions,
+          project: rules.data.projects[workspace]?.permissions ?? [],
+          isReadable: true,
+        }
+      : { global: [], project: [], isReadable: false };
+  },
+
   /** Throws if the config can't be written. */
-  setChecksRule(workspace: string, checks: ChecksRule) {
-    const config = readConfig();
-    writeConfig({
-      ...config,
-      projects: {
-        ...config.projects,
-        [workspace]: { ...config.projects?.[workspace], checks },
-      },
-    });
+  setProjectPermissions(
+    workspace: string,
+    permissions: readonly PermissionRule[],
+  ) {
+    updateProject(workspace, (project) => ({ ...project, permissions }));
+  },
+
+  getPassEnv(): string[] {
+    return readConfig().passEnv ?? [];
   },
 
   getThemeName() {
@@ -69,26 +112,58 @@ export const configService = {
 
   setThemeName(themeName: ThemeName) {
     try {
-      writeConfig({ ...readConfig(), themeName });
+      updateConfig((config) => ({ ...config, themeName }));
     } catch {
       // Theme selection should still work for the current session if config is not writable.
     }
   },
 };
 
-function readConfig(): NewcodeConfig {
+/** Null if the file is there but isn't a JSON object. */
+function readRaw(): Record<string, unknown> | null {
   if (!existsSync(configPath)) {
     return {};
   }
-
   try {
-    return configSchema.parse(JSON.parse(readFileSync(configPath, "utf8")));
+    return jsonObjectSchema.parse(JSON.parse(readFileSync(configPath, "utf8")));
   } catch {
-    return {};
+    return null;
   }
 }
 
-function writeConfig(config: NewcodeConfig) {
+function readConfig(): NewcodeConfig {
+  return configSchema.parse(readRaw() ?? {});
+}
+
+/**
+ * Changes the file as it is, keeping what this version doesn't know or can't
+ * read. Throws if it isn't JSON: the user is probably editing it.
+ */
+function updateConfig(
+  change: (config: Record<string, unknown>) => Record<string, unknown>,
+) {
+  const config = readRaw();
+  if (config === null) {
+    throw new Error(`${configPath} isn't valid JSON`);
+  }
   mkdirSync(dirname(configPath), { recursive: true });
-  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  writeFileSync(
+    configPath,
+    `${JSON.stringify(change(config), null, 2)}\n`,
+    "utf8",
+  );
+}
+
+function updateProject(
+  workspace: string,
+  change: (project: Record<string, unknown>) => Record<string, unknown>,
+) {
+  updateConfig((config) => {
+    const projects = jsonObjectSchema.catch({}).parse(config.projects);
+    const project = jsonObjectSchema.catch({}).parse(projects[workspace]);
+    return {
+      ...config,
+      projects: { ...projects, [workspace]: change(project) },
+    };
+  });
 }
