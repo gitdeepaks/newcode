@@ -86,6 +86,7 @@ We also looked for ways out, with harmless files:
 
 - `bwrap` on Linux: the same list of work, and the same ways out. CI can run it.
 - Whether the macOS profile can stop Apple Events.
+- Whether the npm, `gh` and Docker logins can stay closed. Installs from a private registry read `~/.npmrc`, and Claude Code leaves these logins readable for that reason.
 - What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and commits signed with a key in `~/.ssh` or by an agent.
 - The evals on Haiku 5.5 with the sandbox on: whether all 36 still pass, and how often the model asks to leave it.
 
