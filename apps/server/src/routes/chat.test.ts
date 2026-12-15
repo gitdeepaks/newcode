@@ -724,3 +724,33 @@ test("usage reports the week's credits by model and by session", async () => {
     },
   });
 });
+
+test("the session list leaves out sessions nobody wrote in", async () => {
+  await prisma.session.create({ data: { id: "empty", userId: USER } });
+  await prisma.session.create({
+    data: {
+      id: "used",
+      userId: USER,
+      messages: {
+        create: {
+          id: "first-prompt",
+          role: "user",
+          mode: "build",
+          payload: {
+            id: "first-prompt",
+            role: "user",
+            parts: [{ type: "text", text: "Fix the bug" }],
+          },
+        },
+      },
+    },
+  });
+
+  const { sessions } = z
+    .object({ sessions: z.array(z.object({ id: z.string() })) })
+    .parse(await (await app.request("/sessions")).json());
+  const ids = sessions.map(({ id }) => id);
+
+  expect(ids).toContain("used");
+  expect(ids).not.toContain("empty");
+});

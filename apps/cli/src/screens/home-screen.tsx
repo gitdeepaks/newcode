@@ -150,6 +150,10 @@ export function HomeScreen() {
             onSubmitPrompt={(prompt) => {
               void handleSubmitPrompt(prompt);
             }}
+            onSubmitEmpty={() => {
+              // A session without a first prompt; the chat screen asks for it.
+              void handleSubmitPrompt("");
+            }}
             onCommand={handleCommand}
           />
 

@@ -72,7 +72,8 @@ type Step = {
 
 /**
  * Runs the real app in `workspace` against a server that answers with
- * `replies`, in order. See `testing/render-session.tsx` for the steps.
+ * `replies`, in order. See `testing/render-session.tsx` for the steps. Starts
+ * on the home screen if there is no `prompt`.
  */
 async function runSession({
   replies,
@@ -82,7 +83,7 @@ async function runSession({
   env = {},
 }: {
   replies: (UIMessageChunk[] | Response | (() => Promise<UIMessageChunk[]>))[];
-  prompt: string;
+  prompt: string | null;
   steps: Step[];
   args?: string[];
   env?: Record<string, string>;
@@ -91,12 +92,20 @@ async function runSession({
   exitCode: number;
   chatRequests: string[];
   storedChecks: { messageId: string; checks: unknown }[];
+  startedSessions: number;
 }> {
   const chatRequests: string[] = [];
+  let startedSessions = 0;
   const storedChecks: { messageId: string; checks: unknown }[] = [];
   const server = Bun.serve({
     port: 0,
     routes: {
+      "/sessions": {
+        POST: () => {
+          startedSessions += 1;
+          return Response.json({ id: "test-session" }, { status: 201 });
+        },
+      },
       "/sessions/:id/messages": () => Response.json({ messages: [] }),
       "/sessions/:id/budget": {
         PUT: async (request) =>
@@ -160,6 +169,7 @@ async function runSession({
       exitCode,
       chatRequests,
       storedChecks,
+      startedSessions,
     };
   } finally {
     await server.stop(true);
@@ -848,4 +858,41 @@ test("commands don't see the CLI's secrets, unless the user names one", async ()
   expect(chatRequests.at(-1)).toContain("shared value");
   expect(chatRequests.at(-1)).not.toContain("hidden value");
   expect(chatRequests.at(-1)).toContain("kept SOME_API_KEY from this command");
+}, 30_000);
+
+test("enter on the home screen opens a chat without a message", async () => {
+  const { exitCode, chatRequests, startedSessions } = await runSession({
+    prompt: null,
+    replies: [says("Hello back")],
+    steps: [
+      { until: "Press Enter to open chat", input: "" },
+      { until: "Send a message" },
+      // Nothing was sent for the empty prompt; what is typed here is.
+      { until: "Send a message", input: "Hello" },
+      { until: "Hello back" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(startedSessions).toBe(1);
+  expect(chatRequests).toHaveLength(1);
+  expect(chatRequests[0]).toContain("Hello");
+}, 30_000);
+
+test("enter in a menu or a dialog on the home screen opens no chat", async () => {
+  const { output, exitCode, startedSessions } = await runSession({
+    prompt: null,
+    replies: [],
+    steps: [
+      { until: "Press Enter to open chat", input: "/mod" },
+      { until: "Haiku", keys: ["down", "enter"] },
+      { until: "Press Enter to open chat", input: "/compact" },
+      { until: "No open session" },
+      { until: "Press Enter to open chat" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(output).toContain("No open session");
+  expect(startedSessions).toBe(0);
 }, 30_000);

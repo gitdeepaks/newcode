@@ -97,6 +97,17 @@ function hidesCommand(text: string): boolean {
 }
 
 /**
+ * Whether a variable is in a subscript, as in `a[$b]`. Split first, because one
+ * pattern for all of it would start over at every bracket of a long word.
+ */
+function fillsSubscript(raw: string): boolean {
+  return raw.split(/[\]@*]/).some((part) => {
+    const start = part.search(/\w\[/);
+    return start !== -1 && part.includes("$", start);
+  });
+}
+
+/**
  * Whether there is a subscript with a command in it, which bash runs when a
  * sum uses the variable, even if it was quoted where it is written.
  */
@@ -950,7 +961,7 @@ function createReader(
       shared.hidesCommand ||= hidesCommand(raw);
       shared.quotesCommand ||= /\$\(|`/.test(raw);
     }
-    shared.fillsSubscript ||= /\w\[[^\]@*]*\$/.test(raw);
+    shared.fillsSubscript ||= fillsSubscript(raw);
     return {
       text: isFixed ? plain(text) : text,
       raw,
