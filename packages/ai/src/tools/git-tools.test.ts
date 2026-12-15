@@ -216,11 +216,11 @@ describe("files the sandbox hides are never committed", () => {
   test("all leaves them out, and says so", async () => {
     const { workspace } = await makeRepo();
     await mkdir(path.join(workspace, "certs"));
-    await writeFile(path.join(workspace, ".env.example"), "KEY=\n");
+    await writeFile(path.join(workspace, ".env.production"), "KEY=\n");
     await writeFile(path.join(workspace, "certs", "dev.pem"), "cert\n");
-    git(workspace, "add", ".env.example", "certs/dev.pem");
+    git(workspace, "add", ".env.production", "certs/dev.pem");
     git(workspace, "commit", "-q", "-m", "templates");
-    await writeFile(path.join(workspace, ".env.example"), "KEY=secret\n");
+    await writeFile(path.join(workspace, ".env.production"), "KEY=secret\n");
     await writeFile(path.join(workspace, "certs", "dev.pem"), "a key\n");
     await writeFile(path.join(workspace, "a.ts"), "two\n");
 
@@ -232,8 +232,27 @@ describe("files the sandbox hides are never committed", () => {
 
     expect(result.done).toBe(true);
     expect(filesOf(workspace, "HEAD")).toBe("a.ts");
-    expect(result.output).toContain("Left out .env.example, certs/dev.pem");
-    expect(git(workspace, "show", "HEAD:.env.example")).toBe("KEY=");
+    expect(result.output).toContain("Left out .env.production, certs/dev.pem");
+    expect(git(workspace, "show", "HEAD:.env.production")).toBe("KEY=");
+  });
+
+  test("templates of .env are no secret, and are committed", async () => {
+    const { workspace } = await makeRepo();
+    await writeFile(path.join(workspace, ".env.example"), "KEY=\n");
+    await writeFile(path.join(workspace, ".env.sample"), "KEY=\n");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "templates", files: [".env.example", ".env.sample"] },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(true);
+    expect(filesOf(workspace, "HEAD").split("\n")).toEqual([
+      ".env.example",
+      ".env.sample",
+    ]);
+    expect(result.output).not.toContain("Left out");
   });
 
   test("named files and folders leave them out too", async () => {

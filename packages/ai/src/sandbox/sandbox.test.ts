@@ -35,6 +35,7 @@ beforeAll(async () => {
   await writeFile(path.join(own, "config.json"), "{}\n");
   await writeFile(path.join(workspace, ".env"), "PROBE_SECRET=stand-in\n");
   await writeFile(path.join(workspace, ".env.example"), "PROBE_SECRET=\n");
+  await writeFile(path.join(workspace, ".env.production"), "PROBE_SECRET=x\n");
   await writeFile(path.join(workspace, "server.key"), "a key\n");
   const certifi = path.join(workspace, ".venv", "site-packages", "certifi");
   await mkdir(certifi, { recursive: true });
@@ -146,7 +147,7 @@ describe.skipIf(!isMac)("on macOS", () => {
   test("secrets can't be read, also through a link", () => {
     for (const file of [
       ".env",
-      ".env.example",
+      ".env.production",
       "server.key",
       `${home}/.ssh/id_test`,
       `${own}/config.json`,
@@ -156,6 +157,12 @@ describe.skipIf(!isMac)("on macOS", () => {
     expect(run("ln .env hard && cat hard").exitCode).not.toBe(0);
     expect(run("ln -s .env soft && cat soft").exitCode).not.toBe(0);
     expect(run(`ln ${home}/.ssh/id_test k && cat k`).exitCode).not.toBe(0);
+  });
+
+  test("but templates of .env can, since they hold no secrets", () => {
+    for (const name of [".env.example", ".env.sample", ".env.template"]) {
+      expect(run(`echo A= > ${name} && cat ${name}`).output).toBe("A=\n");
+    }
   });
 
   test("but certificates of packages and of the system can", () => {

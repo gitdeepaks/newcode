@@ -4,7 +4,8 @@ import { isHiddenFile } from "./hidden-files";
 test.each([
   ".env",
   ".env.local",
-  ".env.example",
+  ".env.production",
+  ".env.example.local",
   "apps/server/.env",
   "server.key",
   "certs/dev.pem",
@@ -15,6 +16,12 @@ test.each([
 });
 
 test.each([
+  ".env.example",
+  ".env.sample",
+  ".env.template",
+  ".env.dist",
+  ".env.local.example",
+  "apps/server/.env.example",
   "env.ts",
   "src/.envrc.ts/index.ts",
   "keys.ts",

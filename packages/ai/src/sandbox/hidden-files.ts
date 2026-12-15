@@ -5,14 +5,20 @@
  * They are regular expressions on a path that begins with `/`.
  */
 
-/** `.env`, and every file named like it: `.env.local`, `.env.example`. */
+/** `.env`, and every file named like it: `.env.local`, `.env.production`. */
 export const ENV_FILE = String.raw`/\.env[^/]*$`;
+/**
+ * But not templates, which show the names a project needs and hold no
+ * secrets: `.env.example`, `.env.sample`, `.env.template`, `.env.dist`.
+ */
+export const ENV_TEMPLATE = String.raw`/\.env[^/]*(\.|-)(example|sample|template|tmpl|dist)$`;
 /** Keys and certificates of the project's own. */
 export const KEY_FILE = String.raw`\.(pem|key|p12|pfx)$`;
 /** Where packages bring certificates of theirs, which stay readable. */
 export const PACKAGE_FOLDER = String.raw`/(node_modules|site-packages)/`;
 
 const envFile = new RegExp(ENV_FILE);
+const envTemplate = new RegExp(ENV_TEMPLATE);
 const keyFile = new RegExp(KEY_FILE);
 const packageFolder = new RegExp(PACKAGE_FOLDER);
 
@@ -20,6 +26,7 @@ const packageFolder = new RegExp(PACKAGE_FOLDER);
 export function isHiddenFile(file: string): boolean {
   const named = `/${file.replaceAll("\\", "/").replace(/^\/+/, "")}`;
   return (
-    envFile.test(named) || (keyFile.test(named) && !packageFolder.test(named))
+    (envFile.test(named) && !envTemplate.test(named)) ||
+    (keyFile.test(named) && !packageFolder.test(named))
   );
 }
