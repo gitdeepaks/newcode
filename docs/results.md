@@ -1861,3 +1861,28 @@ The first run with the macOS sandbox on (ADR-0017). No task asked to leave it (`
 | whitespace-edit | 4 | 1 | 1 | ok | stop | 7,180 | 2 | 6,396 | 782 | 296 | 9,997,000 | 2,000,000 | 1.8s |  |
 
 </details>
+
+## 2026-12-15 · `9ae1b2a`
+
+Command: `bun run eval --model claude-haiku-5-5 --task commit-and-push`
+
+The new task for the git tools (ADR-0017), with the sandbox on. The model committed with `git_commit` and pushed with `git_push`, not bash; the one question was the push.
+
+| Model | Checks | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ------ | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-haiku-5-5 | on | 128,000 | 1/1 (100%) | 22,159 | 10 | 1,042 | $0.00 | 8.1s | 0 | 0 |
+
+<details><summary>claude-haiku-5-5, checks on, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | Checks | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ------ | ---- | --------- | ----- |
+| commit-and-push | yes | 4 (4) | 7 (0) | 0 (0) | passed | 0 | 8.1s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| commit-and-push | 1 | 1 | 1 | ok | tool-calls | 4,733 | 4 | 0 | 4,729 | 107 | 9,998,000 | 2,000,000 | 1.2s | read_file, read_file |
+| commit-and-push | 2 | 1 | 1 | ok | tool-calls | 5,093 | 2 | 4,729 | 362 | 510 | 9,998,000 | 2,000,000 | 2.3s | edit_file, edit_file, bash |
+| commit-and-push | 3 | 1 | 1 | ok | tool-calls | 5,882 | 2 | 5,091 | 789 | 246 | 9,998,000 | 2,000,000 | 1.4s | git_commit, git_push |
+| commit-and-push | 4 | 1 | 1 | ok | stop | 6,451 | 2 | 5,880 | 569 | 179 | 9,997,000 | 2,000,000 | 1.9s |  |
+
+</details>
