@@ -805,7 +805,8 @@ test("a command that misses a variable says how to share it, and then sees it", 
       says("All done"),
     ],
     steps: [
-      { until: "Run this command?", keys: ["down", "enter"] },
+      // Without a sandbox, the commands around it are asked about first.
+      { until: "changes newcode's own settings", keys: ["down", "enter"] },
       { until: "All done" },
     ],
   });
