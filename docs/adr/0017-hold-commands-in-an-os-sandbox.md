@@ -71,6 +71,19 @@ A script goes out only if all of it needs to or only reads. Otherwise a yes to t
 
 **One module with a small interface:** `createSandbox({ workspace, enabled, cacheDir, ownDirs })` gives a sandbox that wraps a command's arguments and variables, or says why there is none. `bash` and `runCommand` (Checks) go through it, and so do the evals. macOS is the one adapter so far.
 
+### Commits and pushes go through git tools
+
+**Proposed 2026-12-15.** Signed commits and pushes over SSH need the user's key: `~/.ssh` or ssh-agent's socket. Opening either inside the sandbox would let any program there sign or push in the user's name. Instead, two tools do it with arguments that are known:
+
+- `git_commit` takes a message, and optionally the files to stage or "all tracked changes". It can't amend.
+- `git_push` takes a remote, a branch and whether to set the upstream. It can't force.
+
+Each runs git itself outside the sandbox, so signing and SSH work as the user set them up. The project's hooks are another matter: the agent can change them (`.husky/pre-commit` is in the Workspace), so they run **inside** the sandbox first (`git hook run`), and git runs with no hooks of its own (`core.hooksPath` set to an empty folder). A hook that fails stops the commit or push, as it would in a terminal. Hooks after the fact (`post-commit`) run inside too.
+
+They are under the same permission rules as `bash`: a call is judged as the command it stands for (`git commit -m …`, `git push origin main`). So a push is asked about, and a rule for `git push *` counts for both. Under `--yolo` they run without a question: they aren't a command leaving the sandbox, only git with these arguments.
+
+When `git commit` or `git push` fails in `bash` in the sandbox, the model is told to use the tool. Without a sandbox they run git as it is, hooks included.
+
 ### Linux
 
 Linux stays experimental, and without a sandbox, until `git commit` and `git rebase` are shown to work inside bubblewrap; the trial didn't get that far. When it ships:
@@ -115,7 +128,7 @@ On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners
 
 ## Consequences
 
-- Commits signed through ssh-agent, or with a key in `~/.ssh`, fail inside: the agent's socket and the key are closed. So do a push or fetch over SSH that ADR-0016 doesn't ask about. The model is told the sandbox may have stopped it, and asks to leave.
+- Commits signed through ssh-agent, or with a key in `~/.ssh`, fail in `bash` in the sandbox, and so does a push or fetch over SSH: the agent's socket and the key are closed. Commits and pushes go through the git tools instead; a fetch has to ask to leave.
 - `git init` fails inside a folder without a repository, since `.git/config` is closed there too.
 
 - A hook in the Workspace, such as `.husky/pre-push`, runs outside the sandbox when the user says yes to `git push`. The question should say so if that file changed in the Session.
