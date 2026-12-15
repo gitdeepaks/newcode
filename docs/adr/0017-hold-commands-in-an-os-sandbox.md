@@ -48,9 +48,9 @@ Closing everything else would break toolchains in ways that are hard to explain.
 
 **Bun is told not to load `.env`** (`BUN_OPTIONS=--no-env-file`). Otherwise every `bun` command in a folder with a `.env` fails, since Bun reads it before anything else. A test that needs a value from `.env` gets it through `passEnv` instead, and the hint for a missing variable says so.
 
-**In `.git`, the hooks, `config` and the folder's own name are closed.** Hooks and `config` can make git run something later, outside the sandbox. The price: `git remote add` fails, and a new branch isn't linked to its remote.
+**In `.git`, the hooks, `config` and the folder's own name are closed.** Hooks and `config` can make git run something later, outside the sandbox. Without the name, a command renames `.git`, makes a new one and puts a hook in it. On Linux `.git` becomes a mount point of its own, which can't be renamed; on macOS the profile forbids it. The price: `git remote add` fails, and a new branch isn't linked to its remote.
 
-**Other apps are out of reach.** On macOS, `osascript` and `open` can't be started, and Launch Services can't be reached, so a command can't start an app that would run outside the sandbox. Local sockets are closed too, except the one that looks up names, so a command can't hand its work to a program that is already running, such as `tmux` or Docker. `localhost` stays open, for test servers.
+**Other apps are out of reach.** On macOS, `osascript` and `open` can't be started, and Launch Services can't be reached, so a command can't start an app that would run outside the sandbox. Local sockets are closed too, so a command can't hand its work to a program that is already running, such as `tmux` or Docker. On macOS the profile closes them, except the one that looks up names. On Linux the sandbox gets a `/tmp` of its own and doesn't see `/run`, which hides the usual ones; sockets without a file need a filter on system calls (seccomp), as Codex has. `localhost` stays open, for test servers.
 
 **What the sandbox stops can be asked for.** The model can run a command again outside the sandbox, with a reason, and that **always** asks the user. Commands that ADR-0016 already asks about because they reach outside, such as `git push`, run outside after a yes, so there is one question and not two. A yes to `rm -rf dist` doesn't open the sandbox, since it doesn't need to.
 
@@ -82,11 +82,18 @@ We also looked for ways out, with harmless files:
 - **Through another app.** `open` started Calculator from inside the sandbox, which would also start a script outside it. Closing Launch Services (`com.apple.lsd.*`) stopped it; closing other services reported an error but started the app anyway. `osascript` and `open` fail at once when they can't be started. Closing the Apple Events service alone stopped nothing.
 - **Through `launchd`.** A job sent from inside never ran, even with the simplest profile.
 
-**Linux:** not tried yet. A probe on GitHub's Ubuntu 22.04 and 24.04 runners is next.
+On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners:
+
+- **Ubuntu 24.04 refuses `bwrap` until an administrator allows it** ("setting up uid map: Permission denied"). 22.04 runs it.
+- **The same things are held:** writes outside, also from Python and through a link, `~/.ssh`, `.env` and `.env.example`, git hooks and `.git/config`.
+- **Renaming `.git` works by default,** and a new `.git` with a hook in it is planted. With `.git` as a mount point, `mv` fails and git still works.
+- **Sockets are the weak spot.** Docker's socket, a `tmux` server and the system D-Bus were all reachable. A `/tmp` of its own and a hidden `/run` closed those three. A program outside listening on a socket without a file was still reachable.
+- **It costs 2 to 6 ms per command.**
+- **This project, inside:** install, type check, lint and the CLI build passed on both. The tests passed on 22.04, 912 of 912. On 24.04 the in-memory Postgres failed to start inside the sandbox ("window.location"), which isn't explained yet; the other failure was an old timing test that has since been fixed.
 
 ## To find out before building
 
-- `bwrap` on Linux: the same list of work, and the same ways out.
+- On Linux: a seccomp filter for sockets without a file, and why the in-memory Postgres fails inside the sandbox on Ubuntu 24.04.
 - Whether a program that sends Apple Events by itself, not through `osascript`, is stopped too. Our test target answered without one.
 - Whether `~/.npmrc` can stay readable: installs from a private registry need it, and it holds a token. Claude Code leaves it readable for that reason.
 - What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and commits signed with a key in `~/.ssh` or by an agent.
