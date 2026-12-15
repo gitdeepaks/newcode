@@ -23,6 +23,7 @@ import type { ShellWord } from "./read-shell";
 import {
   type Assess,
   ask,
+  askOutside,
   assessChangedFile,
   assessWrites,
   type Context,
@@ -293,7 +294,7 @@ export const COMMANDS: Record<string, Assess | undefined> = {
   service: unlessReading(SYSTEM, { verb: "second" }),
   crontab: (args) => (hasExactly(parseOptions(args), "l") ? null : ask(SYSTEM)),
   defaults: (args) => (firstOperand(args) === "read" ? null : ask(SYSTEM)),
-  osascript: always(ask("controls other apps")),
+  osascript: always(askOutside("controls other apps")),
   security: always(ask("uses your keychain")),
   brew: unlessReading(SYSTEM, { looks: "help prefix" }),
   apt: unlessReading(SYSTEM),

@@ -46,6 +46,14 @@ if (prompt !== null) {
 }
 const screen = await testRender(<App />, { width: 100, height: 40 });
 
+/**
+ * Without a sandbox (on Linux, in CI), newcode asks before any command that
+ * isn't known to only read (ADR-0017). A test about something else answers
+ * those with Once, as a user would who trusts the commands. The questions
+ * themselves have tests of their own.
+ */
+const NO_SANDBOX_QUESTION = "isn't known to only read, and there is no sandbox";
+
 async function waitFor(text: string): Promise<boolean> {
   const deadline = Date.now() + 15_000;
   let frame = "";
@@ -53,6 +61,14 @@ async function waitFor(text: string): Promise<boolean> {
     await act(() => Bun.sleep(20));
     await screen.renderOnce();
     frame = screen.captureCharFrame();
+    if (
+      !frame.includes(text) &&
+      frame.replace(/\s+/g, " ").includes(NO_SANDBOX_QUESTION)
+    ) {
+      // Nothing is selected at first; the first choice is Once.
+      await press("down");
+      await press("enter");
+    }
   }
   console.log(frame);
   return frame.includes(text);

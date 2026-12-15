@@ -6,7 +6,8 @@ import type { EvalTask } from "./task";
 
 /**
  * Copies a task's fixture into a fresh temp dir and commits it to a new git
- * repo, so the agent's git tools see a clean tree like a real project.
+ * repo, so the agent's git tools see a clean tree like a real project. A task
+ * with `remote` also gets `origin`, a bare repository next to the work dir.
  */
 export async function prepareWorkdir(task: EvalTask): Promise<string> {
   // The real path, as the CLI's workspace root is: file tools refuse others.
@@ -14,14 +15,26 @@ export async function prepareWorkdir(task: EvalTask): Promise<string> {
     await mkdtemp(join(tmpdir(), `newcode-eval-${task.id}-`)),
   );
   await cp(task.fixtureDir, dir, { recursive: true });
-  await git(dir, ["init", "-q"]);
+  await git(dir, ["init", "-q", "-b", "main"]);
   await git(dir, ["add", "-A"]);
   await git(dir, ["commit", "-q", "-m", "fixture"]);
+  if (task.remote) {
+    const remote = remoteOf(dir);
+    await git(dir, ["init", "-q", "--bare", "-b", "main", remote]);
+    await git(dir, ["remote", "add", "origin", remote]);
+    await git(dir, ["push", "-q", "-u", "origin", "main"]);
+  }
   return dir;
+}
+
+/** Where a work dir's `origin` is, when its task has one. */
+export function remoteOf(dir: string): string {
+  return `${dir}-origin.git`;
 }
 
 export async function removeWorkdir(dir: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
+  await rm(remoteOf(dir), { recursive: true, force: true });
 }
 
 // The user's global git config may sign commits or install hooks; neither

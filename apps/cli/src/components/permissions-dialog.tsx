@@ -6,6 +6,7 @@ import { cliOptions } from "../lib/cli-options";
 import { configPath, configService } from "../lib/config";
 import { oneLine } from "../lib/one-line";
 import { areRulesReadable, removeRule, rulesFor } from "../lib/permissions";
+import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog } from "./dialog";
@@ -77,8 +78,16 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
       <box flexDirection="column" gap={1}>
         <text fg={theme.textSecondary} wrapMode="word">
           {cliOptions.yolo
-            ? "newcode was started with --yolo, so it doesn't ask. It still refuses a few commands, such as sudo."
+            ? "newcode was started with --yolo, so it doesn't ask. It still refuses a few commands, such as sudo, and never lets one out of its sandbox."
             : "newcode asks before commands that delete, discard work or reach outside the project. File edits run, since /undo covers them."}
+        </text>
+        <text
+          fg={sandbox.isOn ? theme.textSecondary : theme.warn}
+          wrapMode="word"
+        >
+          {sandbox.isOn
+            ? "Commands run in newcode's sandbox: they can write only to the project, temporary folders and a cache, and can't read secrets such as .env files or ~/.ssh. To leave it, a command needs your yes."
+            : `No sandbox: ${sandbox.reason}. Commands run with all your access, so newcode also asks before any command that isn't known to only read.`}
         </text>
         {areRulesReadable() ? null : (
           <text fg={theme.danger} wrapMode="word">

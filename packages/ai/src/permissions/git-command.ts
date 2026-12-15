@@ -5,6 +5,7 @@ import { type Args, has, hasExactly, parseOptions, valuesOf } from "./options";
 import type { ShellWord } from "./read-shell";
 import {
   ask,
+  askOutside,
   assessWrites,
   type Context,
   pathsOf,
@@ -93,7 +94,7 @@ function assessGitCommand(
       return has(options, "f d force force-with-lease delete mirror prune") ||
         operands.some(isForced)
         ? ask(OVERWRITES)
-        : ask("sends commits to the remote");
+        : askOutside("sends commits to the remote");
     case "fetch":
       return has(options, "f force") || operands.some(isForced)
         ? ask("can overwrite commits of a branch")
@@ -111,7 +112,9 @@ function assessGitCommand(
       );
     case "subtree":
     case "lfs":
-      return first === "push" ? ask("sends commits to the remote") : null;
+      return first === "push"
+        ? askOutside("sends commits to the remote")
+        : null;
     case "send-pack":
       return ask(OVERWRITES);
     case "reset":
@@ -168,7 +171,7 @@ function assessGitCommand(
     case "prune":
       return hasExactly(options, "n dry-run") ? null : ask(LOSES_HISTORY);
     case "credential":
-      return ask("uses your git sign-in");
+      return askOutside("uses your git sign-in");
     case "config":
       return assessConfig(args);
     case "submodule": {
@@ -228,7 +231,7 @@ function assessConfig(args: Args): Risk | null {
     return null;
   }
   if (has(options, "global system f file")) {
-    return ask("changes your git settings, not just the project's");
+    return askOutside("changes your git settings, not just the project's");
   }
   const [key, ...value] = /^(?:set|unset)$/.test(first.text)
     ? more

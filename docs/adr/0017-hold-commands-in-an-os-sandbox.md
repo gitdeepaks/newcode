@@ -1,6 +1,6 @@
 # Commands run in an OS sandbox that holds their writes to the project
 
-**Decided 2026-12-15. Not built yet.**
+**Decided 2026-12-15. Built for macOS; Linux is experimental and not built** (see [Linux](#linux)).
 
 `bash` and Checks run inside a sandbox that the operating system enforces: `sandbox-exec` on macOS, bubblewrap (`bwrap`) on Linux. A command can write only to the Workspace, the temporary folders and a cache of newcode's own. It can't read the user's keys, nor `.env` files and other secrets, also not those in the Workspace. This holds for everything the command starts. It is on by default.
 
@@ -41,8 +41,12 @@ Codex uses `sandbox-exec` and bubblewrap too, and Claude Code has a sandbox for 
 
 **Reads are open, except secrets:**
 
-- in every folder, the Workspace included: `.env*`, `*.pem`, `*.key`, `*.p12` and `*.pfx`;
-- in the home folder: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.pgpass`, and newcode's own config and Checkpoints.
+- in every folder, the Workspace included: `.env*`, but not templates such as `.env.example`, `.env.sample` or `.env.template`, which hold no secrets;
+- in the Workspace and the home folder: `*.pem`, `*.key`, `*.p12` and `*.pfx`, but not in `node_modules` or `site-packages`. Elsewhere they are the system's certificates (`/etc/ssl/cert.pem`), and there they are the certificates that packages bring (`certifi`): HTTPS needs both;
+- in the home folder: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.pgpass`, and newcode's own config and Checkpoints;
+- the clipboard, on macOS.
+
+A hard link to a secret doesn't get around this: the system refuses to make one.
 
 Closing everything else would break toolchains in ways that are hard to explain. The price: a command can read other projects' code.
 
@@ -50,20 +54,46 @@ Closing everything else would break toolchains in ways that are hard to explain.
 
 **In `.git`, the hooks, `config` and the folder's own name are closed.** Hooks and `config` can make git run something later, outside the sandbox. Without the name, a command renames `.git`, makes a new one and puts a hook in it. On Linux `.git` becomes a mount point of its own, which can't be renamed; on macOS the profile forbids it. The price: `git remote add` fails, and a new branch isn't linked to its remote.
 
-**Other apps are out of reach.** On macOS, `osascript` and `open` can't be started, and Launch Services can't be reached, so a command can't start an app that would run outside the sandbox. Local sockets are closed too, so a command can't hand its work to a program that is already running, such as `tmux` or Docker. On macOS the profile closes them, except the one that looks up names. On Linux the sandbox gets a `/tmp` of its own and doesn't see `/run`, which hides the usual ones; sockets without a file need a filter on system calls (seccomp), as Codex has. `localhost` stays open, for test servers.
+**Other apps are out of reach.** On macOS, `osascript`, `open`, `automator` and `shortcuts` can't be started, Launch Services can't be reached, so a command can't start an app that would run outside the sandbox, and no Apple Event can be sent, also not by a program that calls the system directly. Local sockets are closed too, so a command can't hand its work to a program that is already running, such as `tmux` or Docker. On macOS the profile closes them, except the one that looks up names. On Linux the sandbox gets a `/tmp` of its own and doesn't see `/run`, which hides the usual ones; sockets without a file need a filter on system calls (seccomp), as Codex has. `localhost` stays open, for test servers.
 
-**What the sandbox stops can be asked for.** The model can run a command again outside the sandbox, with a reason, and that **always** asks the user. Commands that ADR-0016 already asks about because they reach outside, such as `git push`, run outside after a yes, so there is one question and not two. A yes to `rm -rf dist` doesn't open the sandbox, since it doesn't need to.
+**What the sandbox stops can be asked for.** The model can run a command again outside the sandbox, with a reason (`outsideSandbox`), and that **always** asks the user, without "always". Commands that ADR-0016 already asks about because they reach outside run outside after a yes, so there is one question and not two: a push, `git credential`, `git config --global`, `osascript`, a change to a file outside the project, to git's own files or to newcode's settings. The question says so. A yes to `rm -rf dist` doesn't open the sandbox, since it doesn't need to.
+
+A script goes out only if all of it needs to or only reads. Otherwise a yes to the push in `git push && bun test` would take the tests out too, and a push the user always allows would let anything out behind it. Such a script runs inside.
 
 **The model is told that the sandbox stopped it.** The system only says "Operation not permitted", and a model would look for a bug in the project.
 
 **On by default; turned off only by its own setting**, `"sandbox": false` in the user's `config.json`. `--yolo` keeps it: it means "don't ask", not "don't protect", and asking to leave the sandbox is then answered with no. Nothing in a repository can turn it off or open a folder.
 
-**Without a sandbox, newcode says so and asks more.** On Windows, on Linux without `bwrap`, on Ubuntu 24.04 until an administrator allows what `bwrap` needs, or with the setting off:
+**Without a sandbox, newcode says so and asks more.** On Windows, on Linux for now, or with the setting off:
 
-- every Session starts with a warning that commands aren't held, and why;
-- the CLI asks before every command that isn't known to only read, not only before destructive ones. ADR-0016 measured that as about 0.65 questions per eval run, against 0.04.
+- every Session starts with a warning that commands aren't held, and why, and the status line says "no sandbox";
+- the CLI asks before every command that isn't known to only read, not only before destructive ones. ADR-0016 measured that as about 0.65 questions per eval run, against 0.04. What only reads is a short list (`reads-only.ts`) of commands without a variable, a substitution or a file to write; the rest is asked about.
 
-**One module with a small interface:** `createSandbox({ workspace, config })` gives a function that turns a command's arguments into sandboxed ones, or says why there is no sandbox. `bash` and `runCommand` (Checks) go through it, and so do the evals. macOS and Linux are two adapters behind it.
+**One module with a small interface:** `createSandbox({ workspace, enabled, cacheDir, ownDirs })` gives a sandbox that wraps a command's arguments and variables, or says why there is none. `bash` and `runCommand` (Checks) go through it, and so do the evals. macOS is the one adapter so far.
+
+### Commits and pushes go through git tools
+
+**Decided and built 2026-12-15.** Signed commits and pushes over SSH need the user's key: `~/.ssh` or ssh-agent's socket. Opening either inside the sandbox would let any program there sign or push in the user's name. Instead, two tools do it with arguments that are known:
+
+- `git_commit` takes a message, and optionally the files to stage or "all tracked changes". It can't amend.
+- `git_push` takes a remote, a branch and whether to set the upstream. It can't force.
+
+Each runs git itself outside the sandbox, so signing and SSH work as the user set them up. The project's hooks are another matter: the agent can change them (`.husky/pre-commit` is in the Workspace), so they run **inside** the sandbox first (`git hook run`), and git runs with no hooks of its own (`core.hooksPath` set to an empty folder). A hook that fails stops the commit or push, as it would in a terminal. Hooks after the fact (`post-commit`) run inside too.
+
+Git outside could commit, and then push, what the sandbox hides. So `git_commit` never stages a file the sandbox hides (`.env*` but templates, and keys outside `node_modules` and `site-packages`; one list, `sandbox/hidden-files.ts`, for both). It says which it left out. If one is already staged, or a hook staged one, it refuses and tells the model to ask the user, naming it. A push sends only commits, so a hidden file can reach it only in a commit the user made.
+
+Git outside must not read what the sandbox could have changed in its place. The hooks may change the commit message, so newcode reads it back itself, not following a link (one to `~/.ssh` would put the key in the commit), and gives it to git. A worktree's `.git` file names its real git folder; the sandbox can't change it, or git outside would take its settings, and hooks, from a folder the agent made.
+
+They are under the same permission rules as `bash`: a call is judged as the command it stands for (`git commit -m …`, `git push origin main`). So a push is asked about, and a rule for `git push *` counts for both. Under `--yolo` they run without a question: they aren't a command leaving the sandbox, only git with these arguments.
+
+When `git commit` or `git push` fails in `bash` in the sandbox, the model is told to use the tool. Without a sandbox they run git as it is, hooks included.
+
+### Linux
+
+Linux stays experimental, and without a sandbox, until `git commit` and `git rebase` are shown to work inside bubblewrap; the trial didn't get that far. When it ships:
+
+- on Ubuntu 24.04 and other systems that keep `bwrap` from starting, the warning says how to allow it: the AppArmor setting for bubblewrap, or a link to the docs;
+- sockets without a file (abstract ones) stay reachable in version 1. A seccomp filter for them comes in version 2.
 
 ## What we measured
 
@@ -79,8 +109,14 @@ We also looked for ways out, with harmless files:
 
 - **Through a program that is already running.** With local sockets open, a command told a `tmux` server outside to write a file for it. With them closed it failed.
 - **Through a git hook.** Protecting `.git/hooks` isn't enough: `mv .git x`, add a hook, `mv x .git` worked. With the folder's name protected too, it failed.
-- **Through another app.** `open` started Calculator from inside the sandbox, which would also start a script outside it. Closing Launch Services (`com.apple.lsd.*`) stopped it; closing other services reported an error but started the app anyway. `osascript` and `open` fail at once when they can't be started. Closing the Apple Events service alone stopped nothing.
+- **Through another app.** `open` started Calculator from inside the sandbox, which would also start a script outside it. Closing Launch Services (`com.apple.lsd.*`) stopped it; closing other services reported an error but started the app anyway. `osascript` and `open` fail at once when they can't be started.
+- **Through Apple Events, without `osascript`.** A Bun program that sends an event through CoreServices itself reached Finder's consent check from outside; from inside, the system answered that there is no such app (-600), and its log says the lookup "was denied due to sandboxing", before consent is looked at. So an Automation permission the user gave doesn't help a sandboxed program. Without the `appleevent-send` rule the same program reached the consent check from inside too. An earlier test seemed to show that the rule stopped nothing: AppleScript answers `name of application` without sending an event. A test (`sandbox.test.ts`) keeps this checked; it is told never to show a consent dialog.
+- **Through a hard link.** `ln .env x` and `ln ~/.ssh/key x` failed in the sandbox.
 - **Through `launchd`.** A job sent from inside never ran, even with the simplest profile.
+
+With the sandbox built, the evals on Haiku 5.5 passed 12 of 12 (`docs/results.md`, 2026-12-15). The model never asked to leave, and the sandbox stopped none of its commands.
+
+The git tools sign: a test signs a commit with an SSH key in `~/.ssh` that bash in the sandbox can't read, and checks that the project's hooks ran inside.
 
 On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners:
 
@@ -91,15 +127,16 @@ On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners
 - **It costs 2 to 6 ms per command.**
 - **This project, inside:** install, type check, lint and the CLI build passed on both. The tests passed on 22.04, 912 of 912. On 24.04 the in-memory Postgres failed to start inside the sandbox ("window.location"), which isn't explained yet; the other failure was an old timing test that has since been fixed.
 
-## To find out before building
+## Still to find out
 
-- On Linux: a seccomp filter for sockets without a file, and why the in-memory Postgres fails inside the sandbox on Ubuntu 24.04.
-- Whether a program that sends Apple Events by itself, not through `osascript`, is stopped too. Our test target answered without one.
-- Whether `~/.npmrc` can stay readable: installs from a private registry need it, and it holds a token. Claude Code leaves it readable for that reason.
-- What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and commits signed with a key in `~/.ssh` or by an agent.
-- The evals on Haiku 5.5 with the sandbox on: whether all 36 still pass, and how often the model asks to leave it.
+- On Linux: `git commit` and `git rebase` inside bubblewrap, and why the in-memory Postgres fails inside it on Ubuntu 24.04.
+- Whether `~/.npmrc` can stay readable: installs from a private registry need it, and it holds a token. Claude Code leaves it readable for that reason. It is readable now.
+- What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and a fetch over SSH.
 
 ## Consequences
+
+- Commits signed through ssh-agent, or with a key in `~/.ssh`, fail in `bash` in the sandbox, and so does a push or fetch over SSH: the agent's socket and the key are closed. Commits and pushes go through the git tools instead; a fetch has to ask to leave.
+- `git init` fails inside a folder without a repository, since `.git/config` is closed there too.
 
 - A hook in the Workspace, such as `.husky/pre-push`, runs outside the sandbox when the user says yes to `git push`. The question should say so if that file changed in the Session.
 - A project whose tests read secrets from `.env` needs them in `passEnv`. The hint names them.

@@ -11,6 +11,8 @@ function task(overrides: Partial<EvalTask> = {}): EvalTask {
     title: "Demo",
     turns: ["Do the thing."],
     solutionDeletes: [],
+    remote: false,
+    solutionCommands: [],
     mode: "build",
     testCommand: ["bun", "test"],
     targets: [],

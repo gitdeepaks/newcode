@@ -22,6 +22,7 @@ import { useDialog } from "../components/dialog";
 import { toast } from "../components/toast";
 import { client } from "../lib/client";
 import { configService } from "../lib/config";
+import { sandbox } from "../lib/sandbox";
 import { workspaceRoot } from "../lib/workspace-root";
 
 const workspace = realpathSync(workspaceRoot);
@@ -73,6 +74,7 @@ export function useTurnChecks(sessionId: string, checkpoints: Checkpoints) {
       checkpoints,
       allow,
       getPassEnv: configService.getPassEnv,
+      sandbox,
     });
   }, [checkpoints, openDialog]);
 

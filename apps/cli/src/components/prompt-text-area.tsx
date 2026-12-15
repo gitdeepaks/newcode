@@ -12,6 +12,7 @@ import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
 import { cliOptions } from "../lib/cli-options";
 import { getModeColor } from "../lib/mode-style";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
+import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { FileMentionPopover } from "./file-mention-popover";
@@ -286,6 +287,7 @@ export function PromptTextArea({
               {cliOptions.yolo ? (
                 <span fg={theme.warn}> · yolo, never asks</span>
               ) : null}
+              {sandbox.isOn ? null : <span fg={theme.warn}> · no sandbox</span>}
             </text>
             {status}
           </box>

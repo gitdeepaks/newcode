@@ -1,6 +1,7 @@
 import { getModeConfig, type Mode } from "../modes";
 import type { AiToolMap, ToolHandlerMap } from "./definition";
 import { defineAiTool, defineToolHandler } from "./definition";
+import { gitCommit, gitPush } from "./git-tools";
 import {
   bash,
   deleteFile,
@@ -25,6 +26,8 @@ export const allCodingTools = {
   grep: defineAiTool(toolSpecs.grep),
   git_status: defineAiTool(toolSpecs.git_status),
   git_diff: defineAiTool(toolSpecs.git_diff),
+  git_commit: defineAiTool(toolSpecs.git_commit),
+  git_push: defineAiTool(toolSpecs.git_push),
   bash: defineAiTool(toolSpecs.bash),
 } satisfies AiToolMap<typeof toolSpecs>;
 
@@ -38,6 +41,8 @@ export const allCodingToolHandlers = {
   grep: defineToolHandler(toolSpecs.grep, grep),
   git_status: defineToolHandler(toolSpecs.git_status, gitStatus),
   git_diff: defineToolHandler(toolSpecs.git_diff, gitDiff),
+  git_commit: defineToolHandler(toolSpecs.git_commit, gitCommit),
+  git_push: defineToolHandler(toolSpecs.git_push, gitPush),
   bash: defineToolHandler(toolSpecs.bash, bash),
 } satisfies ToolHandlerMap<typeof toolSpecs>;
 

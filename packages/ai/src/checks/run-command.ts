@@ -1,4 +1,5 @@
 import { missingEnv, missingEnvNote, shellEnv } from "../permissions/shell-env";
+import type { Sandbox } from "../sandbox/sandbox";
 import { plainText } from "./read-output";
 
 /** Memory for one command's output. The start and the end are kept. */
@@ -35,6 +36,7 @@ export async function runCommand({
   timeoutMs,
   signal,
   passEnv = [],
+  sandbox,
 }: {
   argv: readonly string[];
   cwd: string;
@@ -42,11 +44,13 @@ export async function runCommand({
   signal: AbortSignal;
   /** Variables of the user's environment it may see, by name. */
   passEnv?: readonly string[];
+  /** Where it runs (ADR-0017). */
+  sandbox: Sandbox;
 }): Promise<CommandEnd> {
   if (signal.aborted) {
     return { ended: "skipped" };
   }
-  const proc = start(argv, cwd, passEnv);
+  const proc = start(argv, cwd, passEnv, sandbox);
   if (proc === null) {
     return { ended: "not-installed" };
   }
@@ -111,18 +115,31 @@ function start(
   argv: readonly string[],
   cwd: string,
   passEnv: readonly string[],
+  sandbox: Sandbox,
 ) {
+  // Runners that would wait for a key, or write new snapshots, don't in CI.
+  const env: Record<string, string | undefined> = {
+    ...shellEnv(passEnv),
+    CI: "1",
+    NO_COLOR: "1",
+    // Node warns when both are set.
+    FORCE_COLOR: undefined,
+  };
+  const [program] = argv;
+  if (program === undefined) {
+    return null;
+  }
+  // In the sandbox the program is `sandbox-exec`, which is always there.
+  const { PATH } = env;
+  const where = PATH === undefined ? { cwd } : { PATH, cwd };
+  if (sandbox.isOn && Bun.which(program, where) === null) {
+    return null;
+  }
+  const run = sandbox.isOn ? sandbox.wrap(argv, env) : { argv: [...argv], env };
   try {
-    return Bun.spawn([...argv], {
+    return Bun.spawn(run.argv, {
       cwd,
-      // Runners that would wait for a key, or write new snapshots, don't in CI.
-      env: {
-        ...shellEnv(passEnv),
-        CI: "1",
-        NO_COLOR: "1",
-        // Node warns when both are set.
-        FORCE_COLOR: undefined,
-      },
+      env: run.env,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

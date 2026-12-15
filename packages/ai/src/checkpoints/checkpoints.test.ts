@@ -67,7 +67,11 @@ function openAgent({
     ...(now === undefined ? {} : { now }),
   });
   opened.push(checkpoints);
-  const runTool = createRunTool({ workspaceRoot: root, mode: "build" });
+  const runTool = createRunTool({
+    workspaceRoot: root,
+    mode: "build",
+    sandbox: { isOn: false, reason: "tests" },
+  });
   function call(tool: string, input: unknown) {
     return checkpoints.record(tool, input, () => runTool(tool, input));
   }

@@ -3,7 +3,9 @@ import { parseArgs } from "node:util";
 export const USAGE = `Usage: newcode [--yolo]
 
   --yolo   Run commands without asking first. newcode still refuses a few,
-           such as sudo, or deleting your home folder.
+           such as sudo, or deleting your home folder, and keeps commands
+           in its sandbox. Only "sandbox": false in config.json turns
+           that off.
   --help   Show this.`;
 
 export type CliOptions = {

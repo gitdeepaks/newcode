@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { Checkpoints } from "../checkpoints/checkpoints";
 import { listFiles } from "../checkpoints/undo-note";
+import type { Sandbox } from "../sandbox/sandbox";
 import { type FoundCheck, findChecks } from "./find-checks";
 import {
   countErrors,
@@ -48,8 +49,11 @@ export function createTurnChecker({
   allow,
   timeLimitMs = CHECKS_TIME_LIMIT_MS,
   getPassEnv = () => [],
+  sandbox,
 }: {
   workspaceRoot: string;
+  /** Where the checks run (ADR-0017): they are the project's own code. */
+  sandbox: Sandbox;
   checkpoints: Pick<Checkpoints, "recordCheck" | "turnChanges">;
   allow: AllowChecks;
   timeLimitMs?: number;
@@ -90,6 +94,7 @@ export function createTurnChecker({
         timeoutMs,
         signal,
         passEnv: getPassEnv(),
+        sandbox,
       }),
     );
     const run: CheckRun = {

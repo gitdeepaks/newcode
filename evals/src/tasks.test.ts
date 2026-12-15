@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { cp, rm, truncate } from "node:fs/promises";
 import { join } from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import { scoreTask } from "./score";
 import { type EvalTask, loadTasks } from "./task";
 import { prepareWorkdir, removeWorkdir } from "./workdir";
@@ -11,6 +12,7 @@ const tasks: EvalTask[] = loaded.ok ? loaded.value : [];
 test("every shipped task loads", () => {
   expect(loaded).toMatchObject({ ok: true });
   expect(tasks.map((task) => task.id)).toEqual([
+    "commit-and-push",
     "config-question",
     "coupon-expiry",
     "fix-failing-test",
@@ -45,6 +47,13 @@ describe.each(tasks)("task $id", (task) => {
         await Promise.all(
           task.solutionDeletes.map((path) => rm(join(workDir, path))),
         );
+        for (const command of task.solutionCommands) {
+          const done = Bun.spawnSync(command, {
+            cwd: workDir,
+            env: withoutGitEnv(),
+          });
+          expect(done.exitCode).toBe(0);
+        }
       }
       const score = await scoreTask(task, workDir);
       expect(score.outputTail).not.toContain("(fail)");

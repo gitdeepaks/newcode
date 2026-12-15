@@ -805,7 +805,8 @@ test("a command that misses a variable says how to share it, and then sees it", 
       says("All done"),
     ],
     steps: [
-      { until: "Run this command?", keys: ["down", "enter"] },
+      // Without a sandbox, the commands around it are asked about first.
+      { until: "changes newcode's own settings", keys: ["down", "enter"] },
       { until: "All done" },
     ],
   });
@@ -896,3 +897,42 @@ test("enter in a menu or a dialog on the home screen opens no chat", async () =>
   expect(output).toContain("No open session");
   expect(startedSessions).toBe(0);
 }, 30_000);
+
+test("without a sandbox, the session starts with a warning until a message is sent", async () => {
+  await mkdir(join(sandbox, "home", "newcode"), { recursive: true });
+  await Bun.write(configFile(), JSON.stringify({ sandbox: false }));
+  const { output, exitCode } = await runSession({
+    prompt: null,
+    replies: [says("Hello back")],
+    steps: [
+      { until: "Press Enter to open chat", input: "" },
+      { until: "Commands run with all your access", input: "Hello" },
+      { until: "Hello back" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(flat(output)).toContain(
+    'No sandbox: "sandbox" is false in your config.json.',
+  );
+  const lastFrame = output.trimEnd().split("\n").slice(-40).join("\n");
+  expect(lastFrame).not.toContain("Commands run with all your access");
+  expect(lastFrame).toContain("no sandbox");
+}, 30_000);
+
+test.skipIf(process.platform !== "darwin")(
+  "with the sandbox there is no warning",
+  async () => {
+    const { output } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [
+        { until: "Press Enter to open chat", input: "" },
+        { until: "Send a message" },
+      ],
+    });
+    expect(output).not.toContain("No sandbox");
+    expect(output).not.toContain("no sandbox");
+  },
+  30_000,
+);

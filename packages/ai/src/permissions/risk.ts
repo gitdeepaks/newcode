@@ -5,7 +5,15 @@ import type { Args } from "./options";
 import type { ShellWord } from "./read-shell";
 import type { Environment, Script } from "./variables";
 
-export type Risk = { effect: "ask" | "deny"; reason: string };
+export type Risk = {
+  effect: "ask" | "deny";
+  reason: string;
+  /**
+   * What it does can't be done in the sandbox (ADR-0017), such as using the
+   * user's SSH keys: after a yes it runs outside.
+   */
+  needsOutside?: true;
+};
 
 /** Where a script runs. */
 export type Place = {
@@ -54,6 +62,11 @@ export type Assess = (args: Args, context: Context) => Risk | null;
 
 export const ask = (reason: string): Risk => ({ effect: "ask", reason });
 export const deny = (reason: string): Risk => ({ effect: "deny", reason });
+export const askOutside = (reason: string): Risk => ({
+  effect: "ask",
+  reason,
+  needsOutside: true,
+});
 
 export const UNKNOWN = "runs a command that is only known once it runs";
 
@@ -180,7 +193,7 @@ function assessRealFile(
   { root, tempDirs, ownDirs }: Folders,
 ): Risk | null {
   if (ownDirs.some((folder) => contains(realPathOf(folder), real))) {
-    return ask("changes newcode's own settings, such as what it may do");
+    return askOutside("changes newcode's own settings, such as what it may do");
   }
   if (contains(root, real)) {
     // A whole folder can be put in its place, with those settings in it.
@@ -188,10 +201,10 @@ function assessRealFile(
       return ask("can change newcode's own settings, such as what it may do");
     }
     return path.relative(root, real).split(path.sep).includes(".git")
-      ? ask("changes git's own files, which can run commands")
+      ? askOutside("changes git's own files, which can run commands")
       : null;
   }
   return tempDirs.some((folder) => contains(folder, real))
     ? null
-    : ask("changes a file outside the project");
+    : askOutside("changes a file outside the project");
 }

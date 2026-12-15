@@ -181,6 +181,8 @@ describe("runAgent", () => {
         timeoutMs: 10_000,
         testTimeoutMs: 10_000,
         solutionDeletes: [],
+        remote: false,
+        solutionCommands: [],
         dir: workDir,
         fixtureDir: workDir,
         checksDir: null,
