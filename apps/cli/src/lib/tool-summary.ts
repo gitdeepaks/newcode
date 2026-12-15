@@ -5,8 +5,11 @@ import {
   deleteFileOutput,
   editFileInput,
   editFileOutput,
+  gitCommitInput,
   gitDiffInput,
   gitDiffOutput,
+  gitPushInput,
+  gitRunOutput,
   gitStatusOutput,
   globInput,
   globOutput,
@@ -19,6 +22,7 @@ import {
   writeFileInput,
   writeFileOutput,
 } from "newcode-ai";
+import { oneLine } from "./one-line";
 
 type ToolSummaryState = "input-available" | "output-available" | "output-error";
 
@@ -105,6 +109,16 @@ function formatToolAction(name: string, input: unknown) {
         ? `checking staged git diff${scope}`
         : `checking git diff${scope}`;
     }
+    case "git_commit": {
+      const parsed = gitCommitInput.safeParse(input);
+      if (!parsed.success) return "committing";
+      return `committing ${truncateCommand(oneLine(parsed.data.message))}`;
+    }
+    case "git_push": {
+      const parsed = gitPushInput.safeParse(input);
+      if (!parsed.success) return "pushing";
+      return `pushing ${parsed.data.branch} to ${parsed.data.remote}`;
+    }
     case "bash": {
       const parsed = bashInput.safeParse(input);
       return parsed.success
@@ -174,6 +188,14 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       const parsedOutput = gitDiffOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
       return `${parsedOutput.data.diff.length} chars${formatTruncated(parsedOutput.data.truncated)}`;
+    }
+    case "git_commit":
+    case "git_push": {
+      const parsedOutput = gitRunOutput.safeParse(output);
+      if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
+      const { done, commit } = parsedOutput.data;
+      if (!done) return `${formatToolAction(name, input)}: failed`;
+      return commit === null ? "pushed" : `committed ${commit.slice(0, 7)}`;
     }
     case "bash": {
       const parsedInput = bashInput.safeParse(input);

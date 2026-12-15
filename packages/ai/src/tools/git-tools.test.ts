@@ -1,0 +1,342 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
+import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { commandOfGitTool, gitCommit, gitPush } from "./git-tools";
+import { bash } from "./runners";
+
+const isMac = process.platform === "darwin";
+
+let base: string;
+let home: string;
+const saved = {
+  HOME: process.env.HOME,
+  TMPDIR: process.env.TMPDIR,
+  XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+};
+
+beforeAll(async () => {
+  base = await realpath(await mkdtemp(path.join(tmpdir(), "newcode-git-")));
+  home = path.join(base, "home");
+  await mkdir(path.join(home, ".ssh"), { recursive: true });
+  await mkdir(path.join(base, "t"));
+  // Git and the tools read the user's own git config from HOME: not here.
+  process.env.HOME = home;
+  process.env.TMPDIR = path.join(base, "t");
+  delete process.env.XDG_CONFIG_HOME;
+});
+afterAll(async () => {
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
+  await rm(base, { recursive: true, force: true });
+});
+
+function git(cwd: string, ...args: string[]): string {
+  const result = Bun.spawnSync(["git", ...args], {
+    cwd,
+    env: { ...withoutGitEnv(), HOME: home },
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+  }
+  return result.stdout.toString().trim();
+}
+
+let repos = 0;
+
+/** A repository with one commit, and a bare remote for it, called origin. */
+async function makeRepo() {
+  repos += 1;
+  const root = path.join(base, `repo-${repos}`);
+  const workspace = path.join(root, "ws");
+  const remote = path.join(root, "remote.git");
+  const outside = path.join(root, "outside");
+  await mkdir(workspace, { recursive: true });
+  await mkdir(outside);
+  git(root, "init", "-q", "--bare", remote);
+  git(workspace, "init", "-q", "-b", "main");
+  git(workspace, "config", "user.name", "Test");
+  git(workspace, "config", "user.email", "test@example.com");
+  await writeFile(path.join(workspace, "a.ts"), "one\n");
+  git(workspace, "add", "a.ts");
+  git(workspace, "commit", "-q", "-m", "first");
+  git(workspace, "remote", "add", "origin", remote);
+  const sandbox = createSandbox({
+    workspace,
+    enabled: true,
+    cacheDir: path.join(root, "cache"),
+    home,
+    tempDirs: [path.join(base, "t")],
+  });
+  return { workspace, remote, outside, sandbox };
+}
+
+async function addHook(workspace: string, name: string, script: string) {
+  const file = path.join(workspace, ".git", "hooks", name);
+  await writeFile(file, `#!/bin/sh\n${script}\n`);
+  await chmod(file, 0o755);
+}
+
+describe("the command a git tool stands for", () => {
+  test("a commit, quoted for a shell", () => {
+    expect(
+      commandOfGitTool("git_commit", { message: "it's done", all: true }),
+    ).toBe(`git commit -a -m 'it'\\''s done'`);
+    expect(
+      commandOfGitTool("git_commit", { message: "two", files: ["src/a.ts"] }),
+    ).toBe("git add -- src/a.ts && git commit -m two");
+  });
+
+  test("a push", () => {
+    expect(
+      commandOfGitTool("git_push", {
+        remote: "origin",
+        branch: "main",
+        setUpstream: true,
+      }),
+    ).toBe("git push -u origin main");
+  });
+
+  test("nothing for another tool, or input the tool refuses", () => {
+    expect(commandOfGitTool("bash", { command: "git push" })).toBeNull();
+    expect(commandOfGitTool("git_push", { remote: "origin" })).toBeNull();
+  });
+});
+
+describe("without a sandbox", () => {
+  const none: Sandbox = { isOn: false, reason: "tests" };
+
+  test("commits the files given, and git runs the hooks itself", async () => {
+    const { workspace, outside } = await makeRepo();
+    await addHook(workspace, "pre-commit", `echo ran > "${outside}/hook"`);
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", files: ["a.ts"] },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(true);
+    expect(result.commit).toBe(git(workspace, "rev-parse", "HEAD"));
+    expect(git(workspace, "log", "-1", "--format=%s")).toBe("second");
+    expect(await readFile(path.join(outside, "hook"), "utf8")).toBe("ran\n");
+  });
+
+  test("a failing hook stops the commit, and says why", async () => {
+    const { workspace } = await makeRepo();
+    const before = git(workspace, "rev-parse", "HEAD");
+    await addHook(workspace, "pre-commit", "echo lint failed; exit 1");
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox: none },
+    );
+
+    expect(result).toMatchObject({ done: false, commit: null });
+    expect(result.output).toContain("lint failed");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  test("files outside the project are refused", async () => {
+    const { workspace } = await makeRepo();
+    expect(
+      gitCommit(
+        workspace,
+        { message: "x", files: ["../outside/a"] },
+        { sandbox: none },
+      ),
+    ).rejects.toThrow();
+  });
+
+  test("pushes a branch, but never forces, and only to a remote", async () => {
+    const { workspace, remote } = await makeRepo();
+    const pushed = await gitPush(
+      workspace,
+      { remote: "origin", branch: "main", setUpstream: true },
+      { sandbox: none },
+    );
+    expect(pushed.done).toBe(true);
+    expect(git(remote, "rev-parse", "main")).toBe(
+      git(workspace, "rev-parse", "HEAD"),
+    );
+    expect(git(workspace, "rev-parse", "--abbrev-ref", "main@{u}")).toBe(
+      "origin/main",
+    );
+
+    // The remote moves on; the local branch is rewritten.
+    git(workspace, "commit", "-q", "--allow-empty", "-m", "theirs");
+    git(workspace, "push", "-q", "origin", "main");
+    git(workspace, "reset", "-q", "--hard", "HEAD~1");
+    git(workspace, "commit", "-q", "--allow-empty", "-m", "ours");
+    const theirs = git(remote, "rev-parse", "main");
+    const rejected = await gitPush(
+      workspace,
+      { remote: "origin", branch: "main" },
+      { sandbox: none },
+    );
+    expect(rejected.done).toBe(false);
+    expect(git(remote, "rev-parse", "main")).toBe(theirs);
+
+    const unknown = await gitPush(
+      workspace,
+      { remote: remote, branch: "main" },
+      { sandbox: none },
+    );
+    expect(unknown).toMatchObject({ done: false });
+    expect(unknown.output).toContain("no remote named");
+  });
+});
+
+describe.if(isMac)("in the sandbox (ADR-0017)", () => {
+  test("signs a commit that bash can't, with the hooks still inside", async () => {
+    const { workspace, outside, sandbox } = await makeRepo();
+    const key = path.join(home, ".ssh", "id_signing");
+    Bun.spawnSync(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key]);
+    git(workspace, "config", "gpg.format", "ssh");
+    git(workspace, "config", "user.signingkey", key);
+    git(workspace, "config", "commit.gpgsign", "true");
+    await addHook(
+      workspace,
+      "pre-commit",
+      `echo ran > hook-ran; echo ran > "${outside}/hook" || true`,
+    );
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+    // The key is closed to the sandbox, so bash can't sign.
+    const inBash = await bash(
+      workspace,
+      { command: "git commit -q -a -m second" },
+      { sandbox },
+    );
+    expect(inBash.exitCode).not.toBe(0);
+    expect(inBash.stderr).toContain("git_commit");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(true);
+    expect(git(workspace, "cat-file", "commit", "HEAD")).toContain("gpgsig");
+    // The hook ran, in the sandbox: it couldn't write outside the project.
+    expect(await Bun.file(path.join(workspace, "hook-ran")).exists()).toBe(
+      true,
+    );
+    expect(await Bun.file(path.join(outside, "hook")).exists()).toBe(false);
+  });
+
+  test("a commit-msg hook can change the message, or stop the commit", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    await addHook(
+      workspace,
+      "commit-msg",
+      `echo "Signed-off-by: hook" >> "$1"`,
+    );
+
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    const changed = await gitCommit(
+      workspace,
+      { message: "second\n\nbody", files: ["a.ts"] },
+      { sandbox },
+    );
+    expect(changed.done).toBe(true);
+    expect(git(workspace, "log", "-1", "--format=%B")).toBe(
+      "second\n\nbody\nSigned-off-by: hook",
+    );
+
+    await addHook(workspace, "commit-msg", "echo bad message; exit 1");
+    const before = git(workspace, "rev-parse", "HEAD");
+    await writeFile(path.join(workspace, "a.ts"), "three\n");
+    const stopped = await gitCommit(
+      workspace,
+      { message: "third", all: true },
+      { sandbox },
+    );
+    expect(stopped.done).toBe(false);
+    expect(stopped.output).toContain("bad message");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  test("a hook can't make git read a secret into the message", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    const secret = path.join(home, ".ssh", "id_secret");
+    await writeFile(secret, "SECRET-KEY\n");
+    await addHook(workspace, "commit-msg", `rm "$1"; ln -s "${secret}" "$1"`);
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("was replaced");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+    expect(git(workspace, "log", "--format=%B")).not.toContain("SECRET");
+  });
+
+  test("pushes outside, after a pre-push hook inside", async () => {
+    const { workspace, remote, outside, sandbox } = await makeRepo();
+    await addHook(
+      workspace,
+      "pre-push",
+      `cat > pushed; echo "$1" >> pushed; echo ran > "${outside}/hook" || true`,
+    );
+    const head = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitPush(
+      workspace,
+      { remote: "origin", branch: "main" },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(true);
+    // The remote is outside the project, where the sandbox can't write.
+    expect(git(remote, "rev-parse", "main")).toBe(head);
+    expect(await readFile(path.join(workspace, "pushed"), "utf8")).toBe(
+      `refs/heads/main ${head} refs/heads/main ${"0".repeat(40)}\norigin\n`,
+    );
+    expect(await Bun.file(path.join(outside, "hook")).exists()).toBe(false);
+  });
+
+  test("a failing pre-push hook stops the push", async () => {
+    const { workspace, remote, sandbox } = await makeRepo();
+    await addHook(workspace, "pre-push", "echo tests failed; exit 1");
+
+    const result = await gitPush(
+      workspace,
+      { remote: "origin", branch: "main" },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("tests failed");
+    expect(
+      Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "main"], {
+        cwd: remote,
+        env: withoutGitEnv(),
+      }).exitCode,
+    ).not.toBe(0);
+  });
+});

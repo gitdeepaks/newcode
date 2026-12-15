@@ -46,6 +46,7 @@ describe("getSystemInstructions snapshots", () => {
       - Use edit_file for small changes, write_file for new files or full rewrites, and delete_file to remove a file.
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
       - Check git_status, and git_diff for the files involved, before editing files the user may have changed.
+      - Commit with git_commit and push with git_push, not with bash.
       - Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.
       - newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.
       - Use paths relative to the workspace; paths outside it are rejected.
@@ -55,7 +56,7 @@ describe("getSystemInstructions snapshots", () => {
       Current mode: Build.
       Purpose: Implement, modify, and verify code changes directly in the workspace.
       Constraints: Use the available tools to inspect, create, edit, delete, and verify project files as needed. Prefer the smallest correct change and verify the touched surface before finishing.
-      Only use these tools in this mode: read_file, write_file, delete_file, edit_file, list_directory, glob, grep, git_status, git_diff, bash.
+      Only use these tools in this mode: read_file, write_file, delete_file, edit_file, list_directory, glob, grep, git_status, git_diff, git_commit, git_push, bash.
       </mode>
 
       <project_instructions>
@@ -164,6 +165,7 @@ describe("getSystemInstructions snapshots", () => {
       - Use edit_file for small changes, write_file for new files or full rewrites, and delete_file to remove a file.
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
       - Check git_status, and git_diff for the files involved, before editing files the user may have changed.
+      - Commit with git_commit and push with git_push, not with bash.
       - Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.
       - newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.
       - Use paths relative to the workspace; paths outside it are rejected.
@@ -172,7 +174,7 @@ describe("getSystemInstructions snapshots", () => {
       # Mode: Build
       - Purpose: Implement, modify, and verify code changes directly in the workspace.
       - Constraints: Use the available tools to inspect, create, edit, delete, and verify project files as needed. Prefer the smallest correct change and verify the touched surface before finishing.
-      - Only use these tools in this mode: read_file, write_file, delete_file, edit_file, list_directory, glob, grep, git_status, git_diff, bash.
+      - Only use these tools in this mode: read_file, write_file, delete_file, edit_file, list_directory, glob, grep, git_status, git_diff, git_commit, git_push, bash.
 
       # Project instructions
 

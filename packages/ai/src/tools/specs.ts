@@ -239,6 +239,54 @@ export const gitDiffOutput = z.object({
 export type GitDiffInput = z.infer<typeof gitDiffInput>;
 export type GitDiffOutput = z.infer<typeof gitDiffOutput>;
 
+// git_commit and git_push (ADR-0017) ----------------------------------------
+
+export const gitCommitInput = z.object({
+  message: z.string().min(1).describe("The commit message."),
+  files: z
+    .array(z.string().min(1))
+    .min(1)
+    .optional()
+    .describe(
+      "Files to stage before committing, relative to the workspace root. Without `files` or `all`, what is already staged is committed.",
+    ),
+  all: z
+    .boolean()
+    .optional()
+    .describe(
+      "Stage the changes to every tracked file first, as `git commit -a`.",
+    ),
+});
+
+export const gitPushInput = z.object({
+  remote: z
+    .string()
+    .min(1)
+    .describe("A remote of the repository, such as origin."),
+  branch: z
+    .string()
+    .min(1)
+    .describe("The local branch to push, to the branch of that name."),
+  setUpstream: z
+    .boolean()
+    .optional()
+    .describe("Make the remote branch the upstream, as `git push -u`."),
+});
+
+export const gitRunOutput = z.object({
+  /** Whether the commit was made, or the push went through. */
+  done: z.boolean(),
+  /** The new commit, after a commit. */
+  commit: z.string().nullable(),
+  /** What git and the project's hooks printed. */
+  output: z.string(),
+  truncated: z.boolean(),
+});
+
+export type GitCommitInput = z.infer<typeof gitCommitInput>;
+export type GitPushInput = z.infer<typeof gitPushInput>;
+export type GitRunOutput = z.infer<typeof gitRunOutput>;
+
 // bash -----------------------------------------------------------------------
 
 export const bashInput = z.object({
@@ -337,9 +385,21 @@ export const toolSpecs = {
     inputSchema: gitDiffInput,
     outputSchema: gitDiffOutput,
   },
+  git_commit: {
+    description:
+      "Commit in the workspace's git repository, as `git commit -m`. Use this rather than bash to commit: it can sign commits, which bash in the sandbox can't. The project's hooks run as usual, and a failing hook stops the commit. It never amends.",
+    inputSchema: gitCommitInput,
+    outputSchema: gitRunOutput,
+  },
+  git_push: {
+    description:
+      "Push a local branch to the branch of the same name on a remote, as `git push`. Use this rather than bash to push: it can use the user's SSH key, which bash in the sandbox can't. The project's hooks run as usual. It never forces.",
+    inputSchema: gitPushInput,
+    outputSchema: gitRunOutput,
+  },
   bash: {
     description:
-      "Run a shell command via `bash -c` from the workspace root. Stdout and stderr are each capped at 64 KB. Where newcode has a sandbox, the command can write only to the workspace, temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent) or other apps. The network is open. If the sandbox stops something the task needs, run it again with `outsideSandbox`.",
+      "Run a shell command via `bash -c` from the workspace root. Stdout and stderr are each capped at 64 KB. Where newcode has a sandbox, the command can write only to the workspace, temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent) or other apps. The network is open. Commit and push with git_commit and git_push. If the sandbox stops something else the task needs, run it again with `outsideSandbox`.",
     inputSchema: bashInput,
     outputSchema: bashOutput,
     // Cache breakpoint placed on the last tool in the set. Anthropic caches

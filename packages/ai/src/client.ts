@@ -140,7 +140,8 @@ export function createGuardedRunTool({
     const { outsideSandbox } = allowedTools.includes(name)
       ? await permissions.check(name, input)
       : { outsideSandbox: false };
-    const runTool = outsideSandbox ? outside : inside;
+    // Only bash leaves: the git tools run their hooks in the sandbox anyway.
+    const runTool = outsideSandbox && name === "bash" ? outside : inside;
     return checkpoints.record(name, input, () => runTool(name, input));
   };
 }

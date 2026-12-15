@@ -73,12 +73,14 @@ A script goes out only if all of it needs to or only reads. Otherwise a yes to t
 
 ### Commits and pushes go through git tools
 
-**Proposed 2026-12-15.** Signed commits and pushes over SSH need the user's key: `~/.ssh` or ssh-agent's socket. Opening either inside the sandbox would let any program there sign or push in the user's name. Instead, two tools do it with arguments that are known:
+**Decided and built 2026-12-15.** Signed commits and pushes over SSH need the user's key: `~/.ssh` or ssh-agent's socket. Opening either inside the sandbox would let any program there sign or push in the user's name. Instead, two tools do it with arguments that are known:
 
 - `git_commit` takes a message, and optionally the files to stage or "all tracked changes". It can't amend.
 - `git_push` takes a remote, a branch and whether to set the upstream. It can't force.
 
 Each runs git itself outside the sandbox, so signing and SSH work as the user set them up. The project's hooks are another matter: the agent can change them (`.husky/pre-commit` is in the Workspace), so they run **inside** the sandbox first (`git hook run`), and git runs with no hooks of its own (`core.hooksPath` set to an empty folder). A hook that fails stops the commit or push, as it would in a terminal. Hooks after the fact (`post-commit`) run inside too.
+
+Git outside must not read what the sandbox could have changed in its place. The hooks may change the commit message, so newcode reads it back itself, not following a link (one to `~/.ssh` would put the key in the commit), and gives it to git. A worktree's `.git` file names its real git folder; the sandbox can't change it, or git outside would take its settings, and hooks, from a folder the agent made.
 
 They are under the same permission rules as `bash`: a call is judged as the command it stands for (`git commit -m …`, `git push origin main`). So a push is asked about, and a rule for `git push *` counts for both. Under `--yolo` they run without a question: they aren't a command leaving the sandbox, only git with these arguments.
 
@@ -110,6 +112,10 @@ We also looked for ways out, with harmless files:
 - **Through a hard link.** `ln .env x` and `ln ~/.ssh/key x` failed in the sandbox.
 - **Through `launchd`.** A job sent from inside never ran, even with the simplest profile.
 
+With the sandbox built, the evals on Haiku 5.5 passed 12 of 12 (`docs/results.md`, 2026-12-15). The model never asked to leave, and the sandbox stopped none of its commands.
+
+The git tools sign: a test signs a commit with an SSH key in `~/.ssh` that bash in the sandbox can't read, and checks that the project's hooks ran inside.
+
 On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners:
 
 - **Ubuntu 24.04 refuses `bwrap` until an administrator allows it** ("setting up uid map: Permission denied"). 22.04 runs it.
@@ -123,8 +129,7 @@ On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners
 
 - On Linux: `git commit` and `git rebase` inside bubblewrap, and why the in-memory Postgres fails inside it on Ubuntu 24.04.
 - Whether `~/.npmrc` can stay readable: installs from a private registry need it, and it holds a token. Claude Code leaves it readable for that reason. It is readable now.
-- What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and commits signed with a key in `~/.ssh` or by an agent.
-- The evals on Haiku 5.5 with the sandbox on: whether all 36 still pass, and how often the model asks to leave it.
+- What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and a fetch over SSH.
 
 ## Consequences
 

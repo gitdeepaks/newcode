@@ -185,6 +185,51 @@ describe.skipIf(!isMac)("on macOS", () => {
     expect(run("mv .git moved").exitCode).not.toBe(0);
   });
 
+  test("a worktree's .git file can't be pointed elsewhere", async () => {
+    const repo = path.join(base, "wt-main");
+    const tree = path.join(base, "wt-tree");
+    const env = withoutGitEnv();
+    await mkdir(repo);
+    for (const args of [
+      ["init", "-q", "-b", "main"],
+      [
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "first",
+      ],
+      ["worktree", "add", "-q", "-b", "other", tree],
+    ]) {
+      Bun.spawnSync(["git", ...args], { cwd: repo, env });
+    }
+    const inTree = createSandbox({
+      workspace: tree,
+      enabled: true,
+      cacheDir: path.join(base, "cache"),
+      home,
+      tempDirs: [path.join(base, "t")],
+    });
+    if (!inTree.isOn) {
+      throw new Error(inTree.reason);
+    }
+    const dotGit = path.join(tree, ".git");
+    const before = await readFile(dotGit, "utf8");
+    const script = `mkdir -p evil && echo "gitdir: $PWD/evil" > .git; mv .git x; git -c user.name=T -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m inside && echo committed`;
+    const { argv, env: wrapped } = inTree.wrap(["bash", "-c", script], env);
+    const result = Bun.spawnSync(argv, { cwd: tree, env: wrapped });
+
+    expect(await readFile(dotGit, "utf8")).toBe(before);
+    // git itself still works in the worktree.
+    expect(`${result.stdout}${result.stderr}`).toContain("committed");
+  });
+
   test("other programs can't be reached through a local socket", async () => {
     const socket = path.join(outside, "s.sock");
     const server = Bun.listen({

@@ -15,6 +15,9 @@ const CHANGES = {
   grep: "nothing",
   git_status: "nothing",
   git_diff: "nothing",
+  // The project's hooks run too, and can change files.
+  git_commit: "anything",
+  git_push: "anything",
   bash: "anything",
 } satisfies Record<ToolName, "nothing" | "its file" | "anything">;
 

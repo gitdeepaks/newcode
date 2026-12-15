@@ -352,7 +352,7 @@ newcode asks before the agent runs a command that deletes files, discards work o
 
 On macOS, the agent's commands and the Checks run in a sandbox that the system enforces, also for the project's own scripts and tests. They can write only to the project, the temporary folders and newcode's cache. They can't read `.env` files, keys, `~/.ssh` or `~/.aws`, can't reach Docker, ssh-agent or `tmux` through their sockets, and can't start or steer other apps. The network is open. Bun is told not to load `.env`; a test that needs a value from it gets it through `passEnv`.
 
-When the sandbox stops something the task needs, the agent asks you to run that command outside it. A push asks once and then runs outside. Signed commits and SSH remotes work only outside, since they need your key or ssh-agent.
+When the sandbox stops something the task needs, the agent asks you to run that command outside it. The agent commits and pushes with tools of their own, `git_commit` and `git_push`, which run git outside the sandbox, so signed commits and SSH remotes work, and run the project's hooks inside it. They never amend or force, and a push is asked about as before. A fetch over SSH has to ask to leave.
 
 It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (Linux for now, Windows, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 

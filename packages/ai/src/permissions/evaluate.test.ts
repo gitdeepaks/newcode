@@ -453,3 +453,52 @@ describe("outside the sandbox (ADR-0017)", () => {
     expect(evaluate("rm -rf dist src")).not.toHaveProperty("outside");
   });
 });
+
+describe("the git tools (ADR-0017)", () => {
+  function evaluateTool(
+    tool: string,
+    input: unknown,
+    rules: PermissionRule[] = [],
+    sandboxed = true,
+  ) {
+    return evaluatePermission(rules, place, tool, input, { sandboxed });
+  }
+
+  test("are judged as the command they stand for", () => {
+    expect(evaluateTool("git_commit", { message: "fix", all: true })).toEqual({
+      effect: "allow",
+    });
+    expect(
+      evaluateTool("git_push", { remote: "origin", branch: "main" }),
+    ).toMatchObject({
+      effect: "ask",
+      tool: "bash",
+      subject: "git push origin main",
+      questions: [{ text: "git push origin main" }],
+    });
+  });
+
+  test("under the user's rules for bash", () => {
+    const push = { remote: "origin", branch: "main" };
+    expect(
+      evaluateTool("git_push", push, [rule("allow", "git push *")]),
+    ).toMatchObject({ effect: "allow" });
+    expect(
+      evaluateTool("git_commit", { message: "x" }, [
+        rule("deny", "git commit *"),
+      ]),
+    ).toMatchObject({ effect: "deny" });
+  });
+
+  test("a message can't add a command of its own", () => {
+    expect(evaluateTool("git_commit", { message: "x'; rm -rf / #" })).toEqual({
+      effect: "allow",
+    });
+  });
+
+  test("without a sandbox, a commit is asked about too", () => {
+    expect(
+      evaluateTool("git_commit", { message: "fix" }, [], false),
+    ).toMatchObject({ effect: "ask" });
+  });
+});

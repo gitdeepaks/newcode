@@ -93,6 +93,10 @@ const POLICY_RULES: readonly PolicyRule[] = [
     requires: ["git_status", "git_diff", "edit_file"],
   },
   {
+    text: "Commit with git_commit and push with git_push, not with bash.",
+    requires: ["git_commit", "git_push"],
+  },
+  {
     text: "Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.",
     requires: ["bash"],
   },

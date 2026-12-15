@@ -12,6 +12,7 @@ import { sandboxNote } from "../sandbox/sandbox";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
 import { changeFile, replaceFile } from "./file-writes";
+import { gitToolNote } from "./git-tools";
 import { ripgrepPath } from "./ripgrep";
 import type {
   BashInput,
@@ -577,7 +578,8 @@ export async function bash(
     const truncated = stdout.truncated || stderr.truncated;
     const stopped =
       sandbox?.isOn && exitCode !== 0
-        ? sandboxNote(`${stdout.text}\n${stderr.text}`)
+        ? (gitToolNote(input.command) ??
+          sandboxNote(`${stdout.text}\n${stderr.text}`))
         : null;
     const notes = [
       missing === null ? null : missingEnvNote(missing),

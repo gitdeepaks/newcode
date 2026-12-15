@@ -85,14 +85,15 @@ export function macosProfile({
     "(deny file-write*)",
     `(allow file-write* (subpath "/dev") ${subpaths([...writable, ...outsideGit])})`,
     // What can make git run a command later, outside the sandbox. Renaming
-    // `.git` and making a new one would get around the rest.
+    // `.git` and making a new one would get around the rest, and so would
+    // pointing a worktree's `.git` file at a folder with a config of its own.
     `(deny file-write* ${subpaths(git.dirs.map((dir) => path.join(dir, "hooks")))} ${literals(
       git.dirs.flatMap((dir) => [
         path.join(dir, "config"),
         path.join(dir, "config.worktree"),
       ]),
     )} ${literals([path.join(workspace, ".git", "hooks"), path.join(workspace, ".git", "config")])})`,
-    `(deny file-write-unlink ${literals([git.dotGit])})`,
+    `(deny file-write* ${literals([git.dotGit])})`,
 
     // Reads: everything but secrets.
     `(deny file-read-data (regex #"/\\.env[^/]*$") ${subpaths(

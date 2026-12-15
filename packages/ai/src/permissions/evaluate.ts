@@ -1,5 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
+import { commandOfGitTool } from "../tools/git-tools";
 import { bashInput } from "../tools/specs";
 import {
   type AssessedCommand,
@@ -67,6 +68,17 @@ export function evaluatePermission(
     sandboxed: boolean;
   } = { sandboxed: true },
 ): Permission {
+  const gitCommand = commandOfGitTool(toolName, input);
+  if (gitCommand !== null) {
+    // Judged as the command it stands for, under the rules for bash.
+    return evaluatePermission(
+      rules,
+      place,
+      "bash",
+      { command: gitCommand },
+      { sandboxed },
+    );
+  }
   const tool = guardedToolSchema.safeParse(toolName);
   if (!tool.success) {
     return { effect: "allow" };
