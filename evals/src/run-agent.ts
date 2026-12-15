@@ -19,6 +19,7 @@ import {
   type Checkpoints,
   createGuardedRunTool,
   createPermissions,
+  createSandbox,
   createTurnChecker,
   discoverProjectContext,
   openCheckpoints,
@@ -211,8 +212,15 @@ async function runTurns({
     projectContext,
     runsChecks,
   });
+  // As the user's commands run: in the sandbox where there is one.
+  const sandbox = createSandbox({
+    workspace: workDir,
+    enabled: true,
+    cacheDir: join(tmpdir(), "newcode-eval-cache"),
+  });
   const checker = createTurnChecker({
     workspaceRoot: workDir,
+    sandbox,
     checkpoints,
     // The fixtures are ours.
     allow: async () => (runsChecks ? "allow" : "deny"),
@@ -234,6 +242,7 @@ async function runTurns({
   const runTool = createGuardedRunTool({
     workspaceRoot: workDir,
     mode: task.mode,
+    sandbox,
     checkpoints,
     permissions: createPermissions({
       workspaceRoot: workDir,
@@ -243,6 +252,7 @@ async function runTurns({
         run.questions.push(...questions);
         return { allow: "once" };
       },
+      sandboxed: sandbox.isOn,
     }),
   });
   let earlierTurns: Checks[] = [];

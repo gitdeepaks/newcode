@@ -1,5 +1,6 @@
 import { tool } from "ai";
 import type { z } from "zod";
+import type { Sandbox } from "../sandbox/sandbox";
 
 export type ToolSpec<TInput = unknown, TOutput = unknown> = {
   description: string;
@@ -23,6 +24,8 @@ export type AiToolMap<TSpecs extends ToolSpecMap> = {
 export type ToolOptions = {
   /** Variables of their environment that `bash` may see, by name. */
   passEnv?: readonly string[];
+  /** Where `bash` runs. As it is when not given. */
+  sandbox?: Sandbox;
 };
 
 export type ToolHandler<TSpec extends ToolSpec> = (

@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createGuardedRunTool } from "../client";
 import type { Mode } from "../modes";
+import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { bashOutput } from "../tools/specs";
 import {
   createPermissions,
   type PermissionAnswer,
@@ -27,7 +29,16 @@ function setUp(
   {
     neverAsks = false,
     mode = "build",
-  }: { neverAsks?: boolean; mode?: Mode } = {},
+    sandbox = { isOn: false, reason: "tests" },
+    sandboxed = true,
+  }: {
+    neverAsks?: boolean;
+    mode?: Mode;
+    /** Where commands run. */
+    sandbox?: Sandbox;
+    /** What the permissions are told; true leaves the questions as before. */
+    sandboxed?: boolean;
+  } = {},
 ) {
   const asked: PermissionRequest[] = [];
   const steps: string[] = [];
@@ -42,10 +53,12 @@ function setUp(
     },
     remember: (_scope, added) => rules.push(...added),
     neverAsks,
+    sandboxed,
   });
   const run = createGuardedRunTool({
     workspaceRoot: workspace,
     mode,
+    sandbox,
     permissions,
     checkpoints: {
       async record(_tool, _input, runTool) {
@@ -123,4 +136,144 @@ test("a tool the mode lacks is refused without a question", async () => {
 
   await expect(run("bash", remove)).rejects.toThrow("not available in plan");
   expect(asked).toHaveLength(0);
+});
+
+describe("the sandbox (ADR-0017)", () => {
+  /** A real one on macOS; outside the Workspace is a folder next to it. */
+  async function sandboxed(answer: PermissionAnswer, neverAsks = false) {
+    const outside = `${workspace}-outside`;
+    await mkdir(outside);
+    const sandbox = createSandbox({
+      workspace,
+      enabled: true,
+      cacheDir: path.join(workspace, ".cache"),
+      // Not the whole of the temporary folder, which holds `outside`.
+      tempDirs: [path.join(workspace, "dist")],
+    });
+    return {
+      ...setUp(answer, { sandbox, sandboxed: sandbox.isOn, neverAsks }),
+      sandbox,
+      outside,
+      writeOutside: `echo a > ${outside}/made && echo written`,
+    };
+  }
+  afterEach(() => rm(`${workspace}-outside`, { recursive: true, force: true }));
+
+  test.skipIf(process.platform !== "darwin")(
+    "a command stopped by it says so, for the model",
+    async () => {
+      const { run, asked, writeOutside } = await sandboxed({ allow: "once" });
+      const output = bashOutput.parse(
+        await run("bash", { command: writeOutside }),
+      );
+      expect(output.exitCode).not.toBe(0);
+      expect(output.stderr).toContain("stopped by newcode's sandbox");
+      expect(output.stderr).toContain("outsideSandbox");
+      expect(asked).toHaveLength(0);
+    },
+  );
+
+  test.skipIf(process.platform !== "darwin")(
+    "leaving it is always asked about, and then the command runs outside",
+    async () => {
+      const { run, asked, writeOutside } = await sandboxed({ allow: "once" });
+      const output = bashOutput.parse(
+        await run("bash", {
+          command: writeOutside,
+          outsideSandbox: "it writes the build next to the project",
+        }),
+      );
+      expect(output.stdout).toBe("written\n");
+      expect(asked).toEqual([
+        {
+          tool: "bash",
+          subject: writeOutside,
+          questions: [
+            {
+              text: writeOutside,
+              reason:
+                "asks to run outside newcode's sandbox: it writes the build next to the project",
+              canRemember: false,
+            },
+          ],
+          canRemember: false,
+        },
+      ]);
+    },
+  );
+
+  test.skipIf(process.platform !== "darwin")(
+    "a no keeps it inside",
+    async () => {
+      const { run, outside, writeOutside } = await sandboxed({
+        allow: "no",
+        feedback: null,
+      });
+      await expect(
+        run("bash", { command: writeOutside, outsideSandbox: "needs it" }),
+      ).rejects.toThrow(PermissionDeniedError);
+      expect(await Bun.file(`${outside}/made`).exists()).toBe(false);
+    },
+  );
+
+  test("--yolo never lets a command out", async () => {
+    const permissions = createPermissions({
+      workspaceRoot: workspace,
+      rules: () => [
+        { effect: "allow", tool: "bash", match: "git push origin" },
+      ],
+      ask: async () => ({ allow: "once" }),
+      neverAsks: true,
+      sandboxed: true,
+    });
+    await expect(
+      permissions.check("bash", { command: "ls", outsideSandbox: "why not" }),
+    ).rejects.toThrow("never lets a command out of the sandbox");
+    // It doesn't ask about a push either, so the push stays inside.
+    expect(await permissions.check("bash", { command: "git push" })).toEqual({
+      outsideSandbox: false,
+    });
+    // Nor does a rule of the user's.
+    expect(
+      await permissions.check("bash", { command: "git push origin" }),
+    ).toEqual({ outsideSandbox: false });
+  });
+
+  test("a push runs outside after a yes", async () => {
+    const asked: PermissionRequest[] = [];
+    const permissions = createPermissions({
+      workspaceRoot: workspace,
+      rules: () => [],
+      ask: async (request) => {
+        asked.push(request);
+        return { allow: "once" };
+      },
+      sandboxed: true,
+    });
+    expect(await permissions.check("bash", { command: "git push" })).toEqual({
+      outsideSandbox: true,
+    });
+    expect(
+      await permissions.check("bash", { command: "git push && bun test" }),
+    ).toEqual({ outsideSandbox: false });
+    expect(asked).toHaveLength(2);
+  });
+
+  test("without one, more is asked, and there is nothing to leave", async () => {
+    const { run, asked } = setUp({ allow: "once" }, { sandboxed: false });
+    await run("bash", { command: "ls" });
+    expect(asked).toHaveLength(0);
+    await run("bash", { command: "true && touch made" });
+    expect(asked.map(({ questions }) => questions)).toEqual([
+      [
+        {
+          text: "touch made",
+          reason: "isn't known to only read, and there is no sandbox",
+          canRemember: true,
+        },
+      ],
+    ]);
+    await run("bash", { command: "ls", outsideSandbox: "no reason" });
+    expect(asked).toHaveLength(1);
+  });
 });

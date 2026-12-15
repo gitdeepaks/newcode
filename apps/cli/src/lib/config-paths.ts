@@ -8,6 +8,13 @@ export function getDataRoot() {
     : join(homedir(), ".local", "share", "newcode");
 }
 
+/** For what can be made again, such as packages that commands download. */
+export function getCacheRoot() {
+  return process.env.XDG_CACHE_HOME
+    ? join(process.env.XDG_CACHE_HOME, "newcode")
+    : join(homedir(), ".cache", "newcode");
+}
+
 export function getConfigRoot() {
   return process.env.XDG_CONFIG_HOME
     ? join(process.env.XDG_CONFIG_HOME, "newcode")

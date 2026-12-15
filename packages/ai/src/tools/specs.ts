@@ -257,6 +257,13 @@ export const bashInput = z.object({
     .describe(
       "Hard timeout in milliseconds. Defaults to 60000. Maximum 300000.",
     ),
+  outsideSandbox: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Only after the sandbox stopped this command: why it must run outside. The user is always asked.",
+    ),
 });
 
 export const bashOutput = z.object({
@@ -332,7 +339,7 @@ export const toolSpecs = {
   },
   bash: {
     description:
-      "Run a shell command via `bash -c` from the workspace root. The working directory is locked, but the shell itself can still read or write absolute paths outside the workspace - use with care. Stdout and stderr are each capped at 64 KB.",
+      "Run a shell command via `bash -c` from the workspace root. Stdout and stderr are each capped at 64 KB. Where newcode has a sandbox, the command can write only to the workspace, temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent) or other apps. The network is open. If the sandbox stops something the task needs, run it again with `outsideSandbox`.",
     inputSchema: bashInput,
     outputSchema: bashOutput,
     // Cache breakpoint placed on the last tool in the set. Anthropic caches

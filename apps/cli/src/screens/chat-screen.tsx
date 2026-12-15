@@ -39,6 +39,7 @@ import { configService } from "../lib/config";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
+import { noSandboxWarning, sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { turnEnd } from "../lib/turn-end";
@@ -51,6 +52,7 @@ const HORIZONTAL_PADDING = 4;
 const COMPOSER_HEIGHT = 6;
 const COMPOSER_VERTICAL_PADDING = 1;
 const CHAT_COMPOSER_GAP = 1;
+const SANDBOX_WARNING_HEIGHT = 2;
 const COMPOSER_SHELL_HEIGHT = COMPOSER_HEIGHT + COMPOSER_VERTICAL_PADDING * 2;
 
 export function ChatScreen() {
@@ -86,6 +88,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const [recommendedPrompt, setRecommendedPrompt] = useState("");
   /** From the user's message until the checks after the last reply are done. */
   const [turnOpen, setTurnOpen] = useState(false);
+  // The Session a message was sent in here: it has had its warning.
+  const [sentIn, setSentIn] = useState<string | null>(null);
   const modeRef = useRef(mode);
   const modelIdRef = useRef(modelId);
   const pendingMessageModeRef = useRef<Mode | null>(null);
@@ -147,6 +151,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       createOnToolCall<CodingAgentUIMessage>({
         workspaceRoot,
         mode,
+        sandbox,
         checkpoints,
         permissions,
         getPassEnv: configService.getPassEnv,
@@ -326,6 +331,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       pendingMessageModelRef.current = modelIdRef.current;
       pendingMessageStartedAtRef.current = Date.now();
       setTurnOpen(true);
+      setSentIn(sessionId);
       checkpoints.beginTurn(text);
       const parts: CodingAgentUIMessage["parts"] = [{ type: "text", text }];
       const undone = checkpoints.takeNote();
@@ -334,7 +340,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       }
       void sendMessage({ parts });
     },
-    [sendMessage, checkpoints],
+    [sendMessage, checkpoints, sessionId],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId is a deliberate trigger; switching sessions clears suggestion state.
@@ -620,9 +626,16 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     32,
     Math.min(MAX_COMPOSER_WIDTH, width - HORIZONTAL_PADDING),
   );
+  // Without a sandbox, every Session starts with a warning (ADR-0017).
+  const sandboxWarning = sentIn === sessionId ? null : noSandboxWarning;
+  const notice = lowBalance ?? sandboxWarning;
+  const gapHeight =
+    notice !== null && notice === sandboxWarning
+      ? SANDBOX_WARNING_HEIGHT
+      : CHAT_COMPOSER_GAP;
   const chatViewportHeight = Math.max(
     1,
-    height - COMPOSER_SHELL_HEIGHT - CHAT_COMPOSER_GAP,
+    height - COMPOSER_SHELL_HEIGHT - gapHeight,
   );
   const scrollboxStyle = useMemo(
     () => ({
@@ -711,16 +724,19 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       </box>
 
       <box
-        height={CHAT_COMPOSER_GAP}
+        height={gapHeight}
         flexShrink={0}
         flexDirection="row"
         justifyContent="center"
         backgroundColor={theme.bg}
       >
-        {lowBalance === null ? null : (
+        {notice === null ? null : (
           <box width={composerWidth}>
-            <text fg={theme.warn} wrapMode="none">
-              {lowBalance}
+            <text
+              fg={theme.warn}
+              wrapMode={notice === lowBalance ? "none" : "word"}
+            >
+              {notice}
             </text>
           </box>
         )}

@@ -11,6 +11,7 @@ import { cliOptions } from "../lib/cli-options";
 import { configService } from "../lib/config";
 import { getConfigRoot, getDataRoot } from "../lib/config-paths";
 import { addRules, allRules } from "../lib/permissions";
+import { sandbox } from "../lib/sandbox";
 import { workspaceRoot } from "../lib/workspace-root";
 
 let questionCount = 0;
@@ -43,6 +44,7 @@ export function usePermissions(sessionId: string): Permissions {
       neverAsks: cliOptions.yolo,
       ownDirs: [getConfigRoot(), getDataRoot()],
       getPassEnv: configService.getPassEnv,
+      sandboxed: sandbox.isOn,
     });
   }, [sessionId, openDialog]);
 }

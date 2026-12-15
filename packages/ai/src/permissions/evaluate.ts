@@ -25,13 +25,19 @@ export type PermissionQuestion = {
 };
 
 export type Permission =
-  | { effect: "allow" }
+  | {
+      effect: "allow";
+      /** It runs outside the sandbox: see `runsOutside`. */
+      outside?: true;
+    }
   | {
       effect: "ask";
       tool: GuardedTool;
       /** The whole script, or the path. */
       subject: string;
       questions: PermissionQuestion[];
+      /** After a yes it runs outside the sandbox. */
+      outside?: true;
     }
   | { effect: "deny"; text: string; reason: string };
 
@@ -40,6 +46,8 @@ const fileInputSchema = z.object({ path: z.string() });
 
 const BY_RULE = "your permission rules say so";
 const ASK_BY_RULE = "your permission rules say to ask";
+const NO_SANDBOX = "isn't known to only read, and there is no sandbox";
+const OUTSIDE = "and runs outside newcode's sandbox";
 
 /**
  * What the rules and newcode's own list say about a tool call. The last rule
@@ -52,6 +60,12 @@ export function evaluatePermission(
   place: Place,
   toolName: string,
   input: unknown,
+  {
+    sandboxed,
+  }: {
+    /** Without a sandbox, more is asked about (ADR-0017). */
+    sandboxed: boolean;
+  } = { sandboxed: true },
 ): Permission {
   const tool = guardedToolSchema.safeParse(toolName);
   if (!tool.success) {
@@ -62,7 +76,7 @@ export function evaluatePermission(
   if (tool.data === "bash") {
     const parsed = bashInput.safeParse(input);
     return parsed.success
-      ? evaluateScript(ownRules, place, parsed.data.command)
+      ? evaluateScript(ownRules, place, parsed.data.command, sandboxed)
       : { effect: "allow" };
   }
   const parsed = fileInputSchema.safeParse(input);
@@ -93,6 +107,7 @@ function evaluateScript(
   rules: readonly PermissionRule[],
   place: Place,
   script: string,
+  sandboxed: boolean,
 ): Permission {
   const commands = assessScript(script, place);
   if (commands === null) {
@@ -108,20 +123,44 @@ function evaluateScript(
       { text: script, risk, canRemember: false },
     ]);
   }
+  const outside = sandboxed && runsOutside(commands);
   return combine(
     "bash",
     script,
-    commands.map((command) => ({
-      text: command.text,
-      risk: riskOfCommand(rules, command),
-      canRemember: command.isExact,
-    })),
+    commands.map((command) => {
+      const risk = riskOfCommand(rules, command, sandboxed);
+      return {
+        text: command.text,
+        risk:
+          outside && risk?.effect === "ask" && command.risk?.needsOutside
+            ? { ...risk, reason: `${risk.reason}, ${OUTSIDE}` }
+            : risk,
+        canRemember: command.isExact,
+      };
+    }),
+    outside,
+  );
+}
+
+/**
+ * Whether a script runs outside the sandbox once it may run: some of it
+ * can't be done inside, such as a push with the user's SSH key. Only if all
+ * of it is that or only reads, so that nothing else gets out with it.
+ */
+function runsOutside(commands: readonly AssessedCommand[]): boolean {
+  return (
+    commands.some(({ risk }) => risk?.needsOutside) &&
+    commands.every(
+      ({ risk, readsOnly }) =>
+        risk?.needsOutside === true || (risk === null && readsOnly),
+    )
   );
 }
 
 function riskOfCommand(
   rules: readonly PermissionRule[],
-  { text, startsToo, risk, isExact }: AssessedCommand,
+  { text, startsToo, risk, isExact, readsOnly }: AssessedCommand,
+  sandboxed: boolean,
 ): Risk | null {
   if (risk?.effect === "deny") {
     return risk;
@@ -131,7 +170,12 @@ function riskOfCommand(
       ? match === "*" || (isExact && matchesCommand(match, text))
       : [text, ...startsToo].some((each) => matchesCommand(match, each)),
   );
-  return rule === undefined ? risk : riskOfRule(rule.effect);
+  if (rule !== undefined) {
+    return riskOfRule(rule.effect);
+  }
+  return risk === null && !sandboxed && !readsOnly
+    ? { effect: "ask", reason: NO_SANDBOX }
+    : risk;
 }
 
 function riskOfRule(effect: PermissionRule["effect"]): Risk | null {
@@ -150,6 +194,7 @@ function combine(
   tool: GuardedTool,
   subject: string,
   parts: readonly { text: string; risk: Risk | null; canRemember: boolean }[],
+  outside = false,
 ): Permission {
   const questions = new Map<string, PermissionQuestion>();
   for (const { text, risk, canRemember } of parts) {
@@ -169,7 +214,14 @@ function combine(
       });
     }
   }
+  const where: { outside?: true } = outside ? { outside: true } : {};
   return questions.size === 0
-    ? { effect: "allow" }
-    : { effect: "ask", tool, subject, questions: [...questions.values()] };
+    ? { effect: "allow", ...where }
+    : {
+        effect: "ask",
+        tool,
+        subject,
+        questions: [...questions.values()],
+        ...where,
+      };
 }

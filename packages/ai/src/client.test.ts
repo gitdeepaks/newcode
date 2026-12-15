@@ -43,11 +43,19 @@ afterEach(async () => {
 });
 
 function buildMode() {
-  return createRunTool({ workspaceRoot: workspace, mode: "build" });
+  return createRunTool({
+    workspaceRoot: workspace,
+    mode: "build",
+    sandbox: { isOn: false, reason: "tests" },
+  });
 }
 
 function planMode() {
-  return createRunTool({ workspaceRoot: workspace, mode: "plan" });
+  return createRunTool({
+    workspaceRoot: workspace,
+    mode: "plan",
+    sandbox: { isOn: false, reason: "tests" },
+  });
 }
 
 async function readWorkspaceFile(relativePath: string) {

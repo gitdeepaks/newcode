@@ -1,0 +1,241 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
+import { createSandbox, type Sandbox } from "./sandbox";
+
+const isMac = process.platform === "darwin";
+
+let base: string;
+let workspace: string;
+let home: string;
+let outside: string;
+let own: string;
+let sandbox: Sandbox;
+
+beforeAll(async () => {
+  base = await realpath(await mkdtemp(path.join(tmpdir(), "newcode-sbx-")));
+  workspace = path.join(base, "ws");
+  home = path.join(base, "home");
+  outside = path.join(base, "outside");
+  own = path.join(base, "newcode-config");
+  for (const folder of [workspace, home, outside, own, path.join(base, "t")]) {
+    await mkdir(folder, { recursive: true });
+  }
+  await mkdir(path.join(home, ".ssh"));
+  await writeFile(path.join(home, ".ssh", "id_test"), "a key\n");
+  await writeFile(path.join(own, "config.json"), "{}\n");
+  await writeFile(path.join(workspace, ".env"), "PROBE_SECRET=stand-in\n");
+  await writeFile(path.join(workspace, ".env.example"), "PROBE_SECRET=\n");
+  await writeFile(path.join(workspace, "server.key"), "a key\n");
+  const certifi = path.join(workspace, ".venv", "site-packages", "certifi");
+  await mkdir(certifi, { recursive: true });
+  await writeFile(path.join(certifi, "cacert.pem"), "a certificate\n");
+  Bun.spawnSync(["git", "init", "-q"], {
+    cwd: workspace,
+    env: withoutGitEnv(),
+  });
+  sandbox = createSandbox({
+    workspace,
+    enabled: true,
+    cacheDir: path.join(base, "cache"),
+    ownDirs: [own],
+    home,
+    // Not the whole of /tmp, where the test's other folders are.
+    tempDirs: [path.join(base, "t")],
+  });
+});
+afterAll(() => rm(base, { recursive: true, force: true }));
+
+/** Runs a script in the sandbox, in the Workspace. */
+function run(script: string) {
+  if (!sandbox.isOn) {
+    throw new Error(`no sandbox: ${sandbox.reason}`);
+  }
+  const { argv, env } = sandbox.wrap(["bash", "-c", script], withoutGitEnv());
+  const result = Bun.spawnSync(argv, { cwd: workspace, env });
+  return {
+    exitCode: result.exitCode,
+    output: `${result.stdout.toString()}${result.stderr.toString()}`,
+  };
+}
+
+async function runAsync(
+  argv: readonly string[],
+  env?: Record<string, string | undefined>,
+): Promise<string> {
+  const proc = Bun.spawn([...argv], {
+    cwd: workspace,
+    ...(env === undefined ? {} : { env }),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return `${stdout}${stderr}`;
+}
+
+describe("off", () => {
+  test("when the user turns it off, with the reason", () => {
+    expect(
+      createSandbox({ workspace: tmpdir(), enabled: false, cacheDir: "x" }),
+    ).toEqual({
+      isOn: false,
+      reason: '"sandbox" is false in your config.json',
+    });
+  });
+
+  test("on Linux, until it is out of its trial", () => {
+    expect(
+      createSandbox({
+        workspace: tmpdir(),
+        enabled: true,
+        cacheDir: "x",
+        platform: "linux",
+      }),
+    ).toEqual({
+      isOn: false,
+      reason: "newcode's sandbox for Linux is still experimental",
+    });
+  });
+
+  test("on Windows", () => {
+    expect(
+      createSandbox({
+        workspace: tmpdir(),
+        enabled: true,
+        cacheDir: "x",
+        platform: "win32",
+      }).isOn,
+    ).toBe(false);
+  });
+});
+
+describe.skipIf(!isMac)("on macOS", () => {
+  test("is on", () => {
+    expect(sandbox.isOn).toBe(true);
+  });
+
+  test("writes reach the project and the temporary folder, nothing else", async () => {
+    expect(run("echo a > made && cat made").output).toBe("a\n");
+    expect(run(`echo a > ${base}/t/made`).exitCode).toBe(0);
+    expect(run(`echo a > ${outside}/made`).output).toContain(
+      "Operation not permitted",
+    );
+    expect(run(`ln -s ${outside} out && echo a > out/made`).exitCode).not.toBe(
+      0,
+    );
+    expect(run(`python3 -c "open('${outside}/made', 'w')"`).exitCode).not.toBe(
+      0,
+    );
+    expect(run(`echo a > ${own}/config.json`).exitCode).not.toBe(0);
+    expect(await readFile(path.join(own, "config.json"), "utf8")).toBe("{}\n");
+  });
+
+  test("secrets can't be read, also through a link", () => {
+    for (const file of [
+      ".env",
+      ".env.example",
+      "server.key",
+      `${home}/.ssh/id_test`,
+      `${own}/config.json`,
+    ]) {
+      expect(run(`cat ${file}`).output).toContain("Operation not permitted");
+    }
+    expect(run("ln .env hard && cat hard").exitCode).not.toBe(0);
+    expect(run("ln -s .env soft && cat soft").exitCode).not.toBe(0);
+    expect(run(`ln ${home}/.ssh/id_test k && cat k`).exitCode).not.toBe(0);
+  });
+
+  test("but certificates of packages and of the system can", () => {
+    expect(run("cat .venv/site-packages/certifi/cacert.pem").exitCode).toBe(0);
+    expect(run("head -c 1 /etc/ssl/cert.pem").exitCode).toBe(0);
+  });
+
+  test("Bun runs, without loading .env", () => {
+    const { exitCode, output } = run(
+      `bun -e 'console.log(process.env.PROBE_SECRET ?? "not loaded")'`,
+    );
+    expect({ exitCode, output }).toEqual({
+      exitCode: 0,
+      output: "not loaded\n",
+    });
+  });
+
+  test("git works, but its hooks and settings can't be changed", () => {
+    expect(
+      run(
+        "git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m t && git log --oneline | wc -l",
+      ).output.trim(),
+    ).toBe("1");
+    expect(run("echo x > .git/hooks/pre-commit").exitCode).not.toBe(0);
+    expect(run("echo x >> .git/config").exitCode).not.toBe(0);
+    // A new `.git` with a hook in it would get around both.
+    expect(run("mv .git moved").exitCode).not.toBe(0);
+  });
+
+  test("other programs can't be reached through a local socket", async () => {
+    const socket = path.join(outside, "s.sock");
+    const server = Bun.listen({
+      unix: socket,
+      socket: {
+        open(client) {
+          client.end("reached");
+        },
+        data() {},
+      },
+    });
+    try {
+      const connect = `python3 -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('${socket}'); print(s.recv(9).decode())"`;
+      // Not `spawnSync`: the server needs this process to answer.
+      expect(await runAsync(["bash", "-c", connect])).toBe("reached\n");
+      if (!sandbox.isOn) {
+        throw new Error(sandbox.reason);
+      }
+      const inside = sandbox.wrap(["bash", "-c", connect], withoutGitEnv());
+      expect(await runAsync(inside.argv, inside.env)).toContain(
+        "Operation not permitted",
+      );
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("osascript and open can't start", () => {
+    expect(run("osascript -e 'return 1'").exitCode).toBe(126);
+    expect(run("open -a Calculator").exitCode).toBe(126);
+  });
+
+  const finder = Bun.spawnSync(["pgrep", "-x", "Finder"])
+    .stdout.toString()
+    .trim()
+    .split("\n")[0];
+  test.skipIf(!finder)(
+    "a program that sends Apple Events by itself, without osascript, is stopped",
+    () => {
+      const sender = path.join(
+        import.meta.dir,
+        "testing",
+        "send-apple-event.ts",
+      );
+      // Outside, the event reaches Finder or the consent check, which answers
+      // without a dialog. Never "no such process".
+      const plain = Bun.spawnSync([process.execPath, sender, String(finder)]);
+      expect(plain.stdout.toString().trim()).not.toBe("-600");
+      // Inside, the system refuses to find any app for it, before consent is
+      // looked at: an Automation permission the user gave doesn't help.
+      expect(run(`bun ${sender} ${finder}`).output.trim()).toBe("-600");
+    },
+  );
+});

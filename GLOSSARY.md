@@ -78,6 +78,10 @@ _Avoid_: backup, save point
 A run of one of the project's own lint, typecheck or test commands by the CLI, when the agent stops after a **Turn** that changed files. The line under the reply says how it ended. It runs only if the user allowed it for that **Workspace**.
 _Avoid_: verification, test run (the agent's own `bash` calls are not Checks)
 
+**Sandbox**:
+Where the operating system holds the agent's `bash` commands and the **Checks**: they can write only to the **Workspace**, temporary folders and a cache, can't read secrets, and can't reach other programs or apps. The network is open. A command leaves it only with the user's yes. Not the permission checks, which only read a command before it runs.
+_Avoid_: jail, container, permissions
+
 **Fix Round**:
 The **Steps** the agent takes after a failed **Check** was sent back to it, in the same **Turn**. At most two per Turn.
 _Avoid_: retry, new Turn

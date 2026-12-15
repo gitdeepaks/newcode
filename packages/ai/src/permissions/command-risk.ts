@@ -22,6 +22,7 @@ import {
   type ShellCommand,
   type ShellWord,
 } from "./read-shell";
+import { onlyReads } from "./reads-only";
 import {
   ask,
   assessWrite,
@@ -55,6 +56,11 @@ export type AssessedCommand = {
    * other than the Workspace's root.
    */
   isExact: boolean;
+  /**
+   * Known to only read: its words are all of it, it writes no file and
+   * starts no other command. See `reads-only.ts`.
+   */
+  readsOnly: boolean;
 };
 
 const MAX_DEPTH = 10;
@@ -238,6 +244,17 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
           ) &&
           text.length <= MAX_EXACT_CHARS &&
           !/\p{C}/u.test(text),
+        readsOnly:
+          // Each command looked at adds two names of itself to the list (see
+          // `assessCommand`): more are other commands that it starts.
+          seen.startsToo.length <= 2 &&
+          !seen.isOpen &&
+          command.readsFrom.every(({ isFixed }) => isFixed) &&
+          command.writesTo.every(
+            ({ text, isFixed }) => isFixed && text === "/dev/null",
+          ) &&
+          command.words.every(({ isFixed }) => isFixed) &&
+          onlyReads(command.words.map(({ text }) => text)),
       },
     ];
   });

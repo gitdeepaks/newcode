@@ -8,6 +8,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { missingEnv, missingEnvNote, shellEnv } from "../permissions/shell-env";
+import { sandboxNote } from "../sandbox/sandbox";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
 import { changeFile, replaceFile } from "./file-writes";
@@ -534,13 +535,18 @@ const BASH_MAX_BYTES = 64 * 1024;
 export async function bash(
   workspaceRoot: string,
   input: BashInput,
-  { passEnv = [] }: ToolOptions = {},
+  { passEnv = [], sandbox }: ToolOptions = {},
 ): Promise<BashOutput> {
   const timeoutMs = input.timeoutMs ?? BASH_DEFAULT_TIMEOUT_MS;
+  const command = ["bash", "-c", input.command];
+  const env = shellEnv(passEnv);
+  const run = sandbox?.isOn
+    ? sandbox.wrap(command, env)
+    : { argv: command, env };
 
-  const proc = Bun.spawn(["bash", "-c", input.command], {
+  const proc = Bun.spawn(run.argv, {
     cwd: workspaceRoot,
-    env: shellEnv(passEnv),
+    env: run.env,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -569,13 +575,18 @@ export async function bash(
       passEnv,
     );
     const truncated = stdout.truncated || stderr.truncated;
+    const stopped =
+      sandbox?.isOn && exitCode !== 0
+        ? sandboxNote(`${stdout.text}\n${stderr.text}`)
+        : null;
+    const notes = [
+      missing === null ? null : missingEnvNote(missing),
+      stopped,
+    ].filter((note) => note !== null);
 
     return {
       stdout: stdout.text,
-      stderr:
-        missing === null
-          ? stderr.text
-          : `${stderr.text}\n${missingEnvNote(missing)}`,
+      stderr: [stderr.text, ...notes].join("\n"),
       exitCode,
       truncated,
       timedOut,

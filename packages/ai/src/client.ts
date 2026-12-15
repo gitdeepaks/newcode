@@ -10,6 +10,7 @@ import { messageDataSchemas } from "./message-data";
 import { messageMetadataSchema } from "./message-metadata";
 import { getModeConfig, type Mode } from "./modes";
 import type { Permissions } from "./permissions/permissions";
+import type { Sandbox } from "./sandbox/sandbox";
 import type { CodingAgentUIMessage } from "./server";
 import type { ToolOutput } from "./tools/definition";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
@@ -40,6 +41,7 @@ export {
   type DiscoverProjectContextOptions,
   discoverProjectContext,
 } from "./project-context/discover";
+export { createSandbox, type Sandbox } from "./sandbox/sandbox";
 export {
   bash,
   deleteFile,
@@ -68,10 +70,13 @@ export type RunTool = {
 export function createRunTool({
   workspaceRoot,
   mode,
+  sandbox,
   getPassEnv = () => [],
 }: {
   workspaceRoot: string;
   mode: Mode;
+  /** Where `bash` runs (ADR-0017). */
+  sandbox: Sandbox;
   /**
    * Variables of the user's environment that `bash` may see, by name. Read for
    * each command, so the user can add one without starting again.
@@ -100,7 +105,7 @@ export function createRunTool({
       throw new Error(`Tool ${name} is not available in ${mode} mode`);
     }
 
-    return toolHandler(root, input, { passEnv: getPassEnv() });
+    return toolHandler(root, input, { passEnv: getPassEnv(), sandbox });
   }
 
   return runTool;
@@ -109,7 +114,8 @@ export function createRunTool({
 /**
  * Runs the agent's tool calls: asks for permission, then records what the
  * tool changes for `/undo`. The only way to run one for the agent, so that
- * none goes around either.
+ * none goes around either. A command leaves the sandbox only where the
+ * permissions say so.
  */
 export function createGuardedRunTool({
   checkpoints,
@@ -119,17 +125,22 @@ export function createGuardedRunTool({
   checkpoints: Pick<Checkpoints, "record">;
   permissions: Permissions;
 }): (name: string, input: unknown) => Promise<unknown> {
-  const runTool = createRunTool(options);
+  const inside = createRunTool(options);
+  const outside = createRunTool({
+    ...options,
+    sandbox: { isOn: false, reason: "the user let this command out" },
+  });
   const allowedTools: readonly string[] = getModeConfig(
     options.mode,
   ).allowedTools;
 
   return async function runGuarded(name, input) {
     // A tool this mode lacks is refused by itself; there is nothing to ask.
-    if (allowedTools.includes(name)) {
-      // Before recording: what the user saves while deciding is theirs.
-      await permissions.check(name, input);
-    }
+    // Before recording: what the user saves while deciding is theirs.
+    const { outsideSandbox } = allowedTools.includes(name)
+      ? await permissions.check(name, input)
+      : { outsideSandbox: false };
+    const runTool = outsideSandbox ? outside : inside;
     return checkpoints.record(name, input, () => runTool(name, input));
   };
 }
@@ -155,6 +166,7 @@ export async function validateCodingAgentMessages(
 export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   workspaceRoot,
   mode,
+  sandbox,
   checkpoints,
   permissions,
   getPassEnv = () => [],
@@ -162,6 +174,8 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
 }: {
   workspaceRoot: string;
   mode: Mode;
+  /** Where `bash` runs (ADR-0017). */
+  sandbox: Sandbox;
   /** Records what the tools change, for `/undo`. */
   checkpoints: Checkpoints;
   /** Asked before each tool runs. */
@@ -172,6 +186,7 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   const runTool = createGuardedRunTool({
     workspaceRoot,
     mode,
+    sandbox,
     checkpoints,
     permissions,
     getPassEnv,

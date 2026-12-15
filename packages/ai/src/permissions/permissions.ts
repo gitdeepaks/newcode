@@ -1,7 +1,12 @@
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { bashInput } from "../tools/specs";
 import type { Place } from "./command-risk";
-import { evaluatePermission, type PermissionQuestion } from "./evaluate";
+import {
+  evaluatePermission,
+  type Permission,
+  type PermissionQuestion,
+} from "./evaluate";
 import { allowExactly, type GuardedTool, type PermissionRule } from "./rule";
 import { shellEnv } from "./shell-env";
 
@@ -27,9 +32,15 @@ export class PermissionDeniedError extends Error {}
  * newcode's own list say to.
  */
 export type Permissions = {
-  /** Throws `PermissionDeniedError` if the call must not run. */
-  check(tool: string, input: unknown): Promise<void>;
+  /**
+   * Throws `PermissionDeniedError` if the call must not run. Says whether it
+   * runs outside the sandbox: only after a yes or a rule of the user's.
+   */
+  check(tool: string, input: unknown): Promise<{ outsideSandbox: boolean }>;
 };
+
+const YOLO_STAYS_INSIDE =
+  "Not run. newcode was started with --yolo, which never lets a command out of the sandbox. Run it without `outsideSandbox`, or tell the user what to run themselves and why.";
 
 export function createPermissions({
   workspaceRoot,
@@ -39,6 +50,7 @@ export function createPermissions({
   neverAsks = false,
   ownDirs = [],
   getPassEnv = () => [],
+  sandboxed,
 }: {
   workspaceRoot: string;
   /** In order: the last that matches wins. Read again for every call. */
@@ -55,6 +67,8 @@ export function createPermissions({
   ownDirs?: readonly string[];
   /** Variables that `bash` may see besides the usual ones, by name. */
   getPassEnv?: () => readonly string[];
+  /** Whether commands run in the sandbox. Without one, more is asked. */
+  sandboxed: boolean;
 }): Permissions {
   const place: Omit<Place, "env"> = {
     root: realpathSync(workspaceRoot),
@@ -76,25 +90,31 @@ export function createPermissions({
         { ...place, env: shellEnv(getPassEnv()) },
         tool,
         input,
+        { sandboxed },
       );
-      if (permission.effect === "allow") {
-        return;
-      }
       if (permission.effect === "deny") {
         throw new PermissionDeniedError(
           `Not run. newcode refused \`${permission.text}\`: ${permission.reason}.\nDon't try to do the same another way. If it is needed, tell the user what to run themselves and why.`,
         );
       }
-      if (neverAsks) {
-        return;
+      const leaving = sandboxed ? askedToLeave(tool, input) : null;
+      if (leaving !== null && neverAsks) {
+        throw new PermissionDeniedError(YOLO_STAYS_INSIDE);
       }
-      const { tool: guarded, subject, questions } = permission;
-      const answer = await ask({
-        tool: guarded,
-        subject,
-        questions,
-        canRemember: questions.every(({ canRemember }) => canRemember),
-      });
+      const request = toAsk(permission, leaving);
+      if (neverAsks) {
+        // `--yolo` means "don't ask", not "don't protect": nothing leaves the
+        // sandbox, also not by a rule.
+        return { outsideSandbox: false };
+      }
+      if (request === null) {
+        return {
+          outsideSandbox:
+            permission.effect === "allow" && permission.outside === true,
+        };
+      }
+      const { questions } = request;
+      const answer = await ask(request);
       if (answer.allow === "no") {
         throw new PermissionDeniedError(
           answer.feedback === null
@@ -102,12 +122,61 @@ export function createPermissions({
             : `Not run. The user said no. Do this instead: ${answer.feedback}`,
         );
       }
-      if (answer.allow !== "once") {
+      if (answer.allow !== "once" && permission.effect === "ask") {
         remember(
           answer.allow,
-          questions.map(({ text }) => allowExactly(guarded, text)),
+          questions.map(({ text }) => allowExactly(permission.tool, text)),
         );
       }
+      return {
+        outsideSandbox: leaving !== null || permission.outside === true,
+      };
     },
   };
+}
+
+/** What to ask the user, if anything. */
+function toAsk(
+  permission: Exclude<Permission, { effect: "deny" }>,
+  leaving: { command: string; why: string } | null,
+): PermissionRequest | null {
+  const asked = permission.effect === "ask" ? permission.questions : [];
+  if (leaving !== null) {
+    const questions = [
+      ...asked,
+      {
+        text: leaving.command,
+        reason: `asks to run outside newcode's sandbox: ${leaving.why}`,
+        canRemember: false,
+      },
+    ];
+    return {
+      tool: "bash",
+      subject: leaving.command,
+      questions,
+      canRemember: false,
+    };
+  }
+  return permission.effect === "ask"
+    ? {
+        tool: permission.tool,
+        subject: permission.subject,
+        questions: asked,
+        canRemember: asked.every(({ canRemember }) => canRemember),
+      }
+    : null;
+}
+
+/** The model's request to run a command outside the sandbox, and why. */
+function askedToLeave(
+  tool: string,
+  input: unknown,
+): { command: string; why: string } | null {
+  if (tool !== "bash") {
+    return null;
+  }
+  const parsed = bashInput.safeParse(input);
+  return parsed.success && parsed.data.outsideSandbox !== undefined
+    ? { command: parsed.data.command, why: parsed.data.outsideSandbox }
+    : null;
 }

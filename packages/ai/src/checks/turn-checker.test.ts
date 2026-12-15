@@ -74,8 +74,13 @@ function open({
     checkpoints,
     allow,
     timeLimitMs,
+    sandbox: { isOn: false, reason: "tests" },
   });
-  const runTool = createRunTool({ workspaceRoot: root, mode: "build" });
+  const runTool = createRunTool({
+    workspaceRoot: root,
+    mode: "build",
+    sandbox: { isOn: false, reason: "tests" },
+  });
   let earlierTurns: Checks[] = [];
   let thisTurn: Checks[] = [];
   return {

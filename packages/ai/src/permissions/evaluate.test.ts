@@ -256,13 +256,13 @@ describe("rm is found wherever bash would run it", () => {
   });
 });
 
-describe("rules", () => {
-  const rule = (
-    effect: PermissionRule["effect"],
-    match: string,
-    tool: PermissionRule["tool"] = "bash",
-  ): PermissionRule => ({ effect, tool, match });
+const rule = (
+  effect: PermissionRule["effect"],
+  match: string,
+  tool: PermissionRule["tool"] = "bash",
+): PermissionRule => ({ effect, tool, match });
 
+describe("rules", () => {
   test("the last rule that matches wins", () => {
     const rules = [rule("allow", "git push *"), rule("deny", "git push --f*")];
     expect(verdict("git push", rules)).toBe("allow");
@@ -354,5 +354,102 @@ describe("files", () => {
 
   test("reading is never asked about", () => {
     expect(evaluateFile("read_file", ".git/config")).toBe("allow");
+  });
+});
+
+describe("without a sandbox (ADR-0017)", () => {
+  const unsandboxed = (command: string, rules: PermissionRule[] = []) =>
+    evaluatePermission(rules, place, "bash", { command }, { sandboxed: false });
+  const reasons = (command: string, rules: PermissionRule[] = []) => {
+    const permission = unsandboxed(command, rules);
+    return permission.effect === "ask"
+      ? permission.questions.map(({ reason }) => reason)
+      : permission.effect;
+  };
+
+  test.each([
+    "ls -la",
+    "cat package.json | head -20",
+    "grep -rn TODO src | wc -l",
+    "git status --short; git diff; git log --oneline -5",
+    "find . -name '*.ts' -not -path './node_modules/*'",
+    "rg -n foo src 2>/dev/null",
+    "cd src && ls",
+    "sort a | uniq -c | sort -rn | head",
+  ])("what only reads runs: %s", (command) => {
+    expect(unsandboxed(command)).toEqual({ effect: "allow" });
+  });
+
+  test.each([
+    "bun test",
+    "npm install",
+    "git add -A",
+    "echo a > out.txt",
+    "sort -o sorted.txt a",
+    "sort -uo sorted.txt a",
+    "rg --pre ./x foo",
+    "find . -exec touch {} +",
+    "git -c core.pager=x log",
+    "git log --output=x",
+    "ls $DIR",
+    "cat $(echo a)",
+    "A=1 ls",
+    "python3 -c 'print(1)'",
+    "env ls",
+    "bash -c ls",
+    "echo a | xargs cat",
+    "uniq a b",
+  ])("the rest is asked about: %s", (command) => {
+    expect(unsandboxed(command).effect).toBe("ask");
+  });
+
+  test("with a reason that says why", () => {
+    expect(reasons("bun test")).toEqual([
+      "isn't known to only read, and there is no sandbox",
+    ]);
+  });
+
+  test("the user's own rules still decide", () => {
+    expect(unsandboxed("bun test", [rule("allow", "bun test")])).toEqual({
+      effect: "allow",
+    });
+  });
+});
+
+describe("outside the sandbox (ADR-0017)", () => {
+  test("what can't be done inside runs outside after a yes", () => {
+    const permission = evaluate("git push origin main");
+    expect(permission).toMatchObject({ effect: "ask", outside: true });
+    expect(verdict("git push origin main")).toBe(
+      "ask: sends commits to the remote, and runs outside newcode's sandbox",
+    );
+    expect(evaluate("git status && git push")).toMatchObject({
+      outside: true,
+    });
+  });
+
+  test("and nothing else gets out with it", () => {
+    for (const command of [
+      "git push && bun test",
+      "bun test; git push",
+      "git push && echo done > log.txt",
+    ]) {
+      expect(evaluate(command)).not.toHaveProperty("outside");
+      expect(verdict(command)).toBe("ask: sends commits to the remote");
+    }
+  });
+
+  test("a rule of the user's lets it out without a question", () => {
+    expect(evaluate("git push", [rule("allow", "git push")])).toEqual({
+      effect: "allow",
+      outside: true,
+    });
+    expect(evaluate("git push; bun test", [rule("allow", "git push")])).toEqual(
+      { effect: "allow" },
+    );
+  });
+
+  test("what the sandbox doesn't stop stays inside", () => {
+    expect(evaluate("rm -rf dist src")).not.toHaveProperty("outside");
   });
 });

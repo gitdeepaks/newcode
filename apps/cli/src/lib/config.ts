@@ -27,6 +27,8 @@ const configSchema = z.looseObject({
   themeName: z.enum(themeNames).optional().catch(undefined),
   /** Variables of the user's environment that commands may see, by name. */
   passEnv: z.array(z.string()).optional().catch(undefined),
+  /** Only `false` turns the sandbox off (ADR-0017); a mistake leaves it on. */
+  sandbox: z.boolean().optional().catch(undefined),
   /** By the Workspace's real path. */
   projects: z.record(z.string(), projectSchema).optional().catch(undefined),
 });
@@ -110,6 +112,11 @@ export const configService = {
 
   getPassEnv(): string[] {
     return readConfig().passEnv ?? [];
+  },
+
+  /** Whether commands run in the sandbox. `--yolo` doesn't change it. */
+  isSandboxOn(): boolean {
+    return readConfig().sandbox !== false;
   },
 
   getThemeName() {
