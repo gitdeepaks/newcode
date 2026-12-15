@@ -205,6 +205,108 @@ describe("without a sandbox", () => {
   });
 });
 
+describe("files the sandbox hides are never committed", () => {
+  const none: Sandbox = { isOn: false, reason: "tests" };
+
+  /** The files of a commit, with what they hold. */
+  function filesOf(workspace: string, commit: string): string {
+    return git(workspace, "show", "--format=", "--name-only", commit);
+  }
+
+  test("all leaves them out, and says so", async () => {
+    const { workspace } = await makeRepo();
+    await mkdir(path.join(workspace, "certs"));
+    await writeFile(path.join(workspace, ".env.example"), "KEY=\n");
+    await writeFile(path.join(workspace, "certs", "dev.pem"), "cert\n");
+    git(workspace, "add", ".env.example", "certs/dev.pem");
+    git(workspace, "commit", "-q", "-m", "templates");
+    await writeFile(path.join(workspace, ".env.example"), "KEY=secret\n");
+    await writeFile(path.join(workspace, "certs", "dev.pem"), "a key\n");
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(true);
+    expect(filesOf(workspace, "HEAD")).toBe("a.ts");
+    expect(result.output).toContain("Left out .env.example, certs/dev.pem");
+    expect(git(workspace, "show", "HEAD:.env.example")).toBe("KEY=");
+  });
+
+  test("named files and folders leave them out too", async () => {
+    const { workspace } = await makeRepo();
+    const pkg = path.join(workspace, "node_modules", "pkg");
+    await mkdir(pkg, { recursive: true });
+    await writeFile(path.join(workspace, ".env"), "KEY=secret\n");
+    await writeFile(path.join(workspace, "server.key"), "a key\n");
+    await writeFile(path.join(pkg, "cacert.pem"), "a certificate\n");
+    await writeFile(path.join(workspace, "b.ts"), "new\n");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "everything", files: [".", ".env"] },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(true);
+    expect(filesOf(workspace, "HEAD").split("\n").sort()).toEqual([
+      "b.ts",
+      "node_modules/pkg/cacert.pem",
+    ]);
+    expect(result.output).toContain("Left out .env, server.key");
+  });
+
+  test("one already staged stops the commit, named for the user", async () => {
+    const { workspace } = await makeRepo();
+    await writeFile(path.join(workspace, ".env.local"), "KEY=secret\n");
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    git(workspace, "add", ".env.local");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain(
+      "Not committed: .env.local is staged, and newcode's sandbox hides it",
+    );
+    expect(result.output).toContain("Ask the user what to do about .env.local");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+    // It is the user's to unstage.
+    expect(git(workspace, "diff", "--cached", "--name-only")).toBe(
+      ".env.local",
+    );
+  });
+
+  test.if(isMac)("also when a hook in the sandbox stages one", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    // The hook can't read a key, but it can stage a copy git has a name for.
+    await addHook(
+      workspace,
+      "pre-commit",
+      "git update-index --add --cacheinfo 100644,$(git rev-parse HEAD:a.ts),deploy.key",
+    );
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("deploy.key is staged");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+});
+
 describe.if(isMac)("in the sandbox (ADR-0017)", () => {
   test("signs a commit that bash can't, with the hooks still inside", async () => {
     const { workspace, outside, sandbox } = await makeRepo();

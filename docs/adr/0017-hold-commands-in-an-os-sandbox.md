@@ -80,6 +80,8 @@ A script goes out only if all of it needs to or only reads. Otherwise a yes to t
 
 Each runs git itself outside the sandbox, so signing and SSH work as the user set them up. The project's hooks are another matter: the agent can change them (`.husky/pre-commit` is in the Workspace), so they run **inside** the sandbox first (`git hook run`), and git runs with no hooks of its own (`core.hooksPath` set to an empty folder). A hook that fails stops the commit or push, as it would in a terminal. Hooks after the fact (`post-commit`) run inside too.
 
+Git outside could commit, and then push, what the sandbox hides. So `git_commit` never stages a file the sandbox hides (`.env*`, and keys outside `node_modules` and `site-packages`; one list, `sandbox/hidden-files.ts`, for both). It says which it left out. If one is already staged, or a hook staged one, it refuses and tells the model to ask the user, naming it. A push sends only commits, so a hidden file can reach it only in a commit the user made.
+
 Git outside must not read what the sandbox could have changed in its place. The hooks may change the commit message, so newcode reads it back itself, not following a link (one to `~/.ssh` would put the key in the commit), and gives it to git. A worktree's `.git` file names its real git folder; the sandbox can't change it, or git outside would take its settings, and hooks, from a folder the agent made.
 
 They are under the same permission rules as `bash`: a call is judged as the command it stands for (`git commit -m …`, `git push origin main`). So a push is asked about, and a rule for `git push *` counts for both. Under `--yolo` they run without a question: they aren't a command leaving the sandbox, only git with these arguments.

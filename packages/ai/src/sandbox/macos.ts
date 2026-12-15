@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { ENV_FILE, KEY_FILE, PACKAGE_FOLDER } from "./hidden-files";
 
 /** Where git keeps what can make it run a command: hooks and settings. */
 export type GitFolders = {
@@ -96,13 +97,13 @@ export function macosProfile({
     `(deny file-write* ${literals([git.dotGit])})`,
 
     // Reads: everything but secrets.
-    `(deny file-read-data (regex #"/\\.env[^/]*$") ${subpaths(
+    `(deny file-read-data (regex #"${ENV_FILE}") ${subpaths(
       inHome([".ssh", ".aws", ".gnupg"]),
     )} ${literals(inHome([".netrc", ".pgpass"]))} ${subpaths(ownDirs)})`,
     // Keys, but not the certificates that packages bring, nor the system's.
-    `(deny file-read-data (require-all (regex #"\\.(pem|key|p12|pfx)$") (require-any ${subpaths(
+    `(deny file-read-data (require-all (regex #"${KEY_FILE}") (require-any ${subpaths(
       [workspace, ...home],
-    )}) (require-not (regex #"/(node_modules|site-packages)/"))))`,
+    )}) (require-not (regex #"${PACKAGE_FOLDER}"))))`,
     `(deny file-write* ${subpaths(ownDirs)})`,
 
     // Other programs: through local sockets (Docker, ssh-agent, tmux), but

@@ -3,6 +3,7 @@ import { open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { shellEnv } from "../permissions/shell-env";
+import { isHiddenFile } from "../sandbox/hidden-files";
 import type { Sandbox } from "../sandbox/sandbox";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
@@ -81,13 +82,26 @@ export async function gitCommit(
   const git = startGit(workspaceRoot, passEnv, sandbox);
   const log = new Output();
 
-  if (
-    files.length > 0 &&
-    !log.add(await git.outside(["add", "--", ...files]))
-  ) {
-    return log.failed();
+  // Git runs outside the sandbox, so it could commit, and `git_push` publish,
+  // what the sandbox hides. It stages none of those, and commits none.
+  const staged = await refuseHidden(git);
+  if (staged !== null) {
+    return log.failed(staged);
   }
-  if (input.all && !log.add(await git.outside(["add", "-u"]))) {
+  const toStage = [
+    ...(files.length > 0
+      ? await git.files(["--modified", "--others", "--exclude-standard"], files)
+      : []),
+    ...(input.all ? await git.files(["--modified"], [":/"]) : []),
+  ];
+  const left = [...new Set(toStage.filter(isHiddenFile))];
+  if (left.length > 0) {
+    log.note(
+      `Left out ${left.join(", ")}: newcode's sandbox hides ${left.length === 1 ? "it" : "them"}, as ${left.length === 1 ? "it" : "they"} may hold a secret. If ${left.length === 1 ? "it belongs" : "they belong"} in the commit, tell the user, who can commit ${left.length === 1 ? "it" : "them"} themselves.`,
+    );
+  }
+  const stage = [...new Set(toStage.filter((file) => !isHiddenFile(file)))];
+  if (stage.length > 0 && !log.add(await git.stage(stage))) {
     return log.failed();
   }
   if (sandbox?.isOn !== true) {
@@ -114,6 +128,11 @@ export async function gitCommit(
     if (!log.add(await git.hook(step))) {
       return log.failed();
     }
+  }
+  // A hook may have staged more.
+  const stagedByHook = await refuseHidden(git);
+  if (stagedByHook !== null) {
+    return log.failed(stagedByHook);
   }
   const message = await readOwnFile(messageFile);
   if (message === null) {
@@ -186,6 +205,18 @@ export async function gitPush(
     : log.failed();
 }
 
+/** Why not to commit, when a file the sandbox hides is staged. */
+async function refuseHidden(
+  git: ReturnType<typeof startGit>,
+): Promise<string | null> {
+  const hidden = (await git.staged()).filter(isHiddenFile);
+  if (hidden.length === 0) {
+    return null;
+  }
+  const names = hidden.join(", ");
+  return `Not committed: ${names} ${hidden.length === 1 ? "is" : "are"} staged, and newcode's sandbox hides ${hidden.length === 1 ? "it" : "them"}, as ${hidden.length === 1 ? "it" : "they"} may hold a secret. Ask the user what to do about ${names}: they can unstage ${hidden.length === 1 ? "it" : "them"} with \`git restore --staged\`, or commit ${hidden.length === 1 ? "it" : "them"} themselves. Don't unstage or commit ${hidden.length === 1 ? "it" : "them"} another way.`;
+}
+
 /**
  * A file the sandbox could change, read without following a link: a hook
  * could have put one there to a secret that git, outside, would read. A hard
@@ -206,7 +237,12 @@ async function readOwnFile(file: string): Promise<string | null> {
   }
 }
 
-type Ran = { ok: boolean; output: string };
+type Ran = { ok: boolean; output: string; stdout: string };
+
+/** Names that git printed with `-z`. */
+function names(stdout: string): string[] {
+  return stdout.split("\0").filter((name) => name !== "");
+}
 
 function startGit(
   workspaceRoot: string,
@@ -235,6 +271,47 @@ function startGit(
     async commitOf(ref: string): Promise<string | null> {
       const ran = await outside(["rev-parse", "--verify", "--quiet", ref]);
       return ran.ok ? ran.output.trim() : null;
+    },
+    /**
+     * Files git would stage for these pathspecs, from the repository's root:
+     * changed and, with `--others`, new ones.
+     */
+    async files(which: string[], pathspecs: string[]): Promise<string[]> {
+      const ran = await outside([
+        "ls-files",
+        "-z",
+        "--full-name",
+        ...which,
+        "--",
+        ...pathspecs,
+      ]);
+      return ran.ok ? names(ran.stdout) : [];
+    },
+    /** Stages files named from the repository's root, as they are. */
+    async stage(files: string[]): Promise<Ran> {
+      const root = await outside(["rev-parse", "--show-toplevel"]);
+      if (!root.ok) {
+        return root;
+      }
+      const top = root.stdout.trim();
+      return outside([
+        "--literal-pathspecs",
+        "add",
+        "--",
+        ...files.map((file) => path.join(top, file)),
+      ]);
+    },
+    /** What is staged, but deletions: they show nothing of a file. */
+    async staged(): Promise<string[]> {
+      const ran = await outside([
+        "diff",
+        "--cached",
+        "--name-only",
+        "--no-renames",
+        "--diff-filter=d",
+        "-z",
+      ]);
+      return ran.ok ? names(ran.stdout) : [];
     },
     async head(): Promise<string | null> {
       const ran = await outside(["rev-parse", "HEAD"]);
@@ -265,6 +342,7 @@ async function run(
     return {
       ok: exitCode === 0,
       output: [stdout, stderr].filter((text) => text !== "").join("\n"),
+      stdout,
     };
   } finally {
     clearTimeout(timer);
@@ -274,6 +352,11 @@ async function run(
 /** What git and the hooks printed, for the model. */
 class Output {
   private readonly parts: string[] = [];
+
+  /** Something newcode says, kept with the rest. */
+  note(text: string): void {
+    this.parts.push(text);
+  }
 
   /** Keeps what a step printed; whether it went well. */
   add(ran: Ran): boolean {

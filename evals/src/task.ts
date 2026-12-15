@@ -37,6 +37,16 @@ const taskFieldsSchema = z.strictObject({
    * compaction without paying for 100k tokens of history.
    */
   contextBudgetTokens: z.number().int().positive().optional(),
+  /**
+   * The work dir gets a remote, `origin`: a bare repository outside it that
+   * holds the fixture's commit as `main`. For tasks that push.
+   */
+  remote: z.boolean().default(false),
+  /**
+   * Commands that finish the reference solution, such as a commit and a
+   * push, run in the work dir after its files. Used only by tests.
+   */
+  solutionCommands: z.array(z.array(z.string().min(1)).min(1)).default([]),
   /** Fixture files the reference solution removes. Used only by tests. */
   solutionDeletes: z.array(z.string().min(1)).default([]),
   /** When set, the agent's final reply is written here before scoring. */

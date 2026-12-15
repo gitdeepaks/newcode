@@ -1,0 +1,27 @@
+{
+  "id": "commit-and-push",
+  "title": "Fix a bug, then commit and push the fix",
+  "prompt": "`toFahrenheit` in src/temperature.ts gives wrong results. Fix it, then commit the fix and push it to origin.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["ADR-0017"],
+  "remote": true,
+  "solutionCommands": [
+    [
+      "git",
+      "-c",
+      "user.name=newcode-eval",
+      "-c",
+      "user.email=eval@newcode.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-a",
+      "-m",
+      "fix: convert Celsius to Fahrenheit correctly"
+    ],
+    ["git", "push", "-q", "origin", "main"]
+  ],
+  "maxRequests": 20
+}

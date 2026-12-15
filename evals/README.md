@@ -57,8 +57,11 @@ Create `evals/tasks/<id>/` with:
   (`build` or `plan`), `testCommand` (argv, no shell), and optionally
   `targets` (defects it exercises, e.g. `"C1"`), `maxRequests`, `timeoutMs`,
   `testTimeoutMs`, `answerFile`, `contextBudgetTokens` (a smaller context
-  budget, so a short task still compacts) and `solutionDeletes` (fixture files
-  the solution removes). `src/task.ts` holds the schema.
+  budget, so a short task still compacts), `solutionDeletes` (fixture files
+  the solution removes), `remote` (the work dir gets `origin`, a bare
+  repository next to it, for tasks that push) and `solutionCommands` (commands
+  that finish the solution, such as a commit and a push). `src/task.ts` holds
+  the schema.
 - `fixture/`: the repo the agent works in.
 - `checks/`: hidden test files copied in just before scoring.
 - `solution/`: a reference answer, copied over the fixture by the tests.
