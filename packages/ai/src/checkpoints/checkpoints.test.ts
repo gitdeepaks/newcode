@@ -1067,6 +1067,23 @@ describe("revert to a message", () => {
     expect(restarted.takeNote()).toBeNull();
   });
 
+  test("a long message is named up to a whole word, with an ellipsis", async () => {
+    const agent = openAgent();
+    agent.beginTurn(
+      "In list.md, add the line '- milk' at the end. Use edit_file. Change nothing else, and reply with one word.\nMore",
+      "m1",
+    );
+    await agent.write("a.ts", "1");
+    agent.beginTurn("Short and whole", "m2");
+    await agent.write("b.ts", "2");
+    await agent.undo({ messageIds: ["m1", "m2"] });
+
+    expect(agent.takeNote()?.turns?.prompts).toEqual([
+      "In list.md, add the line '- milk' at the end. Use edit_file. Change nothing…",
+      "Short and whole",
+    ]);
+  });
+
   test("one cut short can still be redone", async () => {
     await put("a.ts", "a");
     await commitAll();
