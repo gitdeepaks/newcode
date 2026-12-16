@@ -238,6 +238,7 @@ test("/undo puts the turn's files back, says what it can't, and tells the model"
     {
       type: "data-undo",
       data: {
+        turns: { prompts: ["Change some files"], total: 1 },
         restored: { paths: ["gone.ts", "kept.ts"], total: 2 },
         deleted: { paths: ["new.ts"], total: 1 },
         kept: { paths: [], total: 0 },
@@ -272,6 +273,104 @@ test("/undo asks before it leaves out files the user changed since", async () =>
   expect(output).toContain("undo the other file");
   expect(await Bun.file(join(workspace, "a.ts")).text()).toBe("a\n");
   expect(await Bun.file(join(workspace, "b.ts")).text()).toBe("user\n");
+}, 30_000);
+
+/** The same chunks, as the reply `messageId`. */
+function asReply(messageId: string, chunks: UIMessageChunk[]) {
+  return chunks.map((chunk) =>
+    chunk.type === "start" ? { ...chunk, messageId } : chunk,
+  );
+}
+
+test("/redo takes back the /undo, and the model hears of neither", async () => {
+  await Bun.write(join(workspace, "kept.ts"), "original\n");
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Change a file",
+    replies: [
+      calls(bashCall("call_1", "echo agent > kept.ts; echo x > new.ts")),
+      says("Files changed"),
+      says("Noted", "second reply"),
+    ],
+    steps: [
+      { until: "Files changed", input: "/undo" },
+      { until: "Undid 2 file changes", input: "/redo" },
+      { until: "Redid 2 file changes", input: "What now?" },
+      { until: "Noted" },
+    ],
+  });
+
+  expect(output).toContain("Noted");
+  expect(exitCode).toBe(0);
+  expect(output).toContain("Back as the agent left them: kept.ts, new.ts");
+  expect(await Bun.file(join(workspace, "kept.ts")).text()).toBe("agent\n");
+  expect(await Bun.file(join(workspace, "new.ts")).exists()).toBe(true);
+  const { messages } = JSON.parse(chatRequests.at(-1) ?? "null");
+  expect(messages.at(-1).parts).toEqual([{ type: "text", text: "What now?" }]);
+}, 30_000);
+
+test("/diff shows what the last turn changed", async () => {
+  await Bun.write(join(workspace, "a.ts"), "one\ntwo\nthree\n");
+  const { output, exitCode } = await runSession({
+    prompt: "Change a file",
+    replies: [
+      calls(bashCall("call_1", "sed -i.bak s/two/2/ a.ts && rm a.ts.bak")),
+      says("Files changed"),
+    ],
+    steps: [
+      { until: "Run this command?", keys: ["down", "enter"] },
+      { until: "Files changed", input: "/diff" },
+      { until: "1 file: 1 changed" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(output).toContain('Changes from "Change a file"');
+  expect(output).toContain("a.ts modified");
+  expect(output).toMatch(/-\s*two/);
+  expect(output).toMatch(/\+\s*2/);
+}, 30_000);
+
+test("/revert undoes a message's turn and every later one, and tells the model", async () => {
+  await Bun.write(join(workspace, "a.ts"), "a\n");
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "First",
+    replies: [
+      calls(bashCall("call_1", "echo 1 > a.ts")),
+      says("First done"),
+      asReply("second reply", calls(bashCall("call_2", "echo 2 > b.ts"))),
+      says("Second done", "second reply"),
+      says("Noted", "third reply"),
+    ],
+    steps: [
+      { until: "First done", input: "Second" },
+      { until: "Second done", input: "/revert" },
+      { until: "Revert to a message", keys: ["down", "enter"] },
+      { until: "and the one after it", keys: ["enter"] },
+      { until: "from 2 turns", input: "What now?" },
+      { until: "Noted" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(output).toContain('Revert to here from "First"');
+  expect(output).toContain('back to "First"');
+  expect(output).toContain("↩ The file changes from this turn");
+  expect(await Bun.file(join(workspace, "a.ts")).text()).toBe("a\n");
+  expect(await Bun.file(join(workspace, "b.ts")).exists()).toBe(false);
+
+  const { messages } = JSON.parse(chatRequests.at(-1) ?? "null");
+  expect(messages.at(-1).parts).toEqual([
+    {
+      type: "data-undo",
+      data: {
+        turns: { prompts: ["First", "Second"], total: 2 },
+        restored: { paths: ["a.ts"], total: 1 },
+        deleted: { paths: ["b.ts"], total: 1 },
+        kept: { paths: [], total: 0 },
+      },
+    },
+    { type: "text", text: "What now?" },
+  ]);
 }, 30_000);
 
 const configFile = () => join(sandbox, "home", "newcode", "config.json");

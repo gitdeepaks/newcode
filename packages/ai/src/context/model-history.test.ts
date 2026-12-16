@@ -151,6 +151,39 @@ test("what the user undid is told before their next message", async () => {
   expect(texts[1]).toBe("Try again");
 });
 
+test("the note names the turns that were undone", async () => {
+  const { messages } = await toModelHistory([
+    ...conversation,
+    {
+      id: "u2",
+      role: "user",
+      parts: [
+        {
+          type: "data-undo",
+          data: {
+            turns: { prompts: ["Add a login page", ""], total: 3 },
+            restored: { paths: ["a.ts"], total: 1 },
+            deleted: { paths: [], total: 0 },
+            kept: { paths: [], total: 0 },
+          },
+        },
+        { type: "text", text: "Try again" },
+      ],
+    },
+  ]);
+  const last = messages.at(-1);
+  const [note] = Array.isArray(last?.content)
+    ? last.content.map((part) => (part.type === "text" ? part.text : ""))
+    : [];
+
+  expect(note).toContain(
+    'The turns undone, oldest first, named by how the user\'s message began: "Add a login page", (a message without text), and 1 more.',
+  );
+  expect(note).toContain(
+    "Back to how they were before you changed them: a.ts.",
+  );
+});
+
 const failedChecks: Checks = {
   runs: [
     {

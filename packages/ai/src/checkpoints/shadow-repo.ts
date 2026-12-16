@@ -65,6 +65,9 @@ export type SnapshotLimits = {
   maxFileBytes: number;
 };
 
+/** Above this, a side of a diff isn't shown. */
+const MAX_PATCH_BYTES = 1024 * 1024;
+
 /** There is too much to record; the caller falls back to single files. */
 export class TooMuchToRecordError extends Error {}
 
@@ -94,6 +97,7 @@ export async function openShadowRepo({
   const indexFile = path.join(dir, `index-${randomUUID()}`);
   const permissions = new Map<string, number>();
   let permissionsRead = false;
+  let emptyBlob: Promise<string> | undefined;
 
   if (!existsSync(path.join(dir, "HEAD"))) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -457,6 +461,52 @@ export async function openShadowRepo({
         at = end + 1;
       }
       return contents;
+    },
+
+    /**
+     * A unified diff of one file between two states, named `file` in its
+     * headers. Null for a binary file, or one too big to show.
+     */
+    async patch(
+      file: string,
+      before: FileState,
+      after: FileState,
+    ): Promise<string | null> {
+      emptyBlob ??= git(["hash-object", "-w", "--stdin"]).then(({ stdout }) =>
+        stdout.trim(),
+      );
+      const empty = await emptyBlob;
+      const oids = [before, after].map((state) =>
+        state === null ? empty : state.oid,
+      );
+      const sizes = await this.sizesOf(oids);
+      const isShowable = oids.every((oid) => {
+        const size = sizes.get(oid);
+        return size !== undefined && size <= MAX_PATCH_BYTES;
+      });
+      if (!isShowable) {
+        return null;
+      }
+      const { stdout } = await git([
+        // Context lines stay " " even when empty, as a diff reader expects.
+        "-c",
+        "diff.suppressBlankEmpty=false",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--unified=3",
+        ...oids,
+      ]);
+      const hunks = stdout.search(/^@@ /m);
+      if (hunks === -1 && /^Binary files /m.test(stdout)) {
+        return null;
+      }
+      return [
+        `--- ${before === null ? "/dev/null" : `a/${file}`}`,
+        `+++ ${after === null ? "/dev/null" : `b/${file}`}`,
+        hunks === -1 ? "" : stdout.slice(hunks),
+      ].join("\n");
     },
 
     /** The user's commits made from one to the other, newest first. */

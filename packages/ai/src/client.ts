@@ -19,7 +19,11 @@ import { isToolName, type ToolName, type toolSpecs } from "./tools/specs";
 export {
   type CheckpointNotice,
   type Checkpoints,
+  type FileDiff,
   openCheckpoints,
+  type RedoResult,
+  type TurnDiff,
+  type TurnSummary,
   type UndoResult,
 } from "./checkpoints/checkpoints";
 export type { FoundCheck } from "./checks/find-checks";

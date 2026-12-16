@@ -24,6 +24,7 @@ import {
   type CheckpointLimits,
   type CheckpointNotice,
   openCheckpoints,
+  type RedoResult,
   type UndoResult,
 } from "./checkpoints";
 
@@ -249,6 +250,7 @@ describe.each(KINDS)("in %s", (kind) => {
     expect(await agent.undo()).toEqual({
       outcome: "changed-since",
       prompt: "Edit",
+      turns: 1,
       changed: ["between.ts", "shared.ts"],
       undoable: 1,
     });
@@ -822,6 +824,7 @@ test("the next message says once what was undone", async () => {
 
   const restarted = openAgent();
   expect(restarted.takeNote()).toEqual({
+    turns: { prompts: ["Edit"], total: 1 },
     restored: { paths: ["a.ts"], total: 1 },
     deleted: { paths: ["c.ts"], total: 1 },
     kept: { paths: ["b.ts"], total: 1 },
@@ -863,3 +866,312 @@ async function sizeOf(folder: string): Promise<number> {
   }
   return size;
 }
+
+function redone(result: RedoResult) {
+  if (result.outcome !== "redone") {
+    throw new Error(`Expected a redo, got ${JSON.stringify(result)}`);
+  }
+  return result;
+}
+
+describe.each(KINDS)("redo in %s", (kind) => {
+  async function start() {
+    if (kind === "a git repository") {
+      await commitAll();
+    } else if (kind === "a repository with no commit") {
+      await git(root, "init", "--quiet");
+    }
+  }
+
+  test("puts back what an undo took, byte for byte", async () => {
+    await put("src/edited.ts", "const a = 1;\n");
+    await put("src/deleted.ts", "gone\n");
+    await put("run.sh", "#!/bin/sh\n");
+    await chmod(inRoot("run.sh"), 0o755);
+    await start();
+    const agent = openAgent();
+    agent.beginTurn("Change a lot", "m1");
+    await agent.edit("src/edited.ts", "const a = 1;", "const a = 2;");
+    await agent.remove("src/deleted.ts");
+    await agent.write("new/deep/file.ts", "made by a tool");
+    await agent.bash("chmod 644 run.sh; echo more >> run.sh");
+    const left = await contentsOf(root);
+    await agent.undo();
+
+    const result = redone(await agent.redo());
+
+    expect(await contentsOf(root)).toEqual(left);
+    expect(result.prompt).toBe("Change a lot");
+    expect(result.turns).toBe(1);
+    expect(result.restored).toEqual([
+      "new/deep/file.ts",
+      "run.sh",
+      "src/edited.ts",
+    ]);
+    expect(result.deleted).toEqual(["src/deleted.ts"]);
+    expect(result.incomplete).toBe(false);
+    expect(await agent.redo()).toEqual({ outcome: "nothing-to-redo" });
+    // And it can be undone again.
+    await agent.undo();
+    expect(await readFile(inRoot("src/edited.ts"), "utf8")).toBe(
+      "const a = 1;\n",
+    );
+  });
+});
+
+describe("redo", () => {
+  test("leaves what the user changed since the undo, and asks first", async () => {
+    await put("a.ts", "a");
+    await put("b.ts", "b");
+    const agent = openAgent();
+    agent.beginTurn("Edit", "m1");
+    await agent.bash("echo agent | tee a.ts b.ts");
+    await agent.undo();
+    await put("b.ts", "user");
+
+    expect(await agent.redo()).toEqual({
+      outcome: "changed-since",
+      prompt: "Edit",
+      turns: 1,
+      changed: ["b.ts"],
+      undoable: 1,
+    });
+    expect(await readFile(inRoot("a.ts"), "utf8")).toBe("a");
+
+    const result = redone(await agent.redo({ confirmed: true }));
+    expect(result.restored).toEqual(["a.ts"]);
+    expect(result.kept).toEqual(["b.ts"]);
+    expect(await readFile(inRoot("a.ts"), "utf8")).toBe("agent\n");
+    expect(await readFile(inRoot("b.ts"), "utf8")).toBe("user");
+  });
+
+  test("goes back through undos in the order they were made", async () => {
+    await put("a.ts", "0");
+    const agent = openAgent();
+    agent.beginTurn("First", "m1");
+    await agent.write("a.ts", "1");
+    agent.beginTurn("Second", "m2");
+    await agent.write("a.ts", "2");
+    await agent.undo();
+    await agent.undo();
+    agent.close();
+
+    const restarted = openAgent();
+    expect(redone(await restarted.redo()).prompt).toBe("First");
+    expect(await readFile(inRoot("a.ts"), "utf8")).toBe("1");
+    expect(redone(await restarted.redo()).prompt).toBe("Second");
+    expect(await readFile(inRoot("a.ts"), "utf8")).toBe("2");
+  });
+
+  test("ends with the next message", async () => {
+    await put("a.ts", "0");
+    const agent = openAgent();
+    agent.beginTurn("Edit", "m1");
+    await agent.write("a.ts", "1");
+    await agent.undo();
+    agent.beginTurn("Something else", "m2");
+
+    expect(await agent.redo()).toEqual({ outcome: "nothing-to-redo" });
+  });
+
+  test("an undo and its redo leave nothing to tell the model", async () => {
+    await put("a.ts", "a");
+    await put("b.ts", "b");
+    const agent = openAgent();
+    agent.beginTurn("First", "m1");
+    await agent.write("a.ts", "first");
+    agent.beginTurn("Second", "m2");
+    await agent.write("b.ts", "second");
+    await agent.undo();
+    await agent.undo();
+    await agent.redo();
+
+    expect(agent.takeNote()).toEqual({
+      turns: { prompts: ["Second"], total: 1 },
+      restored: { paths: ["b.ts"], total: 1 },
+      deleted: { paths: [], total: 0 },
+      kept: { paths: [], total: 0 },
+    });
+    await agent.redo();
+    expect(agent.takeNote()).toBeNull();
+  });
+});
+
+describe("revert to a message", () => {
+  test("undoes the turn it started and every later one, in one step", async () => {
+    await put("a.ts", "0");
+    await put("b.ts", "b");
+    const agent = openAgent();
+    agent.beginTurn("Before", "m0");
+    await agent.write("before.ts", "stays");
+    agent.beginTurn("First", "m1");
+    await agent.write("a.ts", "1");
+    agent.beginTurn("Second", "m2");
+    await agent.write("a.ts", "2");
+    await agent.remove("b.ts");
+
+    const result = undone(await agent.undo({ messageIds: ["m1", "m2"] }));
+
+    expect(result.turns).toBe(2);
+    expect(result.prompt).toBe("First");
+    expect(result.restored).toEqual(["a.ts", "b.ts"]);
+    expect(await readFile(inRoot("a.ts"), "utf8")).toBe("0");
+    expect(await readFile(inRoot("b.ts"), "utf8")).toBe("b");
+    expect(await readFile(inRoot("before.ts"), "utf8")).toBe("stays");
+
+    expect(redone(await agent.redo()).turns).toBe(2);
+    expect(await readFile(inRoot("a.ts"), "utf8")).toBe("2");
+    expect(await Bun.file(inRoot("b.ts")).exists()).toBe(false);
+  });
+
+  test("asks before changing anything, when a file changed since", async () => {
+    await put("a.ts", "0");
+    const agent = openAgent();
+    agent.beginTurn("First", "m1");
+    await agent.write("a.ts", "1");
+    agent.beginTurn("Second", "m2");
+    await agent.write("b.ts", "2");
+    await put("a.ts", "user");
+
+    expect(await agent.undo({ messageIds: ["m1", "m2"] })).toEqual({
+      outcome: "changed-since",
+      prompt: "First",
+      turns: 2,
+      changed: ["a.ts"],
+      undoable: 1,
+    });
+    expect(await readFile(inRoot("b.ts"), "utf8")).toBe("2");
+  });
+
+  test("the next message names its turns and files, once", async () => {
+    await put("a.ts", "0");
+    const agent = openAgent();
+    agent.beginTurn("Before", "m0");
+    await agent.write("before.ts", "stays");
+    agent.beginTurn("First", "m1");
+    await agent.write("a.ts", "1");
+    agent.beginTurn("Only looks", "m2");
+    await agent.bash("cat a.ts");
+    agent.beginTurn("Second", "m3");
+    await agent.write("b.ts", "2");
+    await agent.undo({ messageIds: ["m1", "m2", "m3"] });
+    agent.close();
+
+    const restarted = openAgent();
+    expect(restarted.takeNote()).toEqual({
+      turns: { prompts: ["First", "Second"], total: 2 },
+      restored: { paths: ["a.ts"], total: 1 },
+      deleted: { paths: ["b.ts"], total: 1 },
+      kept: { paths: [], total: 0 },
+    });
+    expect(restarted.takeNote()).toBeNull();
+  });
+
+  test("one cut short can still be redone", async () => {
+    await put("a.ts", "a");
+    await commitAll();
+    const agent = openAgent();
+    agent.beginTurn("First", "m1");
+    await agent.bash("echo agent > a.ts");
+    agent.beginTurn("Second", "m2");
+    await agent.write("b.ts", "2");
+    // What the first turn needs is gone, so the revert stops there.
+    const oid = (await git(root, "rev-parse", "HEAD:a.ts")).trim();
+    await rm(inRoot(`.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`));
+
+    await expect(agent.undo({ messageIds: ["m1", "m2"] })).rejects.toThrow(
+      "nothing was changed",
+    );
+    expect(await Bun.file(inRoot("b.ts")).exists()).toBe(false);
+
+    expect(redone(await agent.redo()).prompt).toBe("Second");
+    expect(await readFile(inRoot("b.ts"), "utf8")).toBe("2");
+  });
+
+  test("lists the turns, and which are undone", async () => {
+    await put("a.ts", "0");
+    const agent = openAgent();
+    agent.beginTurn("First", "m1");
+    await agent.write("a.ts", "1");
+    agent.beginTurn("Looks", "m2");
+    await agent.bash("cat a.ts");
+    agent.beginTurn("Second", "m3");
+    await agent.write("b.ts", "2");
+    await agent.undo();
+
+    expect(
+      (await agent.listTurns()).map(({ messageId, files, undone }) => ({
+        messageId,
+        files,
+        undone,
+      })),
+    ).toEqual([
+      { messageId: "m1", files: ["a.ts"], undone: false },
+      { messageId: "m3", files: ["b.ts"], undone: true },
+    ]);
+  });
+});
+
+describe("diff", () => {
+  test("shows what a turn changed, file by file", async () => {
+    await put("edited.ts", "one\ntwo\nthree\n");
+    await put("deleted.ts", "gone\n");
+    await put("image.bin", new Uint8Array([0, 1, 2, 0]));
+    await commitAll();
+    const agent = openAgent();
+    agent.beginTurn("Change", "m1");
+    await agent.edit("edited.ts", "two", "TWO");
+    await agent.remove("deleted.ts");
+    await agent.write("added.ts", "new\n");
+    await agent.bash(
+      "printf '\\000\\003' > image.bin; echo x > same.ts; rm same.ts",
+    );
+
+    const diff = await agent.diff();
+
+    expect(diff?.prompt).toBe("Change");
+    expect(diff?.undone).toBe(false);
+    expect(diff?.files.map(({ path, status }) => [path, status])).toEqual([
+      ["added.ts", "added"],
+      ["deleted.ts", "deleted"],
+      ["edited.ts", "modified"],
+      ["image.bin", "modified"],
+    ]);
+    const [added, deleted, edited, image] = diff?.files ?? [];
+    expect(edited?.patch).toBe(
+      [
+        "--- a/edited.ts",
+        "+++ b/edited.ts",
+        "@@ -1,3 +1,3 @@",
+        " one",
+        "-two",
+        "+TWO",
+        " three",
+        "",
+      ].join("\n"),
+    );
+    expect(added?.patch).toBe(
+      ["--- /dev/null", "+++ b/added.ts", "@@ -0,0 +1 @@", "+new", ""].join(
+        "\n",
+      ),
+    );
+    expect(deleted?.patch).toContain("+++ /dev/null\n@@ -1 +0,0 @@\n-gone");
+    expect(image?.patch).toBeNull();
+  });
+
+  test("of a message's turn, or nothing when there is none", async () => {
+    const agent = openAgent();
+    expect(await agent.diff()).toBeNull();
+    agent.beginTurn("First", "m1");
+    await agent.write("a.ts", "1\n");
+    agent.beginTurn("Second", "m2");
+    await agent.write("b.ts", "2\n");
+    await agent.undo();
+
+    expect((await agent.diff())?.prompt).toBe("First");
+    const second = await agent.diff({ messageId: "m2" });
+    expect(second?.undone).toBe(true);
+    expect(second?.files.map(({ path }) => path)).toEqual(["b.ts"]);
+    expect(await agent.diff({ messageId: "unknown" })).toBeNull();
+  });
+});

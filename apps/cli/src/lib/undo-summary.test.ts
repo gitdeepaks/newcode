@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { describeUndone } from "./undo-summary";
+import { describeRedone, describeUndone } from "./undo-summary";
 
 const NOTHING: Parameters<typeof describeUndone>[0] = {
   outcome: "undone",
   prompt: "Fix the login page and then also refactor all the tests",
+  turns: 1,
   restored: [],
   deleted: [],
   kept: [],
@@ -28,6 +29,7 @@ test("says what was undone, and that it covers files only", () => {
       "Put back: a.ts, b.ts, c.ts, d.ts, e.ts, and 2 more",
       "Deleted: new.ts",
       "Undo restores files only: commits, installs and migrations the agent ran are not undone.",
+      "Run /redo to take it back, until your next message.",
     ].join("\n"),
   );
   expect(isPartial).toBe(false);
@@ -50,5 +52,41 @@ test("names everything that stays", () => {
   expect(description).toContain("Not covered by undo: video.mp4");
   expect(description).toContain("Some changes may be missing here");
   expect(description).toContain("still there: abc1234 Change a");
+  expect(isPartial).toBe(true);
+});
+
+test("names how many turns a revert went back through", () => {
+  const { title } = describeUndone({
+    ...NOTHING,
+    prompt: "Add a login page",
+    turns: 3,
+    restored: ["a.ts"],
+  });
+
+  expect(title).toBe(
+    'Undid 1 file change from 3 turns, back to "Add a login page"',
+  );
+});
+
+test("says what a redo put back, and what it left undone", () => {
+  const { title, description, isPartial } = describeRedone({
+    outcome: "redone",
+    prompt: "Add a login page",
+    turns: 1,
+    restored: ["a.ts"],
+    deleted: ["old.ts"],
+    kept: ["mine.ts"],
+    failed: [],
+    incomplete: false,
+  });
+
+  expect(title).toBe('Redid 2 file changes from "Add a login page"');
+  expect(description).toBe(
+    [
+      "Back as the agent left them: a.ts",
+      "Deleted again: old.ts",
+      "Left alone, changed since the undo: mine.ts",
+    ].join("\n"),
+  );
   expect(isPartial).toBe(true);
 });

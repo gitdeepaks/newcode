@@ -1,4 +1,8 @@
-import type { CheckpointNotice, UndoResult } from "newcode-ai/client";
+import type {
+  CheckpointNotice,
+  RedoResult,
+  UndoResult,
+} from "newcode-ai/client";
 
 /** Files and commits named in one list, so the message stays readable. */
 const MAX_NAMED = 5;
@@ -6,7 +10,10 @@ const MAX_NAMED = 5;
 export const FILES_ONLY =
   "Undo restores files only: commits, installs and migrations the agent ran are not undone.";
 
+export const REDO_HINT = "Run /redo to take it back, until your next message.";
+
 type Undone = Extract<UndoResult, { outcome: "undone" }>;
+type Redone = Extract<RedoResult, { outcome: "redone" }>;
 
 /** What an undo did, and what it left. */
 export function describeUndone(result: Undone): {
@@ -16,7 +23,7 @@ export function describeUndone(result: Undone): {
   isPartial: boolean;
 } {
   const count = result.restored.length + result.deleted.length;
-  const changes = `${count} file ${count === 1 ? "change" : "changes"}`;
+  const changes = fileChanges(count);
   const lines = [
     listed("Put back", result.restored),
     listed("Deleted", result.deleted),
@@ -28,17 +35,64 @@ export function describeUndone(result: Undone): {
       : null,
     listed("Commits that are still there", result.commits),
     FILES_ONLY,
+    REDO_HINT,
   ];
   return {
     title:
       count === 0
-        ? `Nothing to put back${fromTurn(result.prompt)}`
-        : `Undid ${changes}${fromTurn(result.prompt)}`,
+        ? `Nothing to put back${fromTurns(result)}`
+        : `Undid ${changes}${fromTurns(result)}`,
     description: lines.filter((line) => line !== null).join("\n"),
     isPartial:
       result.incomplete ||
       result.kept.length + result.failed.length + result.uncovered.length > 0,
   };
+}
+
+/** What a redo did, and what it left undone. */
+export function describeRedone(result: Redone): {
+  title: string;
+  description: string;
+  isPartial: boolean;
+} {
+  const count = result.restored.length + result.deleted.length;
+  const lines = [
+    listed("Back as the agent left them", result.restored),
+    listed("Deleted again", result.deleted),
+    listed("Left alone, changed since the undo", result.kept),
+    listed("Could not be put back", result.failed),
+    result.incomplete
+      ? "Some files may stay undone: the undo wasn't fully recorded."
+      : null,
+  ];
+  return {
+    title:
+      count === 0
+        ? `Nothing to redo${fromTurns(result)}`
+        : `Redid ${fileChanges(count)}${fromTurns(result)}`,
+    description: lines.filter((line) => line !== null).join("\n"),
+    isPartial:
+      result.incomplete || result.kept.length + result.failed.length > 0,
+  };
+}
+
+function fileChanges(count: number): string {
+  return `${count} file ${count === 1 ? "change" : "changes"}`;
+}
+
+/** Names the Turn, or how many there were and the oldest. */
+export function fromTurns({
+  prompt,
+  turns,
+}: {
+  prompt: string;
+  turns: number;
+}): string {
+  if (turns === 1) {
+    return fromTurn(prompt);
+  }
+  const back = fromTurn(prompt).replace(/^ from /, ", back to ");
+  return ` from ${turns} turns${back}`;
 }
 
 export function listed(label: string, names: readonly string[]): string | null {

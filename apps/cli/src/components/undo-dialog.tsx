@@ -1,19 +1,26 @@
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
-import { FILES_ONLY, fromTurn, listed } from "../lib/undo-summary";
+import { FILES_ONLY, fromTurns, listed } from "../lib/undo-summary";
 import { Dialog } from "./dialog";
 
-/** Asks whether to undo a Turn although some of its files changed since. */
+/**
+ * Asks whether to undo or redo although some of the files changed since. Those
+ * are left alone.
+ */
 export function UndoDialog({
+  action,
   prompt,
+  turns,
   changed,
   undoable,
   onConfirm,
 }: {
-  /** How the Turn's message starts. */
+  action: "undo" | "redo";
+  /** How the message of the oldest Turn starts. */
   prompt: string;
+  turns: number;
   changed: readonly string[];
-  /** How many files can be undone. */
+  /** How many files can be put back. */
   undoable: number;
   onConfirm: () => void;
 }) {
@@ -30,24 +37,32 @@ export function UndoDialog({
     },
   });
 
+  const since =
+    action === "undo" ? "the agent was done with them" : "they were undone";
+  const files = undoable === 1 ? "file" : `${undoable} files`;
+  const skip =
+    action === "undo"
+      ? ` skip ${turns === 1 ? "this turn" : "these turns"}, so the next /undo goes further back`
+      : " take back the undo without changing any file";
+
   return (
     <Dialog title="Some files changed since" maxWidth={72}>
       <box flexDirection="column" gap={1}>
         <text fg={theme.text} wrapMode="word">
-          {`These files${fromTurn(prompt)} changed after the agent was done with them, so undo leaves them alone.`}
+          {`These files${fromTurns({ prompt, turns })} changed after ${since}, so ${action} leaves them alone.`}
         </text>
         <text fg={theme.warn} wrapMode="word">
           {listed("Left alone", changed)}
         </text>
-        <text fg={theme.textSecondary} wrapMode="word">
-          {FILES_ONLY}
-        </text>
+        {action === "undo" ? (
+          <text fg={theme.textSecondary} wrapMode="word">
+            {FILES_ONLY}
+          </text>
+        ) : null}
         <text onMouseDown={onConfirm}>
           <strong>enter</strong>
           <span fg={theme.textSecondary}>
-            {undoable === 0
-              ? " skip this turn, so the next /undo goes further back"
-              : ` undo the other ${undoable === 1 ? "file" : `${undoable} files`}`}
+            {undoable === 0 ? skip : ` ${action} the other ${files}`}
           </span>
         </text>
         <text>

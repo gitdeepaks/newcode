@@ -32,8 +32,12 @@ const recordingSchema = z.object({
   ),
 });
 
+const fateSchema = z.enum(["restored", "deleted", "kept", "failed"]);
+
 const turnSchema = z.object({
   id: z.string(),
+  /** The user's message that started it; null in older journals. */
+  messageId: z.string().nullable().default(null),
   /** How the user's message starts, to name the Turn. */
   prompt: z.string(),
   startedAt: z.number(),
@@ -56,11 +60,14 @@ const turnSchema = z.object({
    * changed, so a mistaken undo can be reversed.
    */
   undo: recordingSchema
-    .extend({ at: z.number(), finished: z.boolean() })
+    .extend({
+      at: z.number(),
+      finished: z.boolean(),
+      /** What it did to each file, so a redo can take back its note. */
+      fates: z.record(z.string(), fateSchema).default({}),
+    })
     .nullable(),
 });
-
-const fateSchema = z.enum(["restored", "deleted", "kept", "failed"]);
 
 const journalSchema = z.object({
   version: z.literal(1),
@@ -68,6 +75,17 @@ const journalSchema = z.object({
   turns: z.array(turnSchema),
   /** What undo did to each file, until the next message tells the model. */
   untold: z.record(z.string(), fateSchema),
+  /** The Turns whose files that undo put back, for the same message. */
+  untoldTurns: z
+    .array(
+      z.object({ id: z.string(), prompt: z.string(), startedAt: z.number() }),
+    )
+    .default([]),
+  /**
+   * What `/redo` can take back, the latest last: the Turns of each undo,
+   * newest first. Emptied by the next message.
+   */
+  redo: z.array(z.array(z.string())).default([]),
 });
 
 export type Recording = z.infer<typeof recordingSchema>;
@@ -93,7 +111,7 @@ export function readJournal(file: string): Journal {
   try {
     return journalSchema.parse(JSON.parse(readFileSync(file, "utf8")));
   } catch {
-    return { version: 1, turns: [], untold: {} };
+    return { version: 1, turns: [], untold: {}, untoldTurns: [], redo: [] };
   }
 }
 
@@ -106,8 +124,16 @@ export async function saveJournal(
   await changeFile(file, (target) => replaceFile(target, content, 0o600));
 }
 
-export function isEmptyJournal({ turns, untold }: Journal): boolean {
-  return turns.length === 0 && Object.keys(untold).length === 0;
+export function isEmptyJournal({
+  turns,
+  untold,
+  untoldTurns,
+}: Journal): boolean {
+  return (
+    turns.length === 0 &&
+    Object.keys(untold).length === 0 &&
+    untoldTurns.length === 0
+  );
 }
 
 export async function deleteJournal(file: string): Promise<void> {

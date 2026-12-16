@@ -1,6 +1,7 @@
 import { useChat } from "@ai-sdk/react";
-import { useTerminalDimensions } from "@opentui/react";
+import { useRenderer, useTerminalDimensions } from "@opentui/react";
 import { type ChatAddToolOutputFunction, DefaultChatTransport } from "ai";
+import { formatDistanceToNow } from "date-fns";
 import {
   type CodingModelId,
   codingModelIdSchema,
@@ -20,11 +21,21 @@ import {
   validateCodingAgentMessages,
 } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { ChatMessage } from "../components/chat/chat-message";
 import { ContextMeter } from "../components/context-meter";
+import { useDialog } from "../components/dialog";
 import { PromptTextArea } from "../components/prompt-text-area";
+import { RevertDialog } from "../components/revert-dialog";
+import { SearchListDialog } from "../components/search-list-dialog";
 import { toast } from "../components/toast";
 
 import { useBalanceNotice } from "../hooks/use-balance-notice";
@@ -68,6 +79,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const theme = useTheme();
   const navigate = useNavigate();
   const handleCommand = usePromptCommand(sessionId);
+  const renderer = useRenderer();
+  const { openDialog, closeDialog } = useDialog();
   const { modelId } = useModelSelection();
   const location = useLocation();
   const { width, height } = useTerminalDimensions();
@@ -132,7 +145,16 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     });
   }, [sessionId]);
 
-  const { checkpoints, undoing, undo } = useUndo(sessionId);
+  const {
+    checkpoints,
+    undoing,
+    turns,
+    refreshTurns,
+    undo,
+    redo,
+    revert,
+    showDiff,
+  } = useUndo(sessionId);
   const { runningCheck, checkTurn, skipChecks, storeChecks } = useTurnChecks(
     sessionId,
     checkpoints,
@@ -293,6 +315,13 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     }
   }
 
+  // Once a Turn is over, its changes show in the marks and in /revert.
+  useEffect(() => {
+    if (!turnOpen) {
+      void refreshTurns();
+    }
+  }, [turnOpen, refreshTurns]);
+
   addToolOutputRef.current = addToolOutput;
   messagesRef.current = messages;
 
@@ -316,7 +345,110 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       void undo();
       return;
     }
+    if (command.name === "/redo") {
+      void redo();
+      return;
+    }
+    if (command.name === "/diff") {
+      void showDiff();
+      return;
+    }
+    if (command.name === "/revert") {
+      pickTurnToRevert();
+      return;
+    }
     handleCommand(command);
+  }
+
+  /** "Revert to here": what can be undone from one of the user's messages. */
+  function openRevert(messageId: string) {
+    const index = messages.findIndex(({ id }) => id === messageId);
+    const message = messages[index];
+    if (message === undefined) {
+      return;
+    }
+    const fromHere = messages
+      .slice(index)
+      .filter(({ role }) => role === "user")
+      .map(({ id }) => id);
+    const undoable = turns.filter(
+      (turn) =>
+        !turn.undone &&
+        turn.messageId !== null &&
+        fromHere.includes(turn.messageId),
+    );
+    const own = turns.find((turn) => turn.messageId === messageId);
+    if (undoable.length === 0 && own === undefined) {
+      toast.info("Nothing to undo from here", {
+        description:
+          "No turn from this message on changed files that aren't undone already.",
+      });
+      return;
+    }
+    openDialog({
+      title: "Revert to here",
+      content: createElement(RevertDialog, {
+        prompt: firstLine(message),
+        turns: undoable.length,
+        includesOwn: undoable.some((turn) => turn === own),
+        files: new Set(undoable.flatMap((turn) => turn.files)).size,
+        ownFiles: own === undefined ? 0 : own.files.length,
+        onRevert: () => {
+          closeDialog();
+          void revert(fromHere);
+        },
+        onShowDiff: () => {
+          closeDialog();
+          void showDiff(messageId);
+        },
+      }),
+    });
+  }
+
+  /** `/revert`: picks the message to go back to. */
+  function pickTurnToRevert() {
+    const options = turns
+      .flatMap(({ messageId, prompt, files, startedAt, undone }) =>
+        messageId === null || undone
+          ? []
+          : [
+              {
+                id: messageId,
+                label: prompt === "" ? "(no text)" : prompt,
+                description: `${files.length} ${files.length === 1 ? "file" : "files"}`,
+                metadata: formatDistanceToNow(startedAt, { addSuffix: true }),
+              },
+            ],
+      )
+      .reverse();
+    if (options.length === 0) {
+      toast.info("Nothing to revert", {
+        description:
+          "No turn in this session changed files that aren't undone already.",
+      });
+      return;
+    }
+    openDialog({
+      title: "Revert to a message",
+      content: createElement(SearchListDialog, {
+        title: "Revert to a message",
+        options,
+        placeholder: "Search your messages",
+        onOptionSelect: ({ id }: { id: string }) => {
+          closeDialog();
+          openRevert(id);
+        },
+      }),
+    });
+  }
+
+  function selectMessage(messageId: string) {
+    // A click that ends a selection of text is for copying.
+    const selected = renderer.getSelection()?.getSelectedText() ?? "";
+    if (selected !== "" || isBusy || compacting || undoing) {
+      return;
+    }
+    openRevert(messageId);
   }
 
   const submitPrompt = useCallback(
@@ -332,13 +464,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       pendingMessageStartedAtRef.current = Date.now();
       setTurnOpen(true);
       setSentIn(sessionId);
-      checkpoints.beginTurn(text);
+      // Named here, so its Turn can be found by it for "revert to here".
+      const messageId = crypto.randomUUID();
+      checkpoints.beginTurn(text, messageId);
       const parts: CodingAgentUIMessage["parts"] = [{ type: "text", text }];
       const undone = checkpoints.takeNote();
       if (undone !== null) {
         parts.unshift({ type: "data-undo", data: undone });
       }
-      void sendMessage({ parts });
+      void sendMessage({ id: messageId, parts });
     },
     [sendMessage, checkpoints, sessionId],
   );
@@ -698,6 +832,14 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                   turnOpen={
                     turnOpen && message === messages[messages.length - 1]
                   }
+                  undone={turns.some(
+                    (turn) => turn.undone && turn.messageId === message.id,
+                  )}
+                  onSelect={
+                    message.role === "user"
+                      ? () => selectMessage(message.id)
+                      : undefined
+                  }
                 />
               ))}
 
@@ -810,6 +952,12 @@ function getResponseDurations(
   }
 
   return durations;
+}
+
+/** How the user's message starts, to name it. */
+function firstLine(message: CodingAgentUIMessage): string {
+  const text = message.parts.find((part) => part.type === "text");
+  return text === undefined ? "" : (text.text.trim().split("\n")[0] ?? "");
 }
 
 function BusyIndicator({ label }: { label: string }) {
