@@ -289,7 +289,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D4 🔥 ✅ | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
 | D5 ✅   | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
 | D6 🔥 ✅ | Permissions        | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
-| D7 🔥  | Checkpoints          | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite                    | C7             |
+| D7 🔥 ✅ core | Checkpoints    | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite (deferred)         | C7             |
 | D8     | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
 | D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10    | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
@@ -310,7 +310,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    - file tools can't tear a file or lose an update;
    - the eval runner runs tools one at a time, like the CLI, and a test proves the CLI does;
    - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
-2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. `/redo`, "revert to here" and `/diff` followed on 2026-12-16 (`feat/redo-revert-diff`), as ADR-0014 now says; launch-lite is still open (Day 7, item 5).
+2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. `/redo`, "revert to here" and `/diff` followed in PR #45 (`3be7231`, 2026-12-16), as ADR-0014 now says. Launch-lite (Day 7, item 5) is deferred, not done: backlog 19 must land before it.
 3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and built as it says.
 4. **Permissions** (Day 6). Complete: built 2026-12-14, and its acceptance demo passed by hand with `v0.3.0` on 2026-12-15, as decided in `docs/adr/0016-ask-before-what-cannot-be-undone.md`. Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
 5. **Release `v0.2.0`.** Published 2026-12-14. The notes are in `docs/releases/v0.2.0.md`.
@@ -625,11 +625,13 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 7: Checkpoints, undo and redo 🔥
+### Day 7: Checkpoints, undo and redo 🔥 ✅ Core complete
 
-> `/undo` comes before Day 6 now, and an ADR decides its design, so where the steps below differ, ADR-0014 wins: §5.1, item 2.
+> **Status: core complete (2026-12-16); launch-lite deferred.** `/undo` merged earlier (§5.1, item 2); `/redo`, "revert to here" and `/diff` merged to `master` in PR #45 (`3be7231`) on 2026-12-16. Where the steps below differ, ADR-0014 wins.
 >
-> Items 1 to 4 built 2026-12-16 (`feat/redo-revert-diff`). Where they differ from the steps below: the store lives in `packages/ai/src/checkpoints`, not the CLI; snapshots are taken around every tool call that can change files; and "revert to here" undoes files only, so the turn's messages stay and are marked, not removed. Item 5, launch-lite, is still open, and backlog 19 comes before it.
+> - Items 1 to 4 delivered: the shadow-git store (`packages/ai/src/checkpoints`, `openCheckpoints`); snapshots around every tool call that can change files; `/undo`, `/redo`, and "revert to here" from a click on a message or `/revert`; `/diff` in OpenTUI's `<diff>` view. Clicking a message to revert was tried by hand in a real terminal on 2026-12-16.
+> - Differs from the plan (ADR-0014): the store lives in `packages/ai`, not the CLI; "revert to here" undoes files only, so the turn's messages stay and are marked, not removed; `/redo` works until the next message; the next message tells the model which turns and files were undone.
+> - **Item 5, launch-lite, is deferred, not done.** Backlog 19 (reading `~/.claude/CLAUDE.md` opt-in, off by default) must land before it.
 
 **Goal:** any agent change can be reverted in one keystroke, git repo or not.
 
@@ -639,7 +641,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 2. Snapshot **before the first mutating tool of each step** and after the turn; record `checkpointId` in tool-call metadata.
 3. `/undo` (restore the previous checkpoint and mark the turn's messages reverted), `/redo`, and "revert to here" from a message context action. Show the files changed.
 4. `/diff`: a turn-level diff using OpenTUI `DiffRenderable`.
-5. **Launch-lite** (end of day, after the code is merged): a README section with one GIF per shipped wedge (D6 permission prompts, D7 undo), a demo video of 2 minutes or less, and one public post linking both. Day 15 stays the full launch. **Prerequisite:** backlog #19 (`~/.claude/CLAUDE.md` reading opt-in, off by default) is merged first.
+5. **Launch-lite** (deferred, not done; after backlog 19): a README section with one GIF per shipped wedge (D6 permission prompts, D7 undo), a demo video of 2 minutes or less, and one public post linking both. Day 15 stays the full launch. **Prerequisite:** backlog #19 (`~/.claude/CLAUDE.md` reading opt-in, off by default) is merged first.
 
 **Seams and tests:** `CheckpointStore.snapshot()/restore(id)/diff(a, b)` as integration tests on a temp dir: create, modify and delete files → restore → byte-identical; works in a non-git dir; ignores `node_modules`.
 
@@ -885,7 +887,7 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 16. **Desktop/web client** reusing the same server and RPC.
 17. **Repeated-tool-call detector**: when the agent calls the same tool with the same input 3 times, add a warning to that tool result so the model notices it is looping. In D1.5, Sonnet re-read the same files every 3 requests without noticing.
 18. ~~**Network-error retries and a request timeout**~~: moved into Day 4, item 5 (2026-12-11).
-19. **Make reading `~/.claude/CLAUDE.md` opt-in. Do this before Day 7's launch-lite.** In hosted mode D3's project context sends the user's personal Claude Code file to our server and the model provider, which a user installing newcode may not expect. Add a setting, off by default, in newcode's own config (it fits with D6's config files). The user's own config must hold it, because a repo's `newcode.json` is untrusted (D6) and must not be able to turn it on. `~/.config/newcode/AGENTS.md`, which is newcode's own file, stays on by default. Update `discoverProjectContext` (the `~/.claude/CLAUDE.md` fallback) and its test, and say in the README which files are sent.
+19. **Make reading `~/.claude/CLAUDE.md` opt-in. Do this before Day 7's launch-lite, which is deferred until it lands.** In hosted mode D3's project context sends the user's personal Claude Code file to our server and the model provider, which a user installing newcode may not expect. Add a setting, off by default, in newcode's own config (it fits with D6's config files). The user's own config must hold it, because a repo's `newcode.json` is untrusted (D6) and must not be able to turn it on. `~/.config/newcode/AGENTS.md`, which is newcode's own file, stays on by default. Update `discoverProjectContext` (the `~/.claude/CLAUDE.md` fallback) and its test, and say in the README which files are sent.
 
 ---
 
