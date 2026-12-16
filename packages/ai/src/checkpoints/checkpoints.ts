@@ -523,7 +523,7 @@ export function openCheckpoints({
     return {
       id: randomUUID(),
       messageId,
-      prompt: prompt.trim().split("\n")[0]?.slice(0, 80) ?? "",
+      prompt: turnName(prompt),
       startedAt: now(),
       calls: [],
       uncovered: [],
@@ -1159,6 +1159,23 @@ export function openCheckpoints({
     /** Synchronous, so it can run while the process exits. */
     close: closeRepos,
   };
+}
+
+/** Longest name of a Turn, the ellipsis included. */
+const MAX_TURN_NAME = 80;
+
+/**
+ * Names a Turn by how its message starts: the first line, cut after the last
+ * whole word that fits, with an ellipsis.
+ */
+function turnName(prompt: string): string {
+  const [line = ""] = prompt.trim().split("\n");
+  if (line.length <= MAX_TURN_NAME) {
+    return line;
+  }
+  const fits = line.slice(0, MAX_TURN_NAME - 1);
+  const space = fits.lastIndexOf(" ");
+  return `${(space > 0 ? fits.slice(0, space) : fits).trimEnd()}…`;
 }
 
 /** What a Turn's tool calls changed, in order. */
