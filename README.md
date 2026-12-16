@@ -338,6 +338,10 @@ For local development, use Polar sandbox credentials and set `POLAR_SERVER=sandb
 
 `/undo` puts back every file the agent changed in its last turn, including what its shell commands changed. Run it again to go back another turn, up to seven days. Files you changed since are left alone.
 
+`/redo` takes back the last undo, until you send your next message. To go back several turns at once, click one of your messages, or pick it with `/revert`: its turn and every later one are undone in one step, and `/redo` takes all of them back. The conversation stays as it was; the agent is told which files were put back.
+
+`/diff` shows what the last turn changed, file by file. From a message, press `d` to see what its turn changed.
+
 **It restores files only.** Commits, installs and migrations the agent ran are not undone. It needs git installed, but works in folders that aren't git repositories.
 
 The snapshots are in `~/.local/share/newcode/checkpoints`, take up to about 1 GB, and never leave your machine. They include small ignored files such as `.env`, so only your user can read the folder. Deleting it is safe. The limits and reasons are in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`.
@@ -396,6 +400,9 @@ The CLI includes slash commands for common actions:
 | `/logout` | Revoke tokens and clear local auth state. |
 | `/new` | Start a new session. |
 | `/undo` | Put back the files the agent changed in its last turn. |
+| `/redo` | Take back the last `/undo`, until your next message. |
+| `/revert` | Undo the file changes of a message's turn and every later one. |
+| `/diff` | Show what the last turn changed. |
 | `/permissions` | See and take back what you allowed. |
 | `/compact` | Summarize older history to free up context. |
 | `/budget` | Cap the session's credits: `/budget 50`, or `/budget off`. |

@@ -310,7 +310,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    - file tools can't tear a file or lose an update;
    - the eval runner runs tools one at a time, like the CLI, and a test proves the CLI does;
    - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
-2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. No `/redo` yet.
+2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. `/redo`, "revert to here" and `/diff` followed on 2026-12-16 (`feat/redo-revert-diff`), as ADR-0014 now says; launch-lite is still open (Day 7, item 5).
 3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and built as it says.
 4. **Permissions** (Day 6). Complete: built 2026-12-14, and its acceptance demo passed by hand with `v0.3.0` on 2026-12-15, as decided in `docs/adr/0016-ask-before-what-cannot-be-undone.md`. Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
 5. **Release `v0.2.0`.** Published 2026-12-14. The notes are in `docs/releases/v0.2.0.md`.
@@ -628,6 +628,8 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 ### Day 7: Checkpoints, undo and redo 🔥
 
 > `/undo` comes before Day 6 now, and an ADR decides its design, so where the steps below differ, ADR-0014 wins: §5.1, item 2.
+>
+> Items 1 to 4 built 2026-12-16 (`feat/redo-revert-diff`). Where they differ from the steps below: the store lives in `packages/ai/src/checkpoints`, not the CLI; snapshots are taken around every tool call that can change files; and "revert to here" undoes files only, so the turn's messages stay and are marked, not removed. Item 5, launch-lite, is still open, and backlog 19 comes before it.
 
 **Goal:** any agent change can be reverted in one keystroke, git repo or not.
 

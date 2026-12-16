@@ -47,7 +47,20 @@ Decided 2026-12-13.
 - **Disk**: 1 GB for all snapshots on the machine. Past that, the Sessions used longest ago go first, then the oldest Turns of the current one.
 - **Big folders without git**: above 10,000 files, or 500 MB to read for one snapshot of any folder, undo covers only the files our own tools name, and the CLI says so before the first change. The same goes for the home folder.
 - **Ignored files** aren't recorded, with one exception: small files that are hard to get back, such as `.env*` and `*.local`, keys and local credentials, up to 1 MB each. They are recorded whichever tool changes them. So is any file a file tool names. The list is in `packages/ai/src/checkpoints/precious-files.ts`.
-- **No `/redo` yet.** The state from before each undo is recorded in the same form as a tool's change, so a mistaken undo can be reversed later.
+- **`/redo`**: see the next section.
+
+## Redo, revert to a message, and `/diff`
+
+Decided 2026-12-16.
+
+- **`/redo` takes back the latest undo, until the next message.** Each undo records what it changed in the same form as a tool call, so a redo puts those files back as the agent left them. Several `/redo`s go back through several undos, in the order they were made, also after a restart. The next message ends it, as typing after an undo does in an editor: by then the model has been told what was undone and may have built on it.
+- **A redo checks like an undo.** A file changed since the undo is left alone, and the CLI asks first, naming it.
+- **The next message names the Turns undone as well as the files**, oldest first, by how the user's message began, so after a revert the model knows which of its work is gone. A note from an older CLI has no Turns, and the server reads it as before.
+- **The model hears nothing of an undo that was redone before the next message.** The note on that message names only the Turns and files that are still not as the agent left them.
+- **"Revert to here" undoes a Turn and every later one, as one step.** Clicking one of the user's messages, or picking it with `/revert`, offers it. Each Turn is found by the id of the message that started it; the CLI chooses that id and sends it with the message, and the server keeps it. Turns recorded before 2026-12-16 have none, so only `/undo` reaches them.
+- **It asks before changing anything.** Whether a file changed since is worked out for all the Turns first, each seeing the files as the later ones would leave them, so the question comes before any file changes. One `/redo` takes the whole step back. If it stops partway, `/redo` still covers the Turns it undid.
+- **The conversation stays**, as for `/undo`: a message whose Turn is undone is marked, not removed. Removing messages would also change what the server bills and stores, for a gain the note already gives the model.
+- **`/diff` shows one Turn's changes**: the latest that isn't undone, or a message's own Turn. It compares each file before the Turn's first change with after its last, from the snapshots, so it shows only what the agent changed. Binary files and sides over 1 MB are named, not shown.
 
 ## What undo doesn't cover
 
