@@ -68,8 +68,8 @@ export function describeRedone(result: Redone): {
   return {
     title:
       count === 0
-        ? `Nothing to redo${fromTurns(result)}`
-        : `Redid ${fileChanges(count)}${fromTurns(result)}`,
+        ? `Nothing to redo${fromTurns(result, "redo")}`
+        : `Redid ${fileChanges(count)}${fromTurns(result, "redo")}`,
     description: lines.filter((line) => line !== null).join("\n"),
     isPartial:
       result.incomplete || result.kept.length + result.failed.length > 0,
@@ -80,19 +80,19 @@ function fileChanges(count: number): string {
   return `${count} file ${count === 1 ? "change" : "changes"}`;
 }
 
-/** Names the Turn, or how many there were and the oldest. */
-export function fromTurns({
-  prompt,
-  turns,
-}: {
-  prompt: string;
-  turns: number;
-}): string {
+/**
+ * Names the Turn, or how many there were and the oldest: an undo goes back to
+ * it, a redo starts with it.
+ */
+export function fromTurns(
+  { prompt, turns }: { prompt: string; turns: number },
+  action: "undo" | "redo" = "undo",
+): string {
   if (turns === 1) {
     return fromTurn(prompt);
   }
-  const back = fromTurn(prompt).replace(/^ from /, ", back to ");
-  return ` from ${turns} turns${back}`;
+  const oldest = action === "undo" ? ", back to " : ", starting with ";
+  return ` from ${turns} turns${fromTurn(prompt).replace(/^ from /, oldest)}`;
 }
 
 export function listed(label: string, names: readonly string[]): string | null {

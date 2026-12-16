@@ -90,3 +90,20 @@ test("says what a redo put back, and what it left undone", () => {
   );
   expect(isPartial).toBe(true);
 });
+
+test("a redo of several turns names where it starts, not where it goes back to", () => {
+  const { title } = describeRedone({
+    outcome: "redone",
+    prompt: "Add a login page",
+    turns: 2,
+    restored: ["a.ts", "b.ts"],
+    deleted: [],
+    kept: [],
+    failed: [],
+    incomplete: false,
+  });
+
+  expect(title).toBe(
+    'Redid 2 file changes from 2 turns, starting with "Add a login page"',
+  );
+});

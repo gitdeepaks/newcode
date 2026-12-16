@@ -49,7 +49,7 @@ export function UndoDialog({
     <Dialog title="Some files changed since" maxWidth={72}>
       <box flexDirection="column" gap={1}>
         <text fg={theme.text} wrapMode="word">
-          {`These files${fromTurns({ prompt, turns })} changed after ${since}, so ${action} leaves them alone.`}
+          {`These files${fromTurns({ prompt, turns }, action)} changed after ${since}, so ${action} leaves them alone.`}
         </text>
         <text fg={theme.warn} wrapMode="word">
           {listed("Left alone", changed)}
