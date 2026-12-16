@@ -289,7 +289,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D4 🔥 ✅ | Context economy      | Token usage persisted, context meter, auto-compaction                                    | —              |
 | D5 ✅   | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
 | D6 🔥 ✅ | Permissions        | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
-| D7 🔥 ✅ core | Checkpoints    | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite (deferred)         | C7             |
+| D7 🔥 ✅ | Checkpoints        | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite (deferred)         | C7             |
 | D8     | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
 | D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10    | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
@@ -625,13 +625,13 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 7: Checkpoints, undo and redo 🔥 ✅ Core complete
+### Day 7: Checkpoints, undo and redo 🔥 ✅ Complete
 
-> **Status: core complete (2026-12-16); launch-lite deferred.** `/undo` merged earlier (§5.1, item 2); `/redo`, "revert to here" and `/diff` merged to `master` in PR #45 (`3be7231`) on 2026-12-16. Where the steps below differ, ADR-0014 wins.
+> **Status: complete (2026-12-16); launch-lite deferred.** `/undo` merged earlier (§5.1, item 2); `/redo`, "revert to here" and `/diff` merged to `master` in PR #45 (`3be7231`) on 2026-12-16, with fixes from testing by hand in PRs #46 and #48, and released in `v0.4.0` (2026-12-16). Production ran `8ce9ea3` before the release. Where the steps below differ, ADR-0014 wins.
 >
-> - Items 1 to 4 delivered: the shadow-git store (`packages/ai/src/checkpoints`, `openCheckpoints`); snapshots around every tool call that can change files; `/undo`, `/redo`, and "revert to here" from a click on a message or `/revert`; `/diff` in OpenTUI's `<diff>` view. Clicking a message to revert was tried by hand in a real terminal on 2026-12-16.
+> - Items 1 to 4 delivered: the shadow-git store (`packages/ai/src/checkpoints`, `openCheckpoints`); snapshots around every tool call that can change files; `/undo`, `/redo`, and "revert to here" from a click on a message or `/revert`; `/diff` in OpenTUI's `<diff>` view. Tried by hand in a real terminal on 2026-12-16 with Haiku 5.5: `/diff`, `/undo`, `/redo`, a redo after a file was edited by hand, `/revert` across two turns, the note the model receives, and clicking a message. `/diff` checked again in the installed `v0.4.0` against production.
 > - Differs from the plan (ADR-0014): the store lives in `packages/ai`, not the CLI; "revert to here" undoes files only, so the turn's messages stay and are marked, not removed; `/redo` works until the next message; the next message tells the model which turns and files were undone.
-> - **Item 5, launch-lite, is deferred, not done.** Backlog 19 (reading `~/.claude/CLAUDE.md` opt-in, off by default) must land before it.
+> - **Item 5, launch-lite, is deferred, not done, and Day 7 is marked complete without it.** Backlog 19 (reading `~/.claude/CLAUDE.md` opt-in, off by default) must land before it.
 
 **Goal:** any agent change can be reverted in one keystroke, git repo or not.
 
