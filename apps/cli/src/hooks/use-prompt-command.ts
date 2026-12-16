@@ -150,6 +150,9 @@ export function usePromptCommand(sessionId: string | null = null) {
         return;
       case "/compact":
       case "/undo":
+      case "/redo":
+      case "/revert":
+      case "/diff":
       case "/budget":
         // The chat screen handles these itself; elsewhere there is no session.
         toast.info("No open session", {

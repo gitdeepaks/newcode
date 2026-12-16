@@ -35,6 +35,18 @@ const promptCommands = definePromptCommands([
     description: "Undo the last turn's file changes",
   },
   {
+    name: "/redo",
+    description: "Take back the last /undo",
+  },
+  {
+    name: "/revert",
+    description: "Undo the file changes back to a message",
+  },
+  {
+    name: "/diff",
+    description: "Show the last turn's file changes",
+  },
+  {
     name: "/permissions",
     description: "See and take back what you allowed",
   },

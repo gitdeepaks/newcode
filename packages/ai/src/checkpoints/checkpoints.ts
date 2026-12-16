@@ -18,6 +18,7 @@ import {
 } from "./journal";
 import {
   type FileChange,
+  type FileState,
   hasGit,
   openShadowRepo,
   type ShadowRepo,
@@ -26,7 +27,7 @@ import {
   TooMuchToRecordError,
 } from "./shadow-repo";
 import { filesChangedBy } from "./tool-files";
-import { listFiles, type UndoNote } from "./undo-note";
+import { listFiles, listTurns, type UndoNote } from "./undo-note";
 
 export type CheckpointLimits = SnapshotLimits &
   CleanUpLimits & {
@@ -62,20 +63,37 @@ export type CheckpointNotice =
   /** A snapshot failed. */
   | "snapshot-failed";
 
+/** Nothing was done yet: some files changed since they were left. */
+type ChangedSince = {
+  outcome: "changed-since";
+  /** How the message of the oldest Turn starts. */
+  prompt: string;
+  /** How many Turns it would go through. */
+  turns: number;
+  changed: string[];
+  /** How many files can still be put back. */
+  undoable: number;
+};
+
+/** What putting files back did to each of them. */
+type Fates = {
+  restored: string[];
+  deleted: string[];
+  /** Changed since, so left alone. */
+  kept: string[];
+  /** Couldn't be written or deleted, for example for want of permission. */
+  failed: string[];
+};
+
 export type UndoResult =
   | { outcome: "nothing-to-undo" }
   | { outcome: "no-git" }
-  /** Nothing was done yet: some files changed since the agent left them. */
-  | {
-      outcome: "changed-since";
-      prompt: string;
-      changed: string[];
-      /** How many files can still be undone. */
-      undoable: number;
-    }
+  | ChangedSince
   | {
       outcome: "undone";
+      /** How the message of the oldest Turn undone starts. */
       prompt: string;
+      turns: number;
       restored: string[];
       deleted: string[];
       /** Changed since, so left alone. */
@@ -89,6 +107,48 @@ export type UndoResult =
       /** Commits that are still there, newest first. */
       commits: string[];
     };
+
+/** `/redo`: the files of the latest undo, back to how the agent left them. */
+export type RedoResult =
+  | { outcome: "nothing-to-redo" }
+  | { outcome: "no-git" }
+  | ChangedSince
+  | ({
+      outcome: "redone";
+      /** How the message of the oldest Turn redone starts. */
+      prompt: string;
+      turns: number;
+      /** The undo wasn't fully recorded, so some files may stay undone. */
+      incomplete: boolean;
+    } & Fates);
+
+/** A Turn that changed files, for the user to pick one. */
+export type TurnSummary = {
+  /** The user's message that started it; null for older Turns. */
+  messageId: string | null;
+  prompt: string;
+  startedAt: number;
+  /** Files it left different, and those it changed that aren't covered. */
+  files: string[];
+  undone: boolean;
+};
+
+/** One file a Turn changed, as a unified diff. */
+export type FileDiff = {
+  /** From the Workspace root. */
+  path: string;
+  status: "added" | "modified" | "deleted";
+  /** Null when it can't be shown: binary, too big, or no longer recorded. */
+  patch: string | null;
+};
+
+export type TurnDiff = {
+  prompt: string;
+  undone: boolean;
+  files: FileDiff[];
+  /** What changed and isn't recorded, such as files that are too big. */
+  uncovered: string[];
+};
 
 /** What a Turn has changed so far. */
 export type TurnChanges = {
@@ -111,6 +171,8 @@ type Snapshots = {
   byRepo: ReadonlyMap<string, Snapshot>;
 };
 type Change = FileChange & { repo: string };
+/** Whether a file is in `state`, on disk or in a plan. */
+type IsAt = (file: string, state: FileState) => Promise<boolean>;
 
 /**
  * Records what the agent's tools change in a Session, Turn by Turn, and puts
@@ -408,7 +470,7 @@ export function openCheckpoints({
 
   /** The Turn under way, started now if there is none. */
   function currentTurn(): Turn {
-    turn ??= startTurn("");
+    turn ??= startTurn("", null);
     return turn;
   }
 
@@ -457,9 +519,10 @@ export function openCheckpoints({
     }
   }
 
-  function startTurn(prompt: string): Turn {
+  function startTurn(prompt: string, messageId: string | null): Turn {
     return {
       id: randomUUID(),
+      messageId,
       prompt: prompt.trim().split("\n")[0]?.slice(0, 80) ?? "",
       startedAt: now(),
       calls: [],
@@ -471,7 +534,7 @@ export function openCheckpoints({
   }
 
   /** The files a Turn left different from how it found them. */
-  function changedFiles(calls: readonly Recording[]): string[] {
+  function netChanges(calls: readonly Recording[]) {
     const byFile = new Map<string, { first: Change; last: Change }>();
     for (const change of calls.flatMap(({ changes }) => changes)) {
       const key = joinPath(change.repo, change.path);
@@ -479,12 +542,21 @@ export function openCheckpoints({
       byFile.set(key, { first, last: change });
     }
     return [...byFile].flatMap(([file, { first, last }]) =>
-      isSameState(first.before, last.after) ? [] : [file],
+      isSameState(first.before, last.after) ? [] : [{ file, first, last }],
     );
   }
 
-  /** How each file of a Turn stands now, against what the agent left. */
-  async function inspect(changes: readonly Change[]) {
+  function changedFiles(calls: readonly Recording[]): string[] {
+    return netChanges(calls).map(({ file }) => file);
+  }
+
+  const isAtOnDisk: IsAt = (file, state) => isOnDisk(root, file, state);
+
+  /**
+   * How each file stands now, against how `changes` left it: those to put
+   * back as they were before the first one, and those changed since.
+   */
+  async function inspect(changes: readonly Change[], isAt = isAtOnDisk) {
     const byFile = new Map<string, [Change, ...Change[]]>();
     for (const change of changes) {
       const key = joinPath(change.repo, change.path);
@@ -503,8 +575,8 @@ export function openCheckpoints({
           ({ before }, index) =>
             !isSameState(before, [first, ...rest][index]?.after ?? null),
         );
-        const isBack = await isOnDisk(root, file, first.before);
-        const isAsLeft = !isMixed && (await isOnDisk(root, file, last.after));
+        const isBack = await isAt(file, first.before);
+        const isAsLeft = !isMixed && (await isAt(file, last.after));
         return { file, first, last, isBack, isAsLeft };
       }),
     );
@@ -589,41 +661,52 @@ export function openCheckpoints({
     }
   }
 
-  async function undoTurn(
-    target: Turn,
-    confirmed: boolean,
-  ): Promise<UndoResult> {
-    const { toUndo, changed } = await inspect(
-      target.calls.flatMap(({ changes }) => changes),
-    );
-    if (changed.length > 0 && !confirmed) {
-      return {
-        outcome: "changed-since",
-        prompt: target.prompt,
-        changed,
-        undoable: toUndo.length,
-      };
-    }
-    const sizes = await sizesOf(toUndo);
-
-    // First, so that even an undo that is cut short can be reversed.
-    const files = new Map<string, string[]>();
-    for (const { first } of toUndo) {
-      files.set(first.repo, [...(files.get(first.repo) ?? []), first.path]);
-    }
-    const before = await takeSnapshot(files);
-    target.undo = {
-      at: now(),
-      finished: false,
-      trees: [...before.byRepo].map(([repo, { tree }]) => ({
-        repo,
-        before: tree,
-        after: tree,
-      })),
-      changes: [],
+  /**
+   * What putting back each group of changes in order would leave alone,
+   * without changing anything. Later groups see the files as the earlier
+   * ones would have left them.
+   */
+  async function plan(groups: readonly (readonly Change[])[]) {
+    const planned = new Map<string, FileState>();
+    const isAt: IsAt = (file, state) => {
+      const known = planned.get(file);
+      return known === undefined
+        ? isOnDisk(root, file, state)
+        : Promise.resolve(isSameState(known, state));
     };
-    await save();
+    const changed = new Set<string>();
+    const undoable = new Set<string>();
+    for (const changes of groups) {
+      const inspected = await inspect(changes, isAt);
+      for (const file of inspected.changed) {
+        changed.add(file);
+      }
+      for (const { file, first } of inspected.toUndo) {
+        undoable.add(file);
+        planned.set(file, first.before);
+      }
+    }
+    return {
+      changed: [...changed].sort(),
+      undoable: [...undoable].filter((file) => !changed.has(file)).length,
+    };
+  }
 
+  /**
+   * What putting `changes` back would do. Throws, having changed nothing,
+   * unless everything it needs is still recorded.
+   */
+  async function prepare(changes: readonly Change[]) {
+    const { toUndo, changed } = await inspect(changes);
+    return { toUndo, changed, sizes: await sizesOf(toUndo) };
+  }
+
+  /** Puts files back as prepared; those changed since are left alone. */
+  async function apply({
+    toUndo,
+    changed,
+    sizes,
+  }: Awaited<ReturnType<typeof prepare>>): Promise<Map<string, Fate>> {
     const fates = new Map<string, Fate>(changed.map((file) => [file, "kept"]));
     // Deleting comes first: a folder may stand where a file was.
     for (const change of toUndo.filter(({ first }) => first.before === null)) {
@@ -639,35 +722,185 @@ export function openCheckpoints({
       sizes,
       (file, fate) => fates.set(file, fate),
     );
+    return fates;
+  }
+
+  /** Undoes one Turn, recording what it changes so it can be redone. */
+  async function undoTurn(target: Turn) {
+    const prepared = await prepare(callChanges(target));
+
+    // First, so that even an undo that is cut short can be reversed.
+    const files = new Map<string, string[]>();
+    for (const { first } of prepared.toUndo) {
+      files.set(first.repo, [...(files.get(first.repo) ?? []), first.path]);
+    }
+    const before = await takeSnapshot(files);
+    target.undo = {
+      at: now(),
+      finished: false,
+      trees: [...before.byRepo].map(([repo, { tree }]) => ({
+        repo,
+        before: tree,
+        after: tree,
+      })),
+      changes: [],
+      fates: {},
+    };
+    await save();
+
+    const fates = await apply(prepared);
 
     const after = await takeSnapshot(files);
-    if (before.coversAll === after.coversAll) {
-      const { recording } = await compare(before, after);
-      target.undo = { at: now(), finished: true, ...recording };
-    } else {
-      target.undo = { ...target.undo, finished: true };
-    }
+    const recording =
+      before.coversAll === after.coversAll
+        ? (await compare(before, after)).recording
+        : { trees: target.undo.trees, changes: [] };
+    target.undo = {
+      at: now(),
+      finished: true,
+      ...recording,
+      fates: Object.fromEntries(fates),
+    };
     for (const [file, fate] of fates) {
       journal.untold[file] = fate;
     }
+    const putBack = [...fates.values()].some(
+      (fate) => fate === "restored" || fate === "deleted",
+    );
+    if (putBack && !journal.untoldTurns.some(({ id }) => id === target.id)) {
+      const { id, prompt, startedAt } = target;
+      journal.untoldTurns.push({ id, prompt, startedAt });
+    }
     await save();
 
-    const withFate = (fate: Fate) =>
-      [...fates].flatMap(([file, its]) => (its === fate ? [file] : [])).sort();
     const later = journal.turns.slice(journal.turns.indexOf(target));
     return {
-      outcome: "undone",
-      prompt: target.prompt,
-      restored: withFate("restored"),
-      deleted: withFate("deleted"),
-      kept: withFate("kept"),
-      failed: withFate("failed"),
-      uncovered: [...new Set(target.uncovered)].sort(),
+      fates,
       incomplete: later.some(
         ({ incomplete, undo }) =>
           incomplete && (undo === null || undo === target.undo),
       ),
       commits: await commitsOf(target),
+    };
+  }
+
+  /**
+   * Undoes `targets`, given oldest first, newest first: one step that
+   * `/redo` can take back.
+   */
+  async function undoTurns(
+    targets: readonly [Turn, ...Turn[]],
+    confirmed: boolean,
+  ): Promise<UndoResult> {
+    const [oldest] = targets;
+    const newestFirst = [...targets].reverse();
+    const { changed, undoable } = await plan(newestFirst.map(callChanges));
+    if (changed.length > 0 && !confirmed) {
+      return {
+        outcome: "changed-since",
+        prompt: oldest.prompt,
+        turns: targets.length,
+        changed,
+        undoable,
+      };
+    }
+    // First, so that `/redo` can take back even an undo cut short; it skips
+    // the Turns that weren't undone.
+    journal.redo.push(newestFirst.map(({ id }) => id));
+    const fates = new Map<string, Fate>();
+    let incomplete = false;
+    const commits: string[] = [];
+    for (const target of newestFirst) {
+      const undone = await undoTurn(target);
+      mergeFates(fates, undone.fates);
+      incomplete ||= undone.incomplete;
+      commits.push(...undone.commits.filter((line) => !commits.includes(line)));
+    }
+    return {
+      outcome: "undone",
+      prompt: oldest.prompt,
+      turns: targets.length,
+      ...byFate(fates),
+      uncovered: [
+        ...new Set(targets.flatMap(({ uncovered }) => uncovered)),
+      ].sort(),
+      incomplete,
+      commits,
+    };
+  }
+
+  /** Takes back the latest undo, oldest Turn first. */
+  async function redoLatest(confirmed: boolean): Promise<RedoResult> {
+    const undoneTurns = (journal.redo.at(-1) ?? []).flatMap((id) =>
+      journal.turns.filter(
+        (known) => known.id === id && known.undo?.finished === true,
+      ),
+    );
+    const [oldest, ...newer] = undoneTurns.reverse();
+    if (oldest === undefined) {
+      if (journal.redo.length > 0) {
+        journal.redo.pop();
+        await save();
+      }
+      return { outcome: "nothing-to-redo" };
+    }
+    const targets = [oldest, ...newer];
+    const { changed, undoable } = await plan(targets.map(undoChanges));
+    if (changed.length > 0 && !confirmed) {
+      return {
+        outcome: "changed-since",
+        prompt: oldest.prompt,
+        turns: targets.length,
+        changed,
+        undoable,
+      };
+    }
+
+    const fates = new Map<string, Fate>();
+    const toldOf = new Set<string>();
+    let incomplete = false;
+    for (const target of targets) {
+      const undoFates = Object.entries(target.undo?.fates ?? {});
+      const changes = undoChanges(target);
+      // Without its recording, what the undo put back stays.
+      incomplete ||=
+        changes.length === 0 &&
+        undoFates.some(([, fate]) => fate === "restored" || fate === "deleted");
+      mergeFates(fates, await apply(await prepare(changes)));
+      for (const [file] of undoFates) {
+        toldOf.add(file);
+      }
+      target.undo = null;
+    }
+    journal.redo.pop();
+    journal.untoldTurns = journal.untoldTurns.filter(
+      ({ id }) => !targets.some((target) => target.id === id),
+    );
+
+    // The model hears nothing of an undo that was taken back before it could.
+    const stillUndone = new Set(
+      journal.redo
+        .flat()
+        .flatMap((id) =>
+          Object.keys(
+            journal.turns.find((known) => known.id === id)?.undo?.fates ?? {},
+          ),
+        ),
+    );
+    journal.untold = Object.fromEntries(
+      Object.entries(journal.untold).filter(([file]) => {
+        const fate = fates.get(file);
+        const isAsAgentLeft = fate !== "kept" && fate !== "failed";
+        return !(toldOf.has(file) && !stillUndone.has(file) && isAsAgentLeft);
+      }),
+    );
+    await save();
+    return {
+      outcome: "redone",
+      prompt: oldest.prompt,
+      turns: targets.length,
+      ...byFate(fates),
+      incomplete,
     };
   }
 
@@ -688,15 +921,23 @@ export function openCheckpoints({
   }
 
   return {
-    /** Call it when the user sends a message: what follows is a new Turn. */
-    beginTurn(prompt: string): void {
-      turn = startTurn(prompt);
+    /**
+     * Call it when the user sends a message: what follows is a new Turn.
+     * `messageId` names that message, so the Turn can be found by it. What
+     * was undone before can't be redone any more.
+     */
+    beginTurn(prompt: string, messageId: string | null = null): void {
+      turn = startTurn(prompt, messageId);
       if (!isEnabled) {
         notice("no-git");
         return;
       }
       // Ahead of the first tool, which would otherwise wait for it.
       enqueue(async () => {
+        if (journal.redo.length > 0) {
+          journal.redo = [];
+          await save();
+        }
         await cleanUpIfDue().catch(() => {});
         await takeSnapshot(new Map());
       }).catch(() => notice("snapshot-failed"));
@@ -779,31 +1020,112 @@ export function openCheckpoints({
     },
 
     /**
-     * Undoes the latest Turn that changed files and wasn't undone yet. If some
-     * of them changed since, it does nothing until called with `confirmed`,
-     * and then leaves those alone.
+     * Undoes the latest Turn that changed files and wasn't undone yet, or,
+     * given `messageIds`, every such Turn those messages started: "revert to
+     * here". If some of the files changed since, it does nothing until called
+     * with `confirmed`, and then leaves those alone.
      *
      * It restores files only. Commits, installs and migrations stay.
      */
     undo({
       confirmed = false,
+      messageIds,
     }: {
       confirmed?: boolean;
+      messageIds?: readonly string[];
     } = {}): Promise<UndoResult> {
       if (!isEnabled) {
         return Promise.resolve({ outcome: "no-git" });
       }
       return enqueue(async () => {
         const oldest = now() - limits.maxAgeMs;
-        const target = journal.turns.findLast(
+        const undoable = journal.turns.filter(
           ({ calls, uncovered, undo, startedAt }) =>
             (calls.length > 0 || uncovered.length > 0) &&
             undo?.finished !== true &&
             startedAt >= oldest,
         );
-        return target === undefined
+        const [first, ...rest] =
+          messageIds === undefined
+            ? undoable.slice(-1)
+            : undoable.filter(
+                ({ messageId }) =>
+                  messageId !== null && messageIds.includes(messageId),
+              );
+        return first === undefined
           ? { outcome: "nothing-to-undo" }
-          : undoTurn(target, confirmed);
+          : undoTurns([first, ...rest], confirmed);
+      });
+    },
+
+    /**
+     * Takes back the latest undo, until the next message. Files changed since
+     * the undo are treated as in `undo`.
+     */
+    redo({
+      confirmed = false,
+    }: {
+      confirmed?: boolean;
+    } = {}): Promise<RedoResult> {
+      if (!isEnabled) {
+        return Promise.resolve({ outcome: "no-git" });
+      }
+      return enqueue(() => redoLatest(confirmed));
+    },
+
+    /** The Session's Turns that changed files, oldest first. */
+    listTurns(): Promise<TurnSummary[]> {
+      return enqueue(async () =>
+        journal.turns.flatMap((known) => {
+          const files = [
+            ...new Set([...changedFiles(known.calls), ...known.uncovered]),
+          ].sort();
+          return files.length === 0
+            ? []
+            : [
+                {
+                  messageId: known.messageId,
+                  prompt: known.prompt,
+                  startedAt: known.startedAt,
+                  files,
+                  undone: known.undo?.finished === true,
+                },
+              ];
+        }),
+      );
+    },
+
+    /**
+     * What a Turn changed, file by file: the one `messageId` started, or the
+     * latest that changed files and isn't undone. Null if there is none.
+     */
+    diff({ messageId }: { messageId?: string } = {}): Promise<TurnDiff | null> {
+      return enqueue(async () => {
+        const target =
+          messageId === undefined
+            ? journal.turns.findLast(
+                ({ calls, undo }) =>
+                  calls.length > 0 && undo?.finished !== true,
+              )
+            : journal.turns.find((known) => known.messageId === messageId);
+        if (target === undefined) {
+          return null;
+        }
+        const files = await Promise.all(
+          netChanges(target.calls).map(async ({ file, first, last }) => ({
+            path: file,
+            status: diffStatus(first.before, last.after),
+            patch: await (await repoAt(first.repo))
+              .patch(file, first.before, last.after)
+              .catch(() => null),
+          })),
+        );
+        return {
+          prompt: target.prompt,
+          undone: target.undo?.finished === true,
+          files: files.sort((a, b) => (a.path < b.path ? -1 : 1)),
+          uncovered: [...new Set(target.uncovered)].sort(),
+        };
       });
     },
 
@@ -812,14 +1134,19 @@ export function openCheckpoints({
       const files = Object.entries(journal.untold).sort(([a], [b]) =>
         a < b ? -1 : 1,
       );
-      if (files.length === 0) {
+      const turns = journal.untoldTurns
+        .toSorted((a, b) => a.startedAt - b.startedAt)
+        .map(({ prompt }) => prompt);
+      if (files.length === 0 && turns.length === 0) {
         return null;
       }
       journal.untold = {};
+      journal.untoldTurns = [];
       enqueue(save).catch(() => {});
       const withFate = (fate: Fate) =>
         files.flatMap(([file, its]) => (its === fate ? [file] : []));
       return {
+        turns: listTurns(turns),
         restored: listFiles(withFate("restored")),
         deleted: listFiles(withFate("deleted")),
         kept: listFiles([...withFate("kept"), ...withFate("failed")].sort()),
@@ -832,6 +1159,41 @@ export function openCheckpoints({
     /** Synchronous, so it can run while the process exits. */
     close: closeRepos,
   };
+}
+
+/** What a Turn's tool calls changed, in order. */
+function callChanges({ calls }: Turn): Change[] {
+  return calls.flatMap(({ changes }) => changes);
+}
+
+/** What a Turn's undo changed; a redo puts these back. */
+function undoChanges({ undo }: Turn): Change[] {
+  return undo === null ? [] : undo.changes;
+}
+
+/** The later fate of a file wins, but one that failed stays failed. */
+function mergeFates(into: Map<string, Fate>, from: ReadonlyMap<string, Fate>) {
+  for (const [file, fate] of from) {
+    into.set(file, into.get(file) === "failed" ? "failed" : fate);
+  }
+}
+
+function byFate(fates: ReadonlyMap<string, Fate>): Fates {
+  const withFate = (fate: Fate) =>
+    [...fates].flatMap(([file, its]) => (its === fate ? [file] : [])).sort();
+  return {
+    restored: withFate("restored"),
+    deleted: withFate("deleted"),
+    kept: withFate("kept"),
+    failed: withFate("failed"),
+  };
+}
+
+function diffStatus(before: FileState, after: FileState): FileDiff["status"] {
+  if (before === null) {
+    return "added";
+  }
+  return after === null ? "deleted" : "modified";
 }
 
 /** One file that can't be undone must not stop the others. */

@@ -71,7 +71,7 @@ An effect (allow, ask or deny) for the commands or paths that match a pattern. I
 _Avoid_: policy, grant
 
 **Checkpoint**:
-A snapshot of the **Workspace**'s files. The CLI takes one before and one after each tool call that can change files, so `/undo` can put back what a **Turn** changed. It holds files only, not commits or installs.
+A snapshot of the **Workspace**'s files. The CLI takes one before and one after each tool call that can change files, so `/undo` can put back what a **Turn** changed, `/redo` can take that back, and `/diff` can show it. It holds files only, not commits or installs. A Turn is found by the id of the user's **Message** that started it, for "revert to here".
 _Avoid_: backup, save point
 
 **Check**:

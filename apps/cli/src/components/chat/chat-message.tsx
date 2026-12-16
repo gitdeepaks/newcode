@@ -40,6 +40,10 @@ type ChatMessageProps = {
   streaming?: boolean;
   /** Whether the agent is still at it, so a check's result isn't the last. */
   turnOpen?: boolean;
+  /** A user's message whose Turn's file changes are undone. */
+  undone?: boolean;
+  /** A click on a user's message, for "revert to here". */
+  onSelect?: (() => void) | undefined;
 };
 
 export function ChatErrorMessage({
@@ -83,6 +87,8 @@ export function ChatMessage({
   durationMs,
   streaming,
   turnOpen = false,
+  undone = false,
+  onSelect,
 }: ChatMessageProps) {
   const theme = useTheme();
   if (message.role === "system") {
@@ -140,9 +146,15 @@ export function ChatMessage({
         paddingX={2}
         paddingY={1}
         flexDirection="column"
+        {...(onSelect === undefined ? {} : { onMouseUp: () => onSelect() })}
       >
         {parts}
       </box>
+      {undone ? (
+        <text fg={theme.textMuted} paddingX={2}>
+          ↩ The file changes from this turn are undone
+        </text>
+      ) : null}
     </box>
   );
 }
@@ -294,9 +306,11 @@ function UndoPart({ data }: { data: unknown }) {
     return null;
   }
   const count = note.data.restored.total + note.data.deleted.total;
+  const turns = note.data.turns?.total ?? 0;
+  const from = turns > 1 ? ` from ${turns} turns` : "";
   return (
     <text fg={theme.textMuted}>
-      {`↩ ${count} file ${count === 1 ? "change" : "changes"} undone before this message`}
+      {`↩ ${count} file ${count === 1 ? "change" : "changes"}${from} undone before this message`}
     </text>
   );
 }
