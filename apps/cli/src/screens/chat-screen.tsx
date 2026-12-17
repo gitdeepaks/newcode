@@ -163,6 +163,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   const permissions = usePermissions(sessionId);
   const reads = useFileReads(sessionId);
+  const [diffsExpanded, setDiffsExpanded] = useState(false);
 
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
@@ -728,6 +729,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           return true;
         }
 
+        if (key.ctrl && key.name === "o") {
+          setDiffsExpanded((expanded) => !expanded);
+          return true;
+        }
+
         if (
           isBusy ||
           compacting ||
@@ -843,6 +849,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                       ? () => selectMessage(message.id)
                       : undefined
                   }
+                  diffsExpanded={diffsExpanded}
                 />
               ))}
 
