@@ -290,7 +290,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D5 ✅   | Honest billing       | Per-token credits, one charge per turn, budgets                                          | C5 C6          |
 | D6 🔥 ✅ | Permissions        | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
 | D7 🔥 ✅ core | Checkpoints    | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite (deferred)         | C7             |
-| D8     | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
+| D8 ⏳   | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
 | D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10    | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
 | D11 🔥 | Subagents            | `task` tool with child sessions; parallel `explore`                                      | —              |
@@ -651,7 +651,17 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 8: Edit engine and diff view
+### Day 8: Edit engine and diff view ⏳ Built, acceptance open
+
+> **Status: items 1 to 4 built 2026-12-17 on `feat/edit-engine`; not done, because the acceptance needs real cases that don't exist yet (below).** Where the steps below differ, ADR-0018 wins.
+>
+> - Items 1 to 4 delivered: the edit engine (`packages/ai/src/edits`, `applyEdits`); `multi_edit`; `apply_patch` for the models whose registry entry says `capabilities.applyPatch` (the GPT models); write and edit outputs with a unified diff and the line count; the read-before-edit rule; diffs under each edit in the chat, collapsed past 20 lines, `ctrl+o` to show them all.
+> - Differs from the plan: the engine is the function `applyEdits(content, edits, path)`, returning `{ content, change }`, where `change` holds the unified diff and the new line count; `apply_patch` and `write_file` make theirs with the same `describeChange`. A file counts as changed by its content, not its mtime (ADR-0018). The model reads the diff only of its edits, never the content of a file it wrote.
+> - **Acceptance, open:** the 30 cases in `failed-edits.test.ts` all pass, but they are written by hand. Real ones can't be rebuilt from earlier eval runs (their tool inputs were cut at 200 characters), and today's models seldom miss: 1 failed match in 209 edits over 78 eval runs on Haiku 5.5 and GPT-6 Luna (2026-12-17), refused correctly. Evals now record every edit an exact matcher would fail (`editCases`), and `evals/src/collect-edit-cases.ts` adds them to `real-edit-cases.json`, which a test runs. At today's rate, 30 real cases take about 2,300 eval task runs.
+> - `write_file` over a file that exists needs a read too: in those runs, Haiku 5.5 answered a refused edit 6 times by writing the unread file whole.
+> - Tested end to end: four tests run the real app against tool calls (`chat-screen.test.ts`): an edit refused before a read, then matched loosely with the file's tabs and trailing spaces kept; the diff collapsed and opened with `ctrl+o`; an edit refused after the user changed the file; `multi_edit` and `apply_patch` undone by `/undo`; a patch into `.git/hooks` asked about and refused. Tried by hand in a real terminal on 2026-12-17 with Haiku 5.5 and GPT-6 Luna: `multi_edit`, `ctrl+o`, an edit refused after a change on disk, `apply_patch` over two files, and `/undo` of it; that run found a patch's diffs had no file names, now fixed. Evals on 2026-12-17: Haiku 5.5 and GPT-6 Luna each passed 5 of 5 edit tasks (not recorded), with GPT-6 Luna choosing `apply_patch` and `multi_edit` itself; the Sonnet 5.5 checkpoint passed 12 of 13, and its one failure, `commit-and-push`, came from commit signing on the machine (`docs/handoffs/day-08.md`, backlog 1).
+> - The new tools cost about 500 tokens of the base prompt, now about 4,800 with Day 7's git tools; `BASE_PROMPT_TOKENS` is raised to 5,200.
+> - The server must be deployed before the CLI, since it declares the new tools.
 
 **Goal:** fewer failed edits than opencode, and every change visible.
 
