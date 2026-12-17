@@ -65,7 +65,12 @@ export function unfinishedToolCall(
   return { name: getToolName(part), path: path.success ? path.data : null };
 }
 
-const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "delete_file"]);
+const FILE_CHANGING_TOOLS = new Set([
+  "write_file",
+  "edit_file",
+  "multi_edit",
+  "delete_file",
+]);
 
 /** What to tell the user under a reply a limit cut off; null for any other. */
 export function describeCutOff(
@@ -79,11 +84,14 @@ export function describeCutOff(
     .filter(isToolUIPart)
     .map(unfinishedToolCall)
     .filter((call) => call !== null)
-    .map(({ name, path }) =>
-      FILE_CHANGING_TOOLS.has(name)
+    .map(({ name, path }) => {
+      if (name === "apply_patch") {
+        return "The patch was not applied: no file was changed.";
+      }
+      return FILE_CHANGING_TOOLS.has(name)
         ? `${path ?? "The file"} was not changed.`
-        : `${name} was not run.`,
-    );
+        : `${name} was not run.`;
+    });
   const [reason, nextStep] =
     limit === "balance"
       ? [

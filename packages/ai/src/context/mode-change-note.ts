@@ -1,12 +1,13 @@
-import { getModeConfig, type Mode } from "../modes";
+import { getModeConfig, type Mode, toolsFor } from "../modes";
 import type { ToolName } from "../tools/specs";
 
 /** Tells the model that the user changed mode, and what that changes. */
 export function modeChangeNote(from: Mode, to: Mode): string {
   const before = getModeConfig(from);
   const after = getModeConfig(to);
-  const lost = without(before.allowedTools, after.allowedTools);
-  const gained = without(after.allowedTools, before.allowedTools);
+  // The tools every model gets: the note doesn't know which model reads it.
+  const lost = without(toolsFor(from), toolsFor(to));
+  const gained = without(toolsFor(to), toolsFor(from));
   return [
     "<mode_change>",
     `The user switched from ${before.label} to ${after.label} mode.`,

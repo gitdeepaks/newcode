@@ -25,6 +25,12 @@ export {
 export { type ChecksRule, checksRuleSchema } from "./checks/rule";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
 export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
+export { trimDiff } from "./edits/file-diff";
+export {
+  type PatchOperation,
+  parsePatch,
+  pathsOfPatch,
+} from "./edits/patch";
 export { INIT_MODE, INIT_PROMPT } from "./init-prompt";
 export {
   getSystemInstructions,
@@ -80,7 +86,11 @@ export {
   MIN_CONTINUED_REPLY_TOKENS,
   MIN_REPLY_TOKENS,
 } from "./reply-limit";
-export { allCodingTools, getCodingToolsForMode } from "./tools/registry";
+export {
+  allCodingTools,
+  getCodingToolsForMode,
+  modelOutputOf,
+} from "./tools/registry";
 export * from "./tools/specs";
 export {
   addUsage,

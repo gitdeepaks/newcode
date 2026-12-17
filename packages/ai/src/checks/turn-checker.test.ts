@@ -7,7 +7,7 @@ import {
   type Checkpoints,
   openCheckpoints,
 } from "../checkpoints/checkpoints";
-import { createRunTool } from "../client";
+import { createFileReads, createRunTool } from "../client";
 import type { FoundCheck } from "./find-checks";
 import type { Checks } from "./result";
 import {
@@ -80,6 +80,7 @@ function open({
     workspaceRoot: root,
     mode: "build",
     sandbox: { isOn: false, reason: "tests" },
+    reads: createFileReads(),
   });
   let earlierTurns: Checks[] = [];
   let thisTurn: Checks[] = [];

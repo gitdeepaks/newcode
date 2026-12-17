@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import {
   chmod,
   lstat,
@@ -18,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
-import { createRunTool } from "../client";
+import { createFileReads, createRunTool } from "../client";
 import {
   CHECKPOINT_LIMITS,
   type CheckpointLimits,
@@ -72,17 +73,31 @@ function openAgent({
     workspaceRoot: root,
     mode: "build",
     sandbox: { isOn: false, reason: "tests" },
+    reads: createFileReads(),
   });
   function call(tool: string, input: unknown) {
     return checkpoints.record(tool, input, () => runTool(tool, input));
+  }
+  /** The model reads a file before it edits it. */
+  async function afterReading(files: string[], tool: string, input: unknown) {
+    for (const file of files) {
+      await runTool("read_file", { path: file });
+    }
+    return call(tool, input);
   }
   return {
     ...checkpoints,
     bash: (command: string) => call("bash", { command }),
     write: (file: string, content: string) =>
-      call("write_file", { path: file, content }),
+      afterReading(
+        existsSync(path.join(root, file)) ? [file] : [],
+        "write_file",
+        { path: file, content },
+      ),
     edit: (file: string, oldString: string, newString: string) =>
-      call("edit_file", { path: file, oldString, newString }),
+      afterReading([file], "edit_file", { path: file, oldString, newString }),
+    patch: (read: string[], patch: string) =>
+      afterReading(read, "apply_patch", { patch }),
     remove: (file: string) => call("delete_file", { path: file }),
   };
 }
@@ -590,6 +605,37 @@ describe("limits", () => {
     expect(result.incomplete).toBe(true);
     expect(await readFile(inRoot("f1.ts"), "utf8")).toBe("1");
     expect(await readFile(inRoot("f2.ts"), "utf8")).toBe("agent\n");
+  });
+
+  test("a big folder without git covers every file a patch names", async () => {
+    for (let index = 0; index < 20; index += 1) {
+      await put(`f${index}.ts`, `line ${index}\n`);
+    }
+    const agent = openAgent({ limits: { maxFiles: 10 } });
+    agent.beginTurn("Patch");
+    await agent.patch(
+      ["f1.ts", "f2.ts", "f3.ts"],
+      [
+        "*** Begin Patch",
+        "*** Update File: f1.ts",
+        "-line 1",
+        "+patched",
+        "*** Delete File: f2.ts",
+        "*** Update File: f3.ts",
+        "*** Move to: moved/f3.ts",
+        "-line 3",
+        "+moved",
+        "*** Add File: added.ts",
+        "+new",
+        "*** End Patch",
+      ].join("\n"),
+    );
+    const result = undone(await agent.undo());
+
+    expect(result.restored).toEqual(["f1.ts", "f2.ts", "f3.ts"]);
+    expect(result.deleted).toEqual(["added.ts", "moved/f3.ts"]);
+    expect(await readFile(inRoot("f1.ts"), "utf8")).toBe("line 1\n");
+    expect(await readFile(inRoot("f3.ts"), "utf8")).toBe("line 3\n");
   });
 
   // The two snapshots then hold different things. Comparing them would show

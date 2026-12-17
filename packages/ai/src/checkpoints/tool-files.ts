@@ -1,7 +1,8 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { isToolName, type ToolName } from "../tools/specs";
+import { parsePatch, pathsOfPatch } from "../edits/patch";
+import { applyPatchInput, isToolName, type ToolName } from "../tools/specs";
 import { resolveWithinWorkspace } from "../workspace";
 
 /** What each tool can change. A new tool has to be added here. */
@@ -10,6 +11,8 @@ const CHANGES = {
   write_file: "its file",
   delete_file: "its file",
   edit_file: "its file",
+  multi_edit: "its file",
+  apply_patch: "the files of its patch",
   list_directory: "nothing",
   glob: "nothing",
   grep: "nothing",
@@ -19,7 +22,10 @@ const CHANGES = {
   git_commit: "anything",
   git_push: "anything",
   bash: "anything",
-} satisfies Record<ToolName, "nothing" | "its file" | "anything">;
+} satisfies Record<
+  ToolName,
+  "nothing" | "its file" | "the files of its patch" | "anything"
+>;
 
 const fileInputSchema = z.object({ path: z.string() });
 
@@ -38,25 +44,35 @@ export function filesChangedBy(
   if (CHANGES[tool] === "anything") {
     return { files: [], anything: true };
   }
-  const parsed = fileInputSchema.safeParse(input);
-  if (!parsed.success) {
+  const named = namedPaths(tool, input);
+  if (named === null) {
     return null;
   }
   try {
-    const named = resolveWithinWorkspace(root, parsed.data.path);
-    // The tool writes through links, so the file that changes is the target.
-    const target = realPathOf(named);
-    const file = path.relative(root, target);
-    const isInside =
-      file !== "" && !file.startsWith("..") && !path.isAbsolute(file);
-    return {
-      files: isInside ? [file.split(path.sep).join("/")] : [],
-      anything: false,
-    };
+    const files = named.flatMap((each) => {
+      // The tool writes through links, so the file that changes is the target.
+      const target = realPathOf(resolveWithinWorkspace(root, each));
+      const file = path.relative(root, target);
+      const isInside =
+        file !== "" && !file.startsWith("..") && !path.isAbsolute(file);
+      return isInside ? [file.split(path.sep).join("/")] : [];
+    });
+    return { files: [...new Set(files)].sort(), anything: false };
   } catch {
     // Outside the Workspace: the tool itself refuses.
     return null;
   }
+}
+
+/** The paths a file tool's input names; null if it can't be read. */
+function namedPaths(tool: ToolName, input: unknown): string[] | null {
+  if (CHANGES[tool] === "the files of its patch") {
+    const parsed = applyPatchInput.safeParse(input);
+    const operations = parsed.success ? parsePatch(parsed.data.patch) : null;
+    return operations?.ok === true ? pathsOfPatch(operations.value) : null;
+  }
+  const parsed = fileInputSchema.safeParse(input);
+  return parsed.success ? [parsed.data.path] : null;
 }
 
 /** The real path of a file whose last folders may not exist yet. */

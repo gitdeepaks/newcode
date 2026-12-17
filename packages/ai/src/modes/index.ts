@@ -34,6 +34,8 @@ export const modeRegistry = defineModeRegistry([
       "write_file",
       "delete_file",
       "edit_file",
+      "multi_edit",
+      "apply_patch",
       "list_directory",
       "glob",
       "grep",
@@ -87,6 +89,19 @@ export function getModeConfig(mode: Mode) {
     throw new Error(`Unknown mode: ${mode}`);
   }
   return config;
+}
+
+/** What `toolsFor` needs to know of a model. */
+export type ToolModel = { capabilities: { applyPatch: boolean } };
+
+/**
+ * The tools of a mode that a model gets: `apply_patch` only for models
+ * trained on it. Without a model, the ones every model gets.
+ */
+export function toolsFor(mode: Mode, model?: ToolModel): ToolName[] {
+  return getModeConfig(mode).allowedTools.filter(
+    (tool) => tool !== "apply_patch" || model?.capabilities.applyPatch === true,
+  );
 }
 
 export function getNextMode(mode: Mode): Mode {

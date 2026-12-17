@@ -48,6 +48,14 @@ For each task, the harness:
 A 429 is retried after `retry-after` (up to 4 attempts per request) so tasks
 can finish and every 429 is counted; the product fails the turn instead.
 
+## Real failed edits
+
+Each run also keeps every edit an exact matcher would have failed, with the
+file as the model saw it (`editCases` in the raw JSON). To add new ones to the
+edit engine's fixture of real cases, run
+`bun run evals/src/collect-edit-cases.ts`. A new case expects what the engine
+did in the run, so review each one in the pull request.
+
 ## Add a task
 
 Create `evals/tasks/<id>/` with:

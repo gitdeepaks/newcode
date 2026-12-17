@@ -1,0 +1,99 @@
+import type {
+  ApplyPatchOutput,
+  EditFileOutput,
+  FileChangeOutput,
+  PatchedFile,
+  WriteFileOutput,
+} from "./specs";
+
+/**
+ * What the model reads of a file tool's output. The output itself, diff and
+ * all, is for the user's screen; the model gets the diff only of what it
+ * edited, to check the edit, and never the content of a file it wrote.
+ */
+
+export const APPLY_PATCH_DESCRIPTION = `Edit files with a patch. The patch is a stripped-down, file-oriented diff:
+
+*** Begin Patch
+[one or more file sections]
+*** End Patch
+
+A file section starts with one of:
+*** Add File: <path>       a new file; every line after it starts with +
+*** Delete File: <path>    remove a file
+*** Update File: <path>    change a file; may be followed by *** Move to: <new path>
+
+An update is one or more hunks. A hunk starts with @@, optionally followed by a line to find first, such as the class or function the change is in. Its lines start with " " (unchanged), "-" (removed) or "+" (added). Give three unchanged lines above and below each change, unless another change is that close. Mark a hunk that ends the file with *** End of File.
+
+Example:
+*** Begin Patch
+*** Update File: src/app.py
+@@ def greet():
+-    print("Hi")
++    print("Hello")
+*** End Patch
+
+Paths are relative to the workspace root, never absolute. Read a file before updating, moving or deleting it in this session: a file you haven't read, or that changed since, is refused. Small differences in whitespace and indentation are tolerated. Nothing is changed unless every section applies.`;
+
+export function describeEdit(output: EditFileOutput): string {
+  const { replacements, matchedBy = [], change } = output;
+  const lines = [
+    `Made ${replacements} ${replacements === 1 ? "replacement" : "replacements"}.${change === undefined ? "" : ` The file has ${change.totalLines} lines now.`}`,
+  ];
+  if (matchedBy.some((how) => how !== "exact")) {
+    lines.push(
+      "oldString wasn't in the file word for word; it was matched ignoring differences in whitespace or indentation, and the file kept its own. Check the diff.",
+    );
+  }
+  if (change !== undefined) {
+    lines.push(diffText(change));
+  }
+  return lines.join("\n");
+}
+
+export function describeWrite(output: WriteFileOutput): string {
+  const { bytesWritten, created, change } = output;
+  const what =
+    created === undefined ? "" : created ? " New file." : " Replaced the file.";
+  const lines =
+    change === undefined
+      ? ""
+      : ` ${change.totalLines} lines (+${change.linesAdded} -${change.linesRemoved}).`;
+  return `Wrote ${bytesWritten} bytes.${what}${lines}`;
+}
+
+export function describePatch(output: ApplyPatchOutput): string {
+  return output.files.map(describePatchedFile).join("\n");
+}
+
+function describePatchedFile({
+  path,
+  action,
+  from,
+  change,
+}: PatchedFile): string {
+  switch (action) {
+    case "added":
+      return `Added ${path}${change === null ? "" : ` (${change.totalLines} lines)`}.`;
+    case "deleted":
+      return `Deleted ${path}.`;
+    case "moved":
+    case "updated": {
+      const head =
+        action === "moved" ? `Moved ${from} to ${path}` : `Updated ${path}`;
+      return change === null
+        ? `${head}.`
+        : `${head}: ${change.totalLines} lines now.\n${diffText(change)}`;
+    }
+    default: {
+      const _exhaustive: never = action;
+      return _exhaustive;
+    }
+  }
+}
+
+function diffText(change: FileChangeOutput): string {
+  return change.diffTruncated
+    ? `${change.diff}[diff cut short; read the file to see the rest]`
+    : change.diff.trimEnd();
+}

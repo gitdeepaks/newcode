@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createGuardedRunTool } from "../client";
+import { createFileReads, createGuardedRunTool } from "../client";
 import type { Mode } from "../modes";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
 import { bashOutput } from "../tools/specs";
@@ -59,6 +59,7 @@ function setUp(
     workspaceRoot: workspace,
     mode,
     sandbox,
+    reads: createFileReads(),
     permissions,
     checkpoints: {
       async record(_tool, _input, runTool) {

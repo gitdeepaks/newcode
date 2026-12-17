@@ -32,7 +32,7 @@ describe("getSystemInstructions snapshots", () => {
     expect(
       getSystemInstructions({
         mode: "build",
-        model: { provider: "anthropic" },
+        model: { provider: "anthropic", capabilities: { applyPatch: false } },
         projectContext,
       }),
     ).toMatchInlineSnapshot(`
@@ -40,10 +40,11 @@ describe("getSystemInstructions snapshots", () => {
 
       <tool_use_policy>
       - If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response.
-      - Read before you edit. Read a file, or the part you will change, before editing it, so edit_file's oldString matches the file exactly. Never guess at a file's contents.
+      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
       - Verify after you edit. Run the project's relevant test, typecheck or build with bash, read the result, and fix what you broke before finishing. If nothing can be run, re-read the changed lines.
       - Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.
       - Use edit_file for small changes, write_file for new files or full rewrites, and delete_file to remove a file.
+      - For several changes to one file, use one multi_edit call rather than several edit_file calls.
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
       - Check git_status, and git_diff for the files involved, before editing files the user may have changed.
       - Commit with git_commit and push with git_push, not with bash.
@@ -56,7 +57,7 @@ describe("getSystemInstructions snapshots", () => {
       Current mode: Build.
       Purpose: Implement, modify, and verify code changes directly in the workspace.
       Constraints: Use the available tools to inspect, create, edit, delete, and verify project files as needed. Prefer the smallest correct change and verify the touched surface before finishing.
-      Only use these tools in this mode: read_file, write_file, delete_file, edit_file, list_directory, glob, grep, git_status, git_diff, git_commit, git_push, bash.
+      Only use these tools in this mode: read_file, write_file, delete_file, edit_file, multi_edit, list_directory, glob, grep, git_status, git_diff, git_commit, git_push, bash.
       </mode>
 
       <project_instructions>
@@ -95,7 +96,7 @@ describe("getSystemInstructions snapshots", () => {
     expect(
       getSystemInstructions({
         mode: "plan",
-        model: { provider: "anthropic" },
+        model: { provider: "anthropic", capabilities: { applyPatch: false } },
         projectContext,
       }),
     ).toMatchInlineSnapshot(`
@@ -151,7 +152,7 @@ describe("getSystemInstructions snapshots", () => {
     expect(
       getSystemInstructions({
         mode: "build",
-        model: { provider: "openai" },
+        model: { provider: "openai", capabilities: { applyPatch: true } },
         projectContext,
       }),
     ).toMatchInlineSnapshot(`
@@ -159,10 +160,12 @@ describe("getSystemInstructions snapshots", () => {
 
       # Tool use
       - Make independent tool calls in parallel: when several reads or searches don't depend on each other, request them in the same step instead of one per step.
-      - Read before you edit. Read a file, or the part you will change, before editing it, so edit_file's oldString matches the file exactly. Never guess at a file's contents.
+      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
       - Verify after you edit. Run the project's relevant test, typecheck or build with bash, read the result, and fix what you broke before finishing. If nothing can be run, re-read the changed lines.
       - Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.
       - Use edit_file for small changes, write_file for new files or full rewrites, and delete_file to remove a file.
+      - For several changes to one file, use one multi_edit call rather than several edit_file calls.
+      - Use apply_patch for changes that span several files, or that add, move or delete files along with edits.
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
       - Check git_status, and git_diff for the files involved, before editing files the user may have changed.
       - Commit with git_commit and push with git_push, not with bash.
@@ -174,7 +177,7 @@ describe("getSystemInstructions snapshots", () => {
       # Mode: Build
       - Purpose: Implement, modify, and verify code changes directly in the workspace.
       - Constraints: Use the available tools to inspect, create, edit, delete, and verify project files as needed. Prefer the smallest correct change and verify the touched surface before finishing.
-      - Only use these tools in this mode: read_file, write_file, delete_file, edit_file, list_directory, glob, grep, git_status, git_diff, git_commit, git_push, bash.
+      - Only use these tools in this mode: read_file, write_file, delete_file, edit_file, multi_edit, apply_patch, list_directory, glob, grep, git_status, git_diff, git_commit, git_push, bash.
 
       # Project instructions
 
@@ -213,7 +216,7 @@ describe("getSystemInstructions snapshots", () => {
     expect(
       getSystemInstructions({
         mode: "plan",
-        model: { provider: "openai" },
+        model: { provider: "openai", capabilities: { applyPatch: true } },
         projectContext,
       }),
     ).toMatchInlineSnapshot(`
@@ -270,7 +273,10 @@ describe("getSystemInstructions", () => {
     for (const provider of ["anthropic", "openai"] as const) {
       const prompt = getSystemInstructions({
         mode: "build",
-        model: { provider },
+        model: {
+          provider,
+          capabilities: { applyPatch: provider === "openai" },
+        },
         projectContext: null,
       });
 
@@ -282,7 +288,7 @@ describe("getSystemInstructions", () => {
   test("leaves out the instructions section when no files were found", () => {
     const prompt = getSystemInstructions({
       mode: "build",
-      model: { provider: "anthropic" },
+      model: { provider: "anthropic", capabilities: { applyPatch: false } },
       projectContext: { ...projectContext, instructions: [] },
     });
 
@@ -293,7 +299,7 @@ describe("getSystemInstructions", () => {
   test("escapes quotes in instruction paths", () => {
     const prompt = getSystemInstructions({
       mode: "build",
-      model: { provider: "anthropic" },
+      model: { provider: "anthropic", capabilities: { applyPatch: false } },
       projectContext: {
         ...projectContext,
         instructions: [
@@ -310,7 +316,7 @@ describe("when the CLI runs the project's checks", () => {
   const prompt = (runsChecks: boolean, mode: "build" | "plan" = "build") =>
     getSystemInstructions({
       mode,
-      model: { provider: "anthropic" },
+      model: { provider: "anthropic", capabilities: { applyPatch: false } },
       projectContext: null,
       runsChecks,
     });

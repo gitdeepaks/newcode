@@ -104,7 +104,7 @@ test("the first user message after a mode switch says so", async () => {
         type: "text",
         text: `<mode_change>
 The user switched from Build to Plan mode.
-Everything you did before this point was in Build mode and was allowed there, so don't apologize for it. From now on you can't use write_file, delete_file, edit_file, git_commit, git_push, bash.
+Everything you did before this point was in Build mode and was allowed there, so don't apologize for it. From now on you can't use write_file, delete_file, edit_file, multi_edit, git_commit, git_push, bash.
 </mode_change>`,
       },
       { type: "text", text: "Was that right?" },
@@ -112,7 +112,7 @@ Everything you did before this point was in Build mode and was allowed there, so
   });
   expect(stillPlan).toEqual(plain.messages.at(-2));
   expect(JSON.stringify(toBuild)).toContain(
-    "From now on you can also use write_file, delete_file, edit_file, git_commit, git_push, bash.",
+    "From now on you can also use write_file, delete_file, edit_file, multi_edit, git_commit, git_push, bash.",
   );
   // Notes go inside a message, so stored compactions still find their place.
   expect(anchors).toEqual(plain.anchors);

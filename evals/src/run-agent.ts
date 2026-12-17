@@ -12,11 +12,13 @@ import {
   type CodingModelId,
   contextTokenBudget,
   getCodingModel,
+  modelOutputOf,
   shouldCompact,
   type TokenUsage,
 } from "newcode-ai";
 import {
   type Checkpoints,
+  createFileReads,
   createGuardedRunTool,
   createPermissions,
   createSandbox,
@@ -35,6 +37,7 @@ import {
   estimateContextTokens,
 } from "newcode-ai/server";
 import { z } from "zod";
+import { type EditCase, recordEditCases } from "./edit-cases";
 import { errorMessage } from "./result";
 import type { EvalTask } from "./task";
 
@@ -138,6 +141,8 @@ export type AgentRun = {
   checks: Checks[];
   /** What a user would have been asked. The eval answers "once". */
   questions: PermissionRequest["questions"][number][];
+  /** Edits an exact matcher would have failed, for the edit engine's fixture. */
+  editCases: EditCase[];
 };
 
 type CodingAgent = ReturnType<typeof createCodingAgent>;
@@ -238,11 +243,13 @@ async function runTurns({
     compactions: [],
     checks: [],
     questions: [],
+    editCases: [],
   };
-  const runTool = createGuardedRunTool({
+  const guardedRunTool = createGuardedRunTool({
     workspaceRoot: workDir,
     mode: task.mode,
     sandbox,
+    reads: createFileReads(),
     checkpoints,
     permissions: createPermissions({
       workspaceRoot: workDir,
@@ -255,6 +262,7 @@ async function runTurns({
       sandboxed: sandbox.isOn,
     }),
   });
+  const runTool = recordEditCases(guardedRunTool, workDir, run.editCases);
   let earlierTurns: Checks[] = [];
   let thisTurn: Checks[] = [];
   checkpoints.beginTurn(firstTurn);
@@ -473,13 +481,14 @@ async function runToolCall(
     toolName: call.toolName,
   };
 
-  // Same shapes the CLI produces: a JSON output on success, and the error
-  // text the CLI sends as `output-error` when a tool throws.
+  // What the CLI's history sends: the tool's own text for the model where it
+  // has one, else JSON; and the error text the CLI sends as `output-error`
+  // when a tool throws.
   try {
     const output = jsonValueSchema.parse(
       await runTool(call.toolName, call.input),
     );
-    return { ...base, output: { type: "json", value: output } };
+    return { ...base, output: modelOutputOf(call.toolName, output) };
   } catch (error) {
     return {
       ...base,

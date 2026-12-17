@@ -183,7 +183,7 @@ export function createCodingAgent(
             ),
           }),
     }),
-    tools: getCodingToolsForMode(mode),
+    tools: getCodingToolsForMode(mode, modelConfig),
     // The loop goes on by itself only after a tool call with invalid input.
     // One cut off by the output limit is that too, with OpenAI: trying again
     // would pay for the same long reply up to ten times.
