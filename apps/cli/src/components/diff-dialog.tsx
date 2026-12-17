@@ -2,6 +2,7 @@ import type { ScrollBoxRenderable } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/react";
 import type { FileDiff, TurnDiff } from "newcode-ai/client";
 import { useRef } from "react";
+import { filetypeOf } from "../lib/filetype";
 import { getMarkdownSyntaxStyle } from "../lib/markdown-style";
 import { type Theme, useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
@@ -106,25 +107,4 @@ function summarize(files: readonly FileDiff[]): string {
   return named.length === 0
     ? "No file is different from before the turn."
     : `${files.length} ${files.length === 1 ? "file" : "files"}: ${named.join(", ")}`;
-}
-
-/** The tree-sitter grammar for a file, of those OpenTUI ships with. */
-function filetypeOf(file: string): { filetype?: string } {
-  const extension = file.slice(file.lastIndexOf(".") + 1).toLowerCase();
-  switch (extension) {
-    case "ts":
-    case "tsx":
-    case "mts":
-    case "cts":
-      return { filetype: "typescript" };
-    case "js":
-    case "jsx":
-    case "mjs":
-    case "cjs":
-      return { filetype: "javascript" };
-    case "md":
-      return { filetype: "markdown" };
-    default:
-      return {};
-  }
 }

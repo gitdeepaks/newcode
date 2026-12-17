@@ -40,6 +40,7 @@ import { toast } from "../components/toast";
 
 import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useCompactSession } from "../hooks/use-compact-session";
+import { useFileReads } from "../hooks/use-file-reads";
 import { usePermissions } from "../hooks/use-permissions";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useSessionBudget } from "../hooks/use-session-budget";
@@ -161,6 +162,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   );
 
   const permissions = usePermissions(sessionId);
+  const reads = useFileReads(sessionId);
+  const [diffsExpanded, setDiffsExpanded] = useState(false);
 
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
@@ -174,6 +177,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         workspaceRoot,
         mode,
         sandbox,
+        reads,
         checkpoints,
         permissions,
         getPassEnv: configService.getPassEnv,
@@ -183,7 +187,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           return fn;
         },
       }),
-    [mode, checkpoints, permissions],
+    [mode, reads, checkpoints, permissions],
   );
 
   const loadRecommendedNextPrompt = useCallback(
@@ -725,6 +729,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           return true;
         }
 
+        if (key.ctrl && key.name === "o") {
+          setDiffsExpanded((expanded) => !expanded);
+          return true;
+        }
+
         if (
           isBusy ||
           compacting ||
@@ -840,6 +849,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                       ? () => selectMessage(message.id)
                       : undefined
                   }
+                  diffsExpanded={diffsExpanded}
                 />
               ))}
 

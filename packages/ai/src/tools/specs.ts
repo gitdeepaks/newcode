@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  APPLY_PATCH_DESCRIPTION,
+  describeEdit,
+  describePatch,
+  describeWrite,
+} from "./model-output";
 
 // read_file ------------------------------------------------------------------
 
@@ -48,8 +54,27 @@ export const writeFileInput = z.object({
     .describe("Full file contents to write. Overwrites any existing file."),
 });
 
+/**
+ * What a tool changed in one file. Optional in outputs: Sessions from before
+ * it was added have outputs without it, and are still loaded.
+ */
+export const fileChange = z.object({
+  /** Unified diff; line ending changes left out. */
+  diff: z.string(),
+  linesAdded: z.number().int().min(0),
+  linesRemoved: z.number().int().min(0),
+  /** Lines of the file after the change. */
+  totalLines: z.number().int().min(0),
+  diffTruncated: z.boolean(),
+});
+
+export type FileChangeOutput = z.infer<typeof fileChange>;
+
 export const writeFileOutput = z.object({
   bytesWritten: z.number().int().min(0),
+  /** Whether the file is new. */
+  created: z.boolean().optional(),
+  change: fileChange.optional(),
 });
 
 export type WriteFileInput = z.infer<typeof writeFileInput>;
@@ -75,32 +100,100 @@ export type DeleteFileOutput = z.infer<typeof deleteFileOutput>;
 
 // edit_file ------------------------------------------------------------------
 
+const oldStringField = z
+  .string()
+  .min(1)
+  .describe(
+    "Text to replace, copied from the file. Must be unique in the file unless `replaceAll` is true. Include a line or two around the change to make it unique.",
+  );
+const newStringField = z.string().describe("Text to replace `oldString` with.");
+const replaceAllField = z
+  .boolean()
+  .optional()
+  .describe(
+    "If true, replace every occurrence of `oldString`. Defaults to false.",
+  );
+
 export const editFileInput = z.object({
   path: z
     .string()
     .min(1)
     .describe("Path to the file to edit. Must resolve inside the workspace."),
-  oldString: z
-    .string()
-    .min(1)
-    .describe(
-      "Exact text to replace. Must match the file verbatim, including whitespace. Must be unique in the file unless `replaceAll` is true.",
-    ),
-  newString: z.string().describe("Text to replace `oldString` with."),
-  replaceAll: z
-    .boolean()
-    .optional()
-    .describe(
-      "If true, replace every occurrence of `oldString`. Defaults to false.",
-    ),
+  oldString: oldStringField,
+  newString: newStringField,
+  replaceAll: replaceAllField,
 });
+
+/** How each edit's `oldString` was found. */
+export const matchedBy = z.enum([
+  "exact",
+  "line-trimmed",
+  "whitespace-normalized",
+  "indentation-flexible",
+  "anchor",
+]);
 
 export const editFileOutput = z.object({
   replacements: z.number().int().min(0),
+  /** For each edit, in order. */
+  matchedBy: z.array(matchedBy).optional(),
+  change: fileChange.optional(),
 });
 
 export type EditFileInput = z.infer<typeof editFileInput>;
 export type EditFileOutput = z.infer<typeof editFileOutput>;
+
+// multi_edit -----------------------------------------------------------------
+
+export const multiEditInput = z.object({
+  path: z
+    .string()
+    .min(1)
+    .describe("Path to the file to edit. Must resolve inside the workspace."),
+  edits: z
+    .array(
+      z.object({
+        oldString: oldStringField,
+        newString: newStringField,
+        replaceAll: replaceAllField,
+      }),
+    )
+    .min(1)
+    .describe(
+      "Edits in order; each applies to the file as the ones before left it. All are made, or none.",
+    ),
+});
+
+export type MultiEditInput = z.infer<typeof multiEditInput>;
+
+// apply_patch ----------------------------------------------------------------
+
+export const applyPatchInput = z.object({
+  patch: z
+    .string()
+    .min(1)
+    .describe(
+      "The whole patch, from `*** Begin Patch` to `*** End Patch`. Paths are relative to the workspace root.",
+    ),
+});
+
+export const patchedFile = z.object({
+  /** From the workspace root; where the file is now, if it moved. */
+  path: z.string(),
+  action: z.enum(["added", "updated", "deleted", "moved"]),
+  /** Where a moved file was. */
+  from: z.string().optional(),
+  /** Null for a deleted file. */
+  change: fileChange.nullable(),
+});
+
+export const applyPatchOutput = z.object({
+  files: z.array(patchedFile),
+});
+
+export type ApplyPatchInput = z.infer<typeof applyPatchInput>;
+export type ApplyPatchOutput = z.infer<typeof applyPatchOutput>;
+export type PatchedFile = z.infer<typeof patchedFile>;
 
 // list_directory -------------------------------------------------------------
 
@@ -342,6 +435,7 @@ export const toolSpecs = {
       "Write a file inside the workspace, creating parent directories if needed. Overwrites existing files. Prefer `edit_file` for small changes to large files.",
     inputSchema: writeFileInput,
     outputSchema: writeFileOutput,
+    toModelOutput: describeWrite,
   },
   delete_file: {
     description:
@@ -351,9 +445,23 @@ export const toolSpecs = {
   },
   edit_file: {
     description:
-      "Replace an exact string in a file inside the workspace. Errors if `oldString` is not found, or if it appears more than once and `replaceAll` is false.",
+      "Replace text in a file inside the workspace. Read the file first in this session: an edit to a file you haven't read, or that changed since you read it, is refused. `oldString` should be copied from the file; small differences in whitespace, indentation and line endings are tolerated, and the file keeps its own. Errors if `oldString` isn't found, or is found more than once and `replaceAll` is false; the error gives the lines to retry with. Returns a diff of the change.",
     inputSchema: editFileInput,
     outputSchema: editFileOutput,
+    toModelOutput: describeEdit,
+  },
+  multi_edit: {
+    description:
+      "Make several edits to one file at once, as edit_file does each: in order, and all of them or none. Prefer it to several edit_file calls on the same file.",
+    inputSchema: multiEditInput,
+    outputSchema: editFileOutput,
+    toModelOutput: describeEdit,
+  },
+  apply_patch: {
+    description: APPLY_PATCH_DESCRIPTION,
+    inputSchema: applyPatchInput,
+    outputSchema: applyPatchOutput,
+    toModelOutput: describePatch,
   },
   list_directory: {
     description:

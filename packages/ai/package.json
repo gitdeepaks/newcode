@@ -14,6 +14,7 @@
     "@newcode/shared": "workspace:*",
     "@vscode/ripgrep": "^1.18.0",
     "ai": "^7.1.5",
+    "diff": "^9.0.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

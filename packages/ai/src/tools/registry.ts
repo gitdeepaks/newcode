@@ -1,11 +1,16 @@
-import { getModeConfig, type Mode } from "../modes";
+import { getModeConfig, type Mode, type ToolModel, toolsFor } from "../modes";
 import type { AiToolMap, ToolHandlerMap } from "./definition";
-import { defineAiTool, defineToolHandler } from "./definition";
+import {
+  defineAiTool,
+  defineToolHandler,
+  jsonOutput,
+  modelOutputFor,
+} from "./definition";
+import { applyPatch, editFile, multiEdit } from "./edit-tools";
 import { gitCommit, gitPush } from "./git-tools";
 import {
   bash,
   deleteFile,
-  editFile,
   gitDiff,
   gitStatus,
   glob,
@@ -14,13 +19,15 @@ import {
   readFile,
   writeFile,
 } from "./runners";
-import { toolSpecs } from "./specs";
+import { isToolName, toolSpecs } from "./specs";
 
 export const allCodingTools = {
   read_file: defineAiTool(toolSpecs.read_file),
   write_file: defineAiTool(toolSpecs.write_file),
   delete_file: defineAiTool(toolSpecs.delete_file),
   edit_file: defineAiTool(toolSpecs.edit_file),
+  multi_edit: defineAiTool(toolSpecs.multi_edit),
+  apply_patch: defineAiTool(toolSpecs.apply_patch),
   list_directory: defineAiTool(toolSpecs.list_directory),
   glob: defineAiTool(toolSpecs.glob),
   grep: defineAiTool(toolSpecs.grep),
@@ -36,6 +43,8 @@ export const allCodingToolHandlers = {
   write_file: defineToolHandler(toolSpecs.write_file, writeFile),
   delete_file: defineToolHandler(toolSpecs.delete_file, deleteFile),
   edit_file: defineToolHandler(toolSpecs.edit_file, editFile),
+  multi_edit: defineToolHandler(toolSpecs.multi_edit, multiEdit),
+  apply_patch: defineToolHandler(toolSpecs.apply_patch, applyPatch),
   list_directory: defineToolHandler(toolSpecs.list_directory, listDirectory),
   glob: defineToolHandler(toolSpecs.glob, glob),
   grep: defineToolHandler(toolSpecs.grep, grep),
@@ -59,13 +68,25 @@ function pickToolEntries<TMap extends Record<string, unknown>>(
   return picked;
 }
 
-export function getCodingToolsForMode(mode: Mode) {
-  return pickToolEntries(allCodingTools, getModeConfig(mode).allowedTools);
+/** The tools the model is given: those of the mode that it gets. */
+export function getCodingToolsForMode(mode: Mode, model?: ToolModel) {
+  return pickToolEntries(allCodingTools, toolsFor(mode, model));
 }
 
+/** Every tool of the mode runs, whichever model asked for it. */
 export function getCodingToolHandlersForMode(mode: Mode) {
   return pickToolEntries(
     allCodingToolHandlers,
     getModeConfig(mode).allowedTools,
   );
+}
+
+/**
+ * What the model reads of a tool's output, as the CLI's history gives it:
+ * for those who send tool results to the model themselves, like the evals.
+ */
+export function modelOutputOf(name: string, output: unknown) {
+  return isToolName(name)
+    ? modelOutputFor(toolSpecs[name], output)
+    : jsonOutput(output);
 }

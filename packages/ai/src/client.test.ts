@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { ZodError } from "zod";
-import { createRunTool } from "./client";
+import { createFileReads, createRunTool, type FileReads } from "./client";
 
 // Characterization tests for the CLI-side tool runtime: they pin today's
 // behaviour so later refactors (edit engine, permissions, checkpoints) can't
@@ -27,6 +27,8 @@ import { createRunTool } from "./client";
 
 let workspace: string;
 let outside: string;
+/** What the model has seen this Session: one per test. */
+let reads: FileReads;
 
 beforeEach(async () => {
   const sandbox = await realpath(
@@ -36,6 +38,7 @@ beforeEach(async () => {
   outside = path.join(sandbox, "outside.txt");
   await mkdir(workspace);
   await writeFile(outside, "top secret", "utf8");
+  reads = createFileReads();
 });
 
 afterEach(async () => {
@@ -47,6 +50,7 @@ function buildMode() {
     workspaceRoot: workspace,
     mode: "build",
     sandbox: { isOn: false, reason: "tests" },
+    reads,
   });
 }
 
@@ -55,6 +59,7 @@ function planMode() {
     workspaceRoot: workspace,
     mode: "plan",
     sandbox: { isOn: false, reason: "tests" },
+    reads,
   });
 }
 
@@ -64,6 +69,11 @@ async function readWorkspaceFile(relativePath: string) {
 
 async function writeWorkspaceFile(relativePath: string, content: string) {
   await writeFile(path.join(workspace, relativePath), content, "utf8");
+}
+
+/** The model reads the file, as it must before editing it. */
+async function seen(relativePath: string) {
+  await buildMode()("read_file", { path: relativePath });
 }
 
 async function expectMissing(relativePath: string) {
@@ -112,14 +122,59 @@ describe("write_file", () => {
       content: "héllo",
     });
 
-    expect(output).toEqual({ bytesWritten: 6 });
+    expect(output).toEqual({
+      bytesWritten: 6,
+      created: true,
+      change: {
+        diff: "--- /dev/null\n+++ deep/nested/hello.txt\n@@ -0,0 +1 @@\n+héllo\n",
+        linesAdded: 1,
+        linesRemoved: 0,
+        totalLines: 1,
+        diffTruncated: false,
+      },
+    });
     expect(await readWorkspaceFile("deep/nested/hello.txt")).toBe("héllo");
   });
 });
 
+describe("write_file over a file that exists", () => {
+  test("is refused before a read, and the file kept", async () => {
+    await writeWorkspaceFile("a.ts", "user's work\n");
+
+    await expect(
+      buildMode()("write_file", { path: "a.ts", content: "new\n" }),
+    ).rejects.toThrow(
+      "Read a.ts with read_file before changing it. Nothing was changed.",
+    );
+    expect(await readWorkspaceFile("a.ts")).toBe("user's work\n");
+  });
+
+  test("is refused when the file changed since the read", async () => {
+    await writeWorkspaceFile("a.ts", "one\n");
+    await seen("a.ts");
+    await writeWorkspaceFile("a.ts", "one\nthe user's line\n");
+
+    await expect(
+      buildMode()("write_file", { path: "a.ts", content: "two\n" }),
+    ).rejects.toThrow("a.ts changed since you last read it");
+    expect(await readWorkspaceFile("a.ts")).toBe("one\nthe user's line\n");
+  });
+
+  test("replaces it after a read, and again after its own write", async () => {
+    await writeWorkspaceFile("a.ts", "one\n");
+    await seen("a.ts");
+
+    await buildMode()("write_file", { path: "a.ts", content: "two\n" });
+    await buildMode()("write_file", { path: "a.ts", content: "three\n" });
+
+    expect(await readWorkspaceFile("a.ts")).toBe("three\n");
+  });
+});
+
 describe("edit_file", () => {
-  test("replaces a unique match", async () => {
+  test("replaces a unique match and returns its diff", async () => {
     await writeWorkspaceFile("a.ts", "const x = 1;\nconst y = 2;\n");
+    await seen("a.ts");
 
     const output = await buildMode()("edit_file", {
       path: "a.ts",
@@ -127,7 +182,25 @@ describe("edit_file", () => {
       newString: "const y = 3;",
     });
 
-    expect(output).toEqual({ replacements: 1 });
+    expect(output).toEqual({
+      replacements: 1,
+      matchedBy: ["exact"],
+      change: {
+        diff: [
+          "--- a.ts",
+          "+++ a.ts",
+          "@@ -1,2 +1,2 @@",
+          " const x = 1;",
+          "-const y = 2;",
+          "+const y = 3;",
+          "",
+        ].join("\n"),
+        linesAdded: 1,
+        linesRemoved: 1,
+        totalLines: 2,
+        diffTruncated: false,
+      },
+    });
     expect(await readWorkspaceFile("a.ts")).toBe(
       "const x = 1;\nconst y = 3;\n",
     );
@@ -136,6 +209,7 @@ describe("edit_file", () => {
   test("refuses an ambiguous match and leaves the file untouched", async () => {
     const original = "foo();\nfoo();\n";
     await writeWorkspaceFile("a.ts", original);
+    await seen("a.ts");
 
     const attempt = buildMode()("edit_file", {
       path: "a.ts",
@@ -144,13 +218,14 @@ describe("edit_file", () => {
     });
 
     await expect(attempt).rejects.toThrow(
-      "oldString matches 2 locations in a.ts; pass replaceAll: true or supply a unique oldString",
+      "oldString matches 2 places in a.ts, at lines 1 and 2. Add the lines around the one you mean, or pass replaceAll: true to change them all.",
     );
     expect(await readWorkspaceFile("a.ts")).toBe(original);
   });
 
   test("replaces every match when replaceAll is set", async () => {
     await writeWorkspaceFile("a.ts", "foo();\nfoo();\nfoo();\n");
+    await seen("a.ts");
 
     const output = await buildMode()("edit_file", {
       path: "a.ts",
@@ -159,12 +234,13 @@ describe("edit_file", () => {
       replaceAll: true,
     });
 
-    expect(output).toEqual({ replacements: 3 });
+    expect(output).toMatchObject({ replacements: 3 });
     expect(await readWorkspaceFile("a.ts")).toBe("bar();\nbar();\nbar();\n");
   });
 
   test("fails when oldString is not in the file", async () => {
     await writeWorkspaceFile("a.ts", "hello\n");
+    await seen("a.ts");
 
     const attempt = buildMode()("edit_file", {
       path: "a.ts",
@@ -177,6 +253,7 @@ describe("edit_file", () => {
 
   test("inserts newString as it is, special replacement patterns included", async () => {
     await writeWorkspaceFile("a.ts", "const price = OLD;\n");
+    await seen("a.ts");
 
     await buildMode()("edit_file", {
       path: "a.ts",
@@ -188,6 +265,231 @@ describe("edit_file", () => {
       'const price = `$${amount}` + "$&";\n',
     );
   });
+
+  test("refuses a file the model hasn't read", async () => {
+    await writeWorkspaceFile("a.ts", "one\n");
+
+    const attempt = buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "one",
+      newString: "two",
+    });
+
+    await expect(attempt).rejects.toThrow(
+      "Read a.ts with read_file before changing it. Nothing was changed.",
+    );
+    expect(await readWorkspaceFile("a.ts")).toBe("one\n");
+  });
+
+  test("refuses a file changed since the model read it, so the change stays", async () => {
+    await writeWorkspaceFile("a.ts", "one\n");
+    await seen("a.ts");
+    // The user saves the file in their editor.
+    await writeWorkspaceFile("a.ts", "one\nuser's line\n");
+
+    const attempt = buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "one",
+      newString: "two",
+    });
+
+    await expect(attempt).rejects.toThrow(
+      "a.ts changed since you last read it, perhaps by the user. Read it again before changing it.",
+    );
+    expect(await readWorkspaceFile("a.ts")).toBe("one\nuser's line\n");
+  });
+
+  test("the model's own edits and writes count as read, across modes", async () => {
+    await buildMode()("write_file", { path: "a.ts", content: "one\n" });
+    await planMode()("read_file", { path: "a.ts" });
+    await buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "one",
+      newString: "two",
+    });
+
+    await buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "two",
+      newString: "three",
+    });
+
+    expect(await readWorkspaceFile("a.ts")).toBe("three\n");
+  });
+
+  test("a file read only in part counts as read", async () => {
+    await writeWorkspaceFile("a.ts", "a\nb\nc\nd\n");
+    await buildMode()("read_file", { path: "a.ts", offset: 0, limit: 1 });
+
+    await buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "d",
+      newString: "D",
+    });
+
+    expect(await readWorkspaceFile("a.ts")).toBe("a\nb\nc\nD\n");
+  });
+
+  test("tolerates whitespace the model got wrong, and says so", async () => {
+    await writeWorkspaceFile("a.ts", "\tif (a) {  \n\t\trun();\n\t}\n");
+    await seen("a.ts");
+
+    const output = await buildMode()("edit_file", {
+      path: "a.ts",
+      oldString: "    if (a) {\n        run();",
+      newString: "    if (a) {\n        run();\n        stop();",
+    });
+
+    expect(output).toMatchObject({ matchedBy: ["indentation-flexible"] });
+    expect(await readWorkspaceFile("a.ts")).toBe(
+      "\tif (a) {  \n\t\trun();\n\t\tstop();\n\t}\n",
+    );
+  });
+});
+
+describe("multi_edit", () => {
+  test("makes every edit in order", async () => {
+    await writeWorkspaceFile("a.ts", "let a = 1;\nlet b = 2;\n");
+    await seen("a.ts");
+
+    const output = await buildMode()("multi_edit", {
+      path: "a.ts",
+      edits: [
+        { oldString: "let a = 1;", newString: "let a = 10;" },
+        { oldString: "let b = 2;", newString: "let b = a;" },
+      ],
+    });
+
+    expect(output).toMatchObject({ replacements: 2 });
+    expect(await readWorkspaceFile("a.ts")).toBe("let a = 10;\nlet b = a;\n");
+  });
+
+  test("makes none when one fails, and says which", async () => {
+    await writeWorkspaceFile("a.ts", "let a = 1;\n");
+    await seen("a.ts");
+
+    const attempt = buildMode()("multi_edit", {
+      path: "a.ts",
+      edits: [
+        { oldString: "let a = 1;", newString: "let a = 10;" },
+        { oldString: "let zebra = 2;", newString: "x" },
+      ],
+    });
+
+    await expect(attempt).rejects.toThrow(
+      "oldString not found in a.ts (edit 2 of 2; no edit was made)",
+    );
+    expect(await readWorkspaceFile("a.ts")).toBe("let a = 1;\n");
+  });
+});
+
+describe("apply_patch", () => {
+  const patch = (...lines: string[]) =>
+    ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+
+  test("adds, updates, moves and deletes files", async () => {
+    await writeWorkspaceFile("keep.py", "def a():\n    return 1\n");
+    await writeWorkspaceFile("old.py", "x = 1\n");
+    await writeWorkspaceFile("gone.py", "y\n");
+    for (const file of ["keep.py", "old.py", "gone.py"]) {
+      await seen(file);
+    }
+
+    const output = await buildMode()("apply_patch", {
+      patch: patch(
+        "*** Add File: pkg/new.py",
+        "+print('hi')",
+        "*** Update File: keep.py",
+        "@@ def a():",
+        "-    return 1",
+        "+    return 2",
+        "*** Update File: old.py",
+        "*** Move to: pkg/moved.py",
+        "-x = 1",
+        "+x = 2",
+        "*** Delete File: gone.py",
+      ),
+    });
+
+    expect(await readWorkspaceFile("pkg/new.py")).toBe("print('hi')\n");
+    expect(await readWorkspaceFile("keep.py")).toBe("def a():\n    return 2\n");
+    expect(await readWorkspaceFile("pkg/moved.py")).toBe("x = 2\n");
+    await expectMissing("old.py");
+    await expectMissing("gone.py");
+    expect(
+      output.files.map(({ path, action, from }) => ({ path, action, from })),
+    ).toEqual([
+      { path: "pkg/new.py", action: "added", from: undefined },
+      { path: "keep.py", action: "updated", from: undefined },
+      { path: "pkg/moved.py", action: "moved", from: "old.py" },
+      { path: "gone.py", action: "deleted", from: undefined },
+    ]);
+  });
+
+  test("changes nothing when one file's change doesn't apply", async () => {
+    await writeWorkspaceFile("a.py", "a = 1\n");
+    await writeWorkspaceFile("b.py", "b = 1\n");
+    await seen("a.py");
+    await seen("b.py");
+
+    const attempt = buildMode()("apply_patch", {
+      patch: patch(
+        "*** Update File: a.py",
+        "-a = 1",
+        "+a = 2",
+        "*** Update File: b.py",
+        "-zebra = 1",
+        "+b = 2",
+      ),
+    });
+
+    await expect(attempt).rejects.toThrow(
+      "The patch doesn't apply: the lines of change 1 aren't in b.py",
+    );
+    expect(await readWorkspaceFile("a.py")).toBe("a = 1\n");
+  });
+
+  test("refuses to update a file the model hasn't read", async () => {
+    await writeWorkspaceFile("a.py", "a = 1\n");
+
+    const attempt = buildMode()("apply_patch", {
+      patch: patch("*** Update File: a.py", "-a = 1", "+a = 2"),
+    });
+
+    await expect(attempt).rejects.toThrow(
+      "Read a.py with read_file before changing it.",
+    );
+  });
+
+  test("refuses to add a file that exists", async () => {
+    await writeWorkspaceFile("a.py", "mine\n");
+
+    const attempt = buildMode()("apply_patch", {
+      patch: patch("*** Add File: a.py", "+theirs"),
+    });
+
+    await expect(attempt).rejects.toThrow("a.py already exists");
+    expect(await readWorkspaceFile("a.py")).toBe("mine\n");
+  });
+
+  test("refuses a path outside the workspace", async () => {
+    const attempt = buildMode()("apply_patch", {
+      patch: patch("*** Add File: ../outside-new.txt", "+x"),
+    });
+
+    await expect(attempt).rejects.toThrow();
+    await expect(
+      readFile(path.join(path.dirname(workspace), "outside-new.txt")),
+    ).rejects.toThrow("ENOENT");
+  });
+
+  test("says where a patch can't be read", async () => {
+    const attempt = buildMode()("apply_patch", {
+      patch: "*** Begin Patch\nnope",
+    });
+
+    await expect(attempt).rejects.toThrow("The patch can't be read: line 2:");
+  });
 });
 
 const LINES = Array.from({ length: 10 }, (_, index) => `line ${index};`);
@@ -195,6 +497,9 @@ const LINES = Array.from({ length: 10 }, (_, index) => `line ${index};`);
 /** Edits every line at once; `pathFor` names the file for each edit. */
 async function editEveryLine(pathFor: (index: number) => string) {
   const runTool = buildMode();
+  for (const file of new Set(LINES.map((_, index) => pathFor(index)))) {
+    await seen(file);
+  }
   await Promise.all(
     LINES.map((line, index) =>
       runTool("edit_file", {
@@ -233,6 +538,7 @@ describe("writes to the same file at the same time", () => {
 
   test("a delete waits for the edit before it, so the file stays gone", async () => {
     await writeWorkspaceFile("a.ts", "one");
+    await seen("a.ts");
     const runTool = buildMode();
 
     await Promise.all([
@@ -249,6 +555,7 @@ describe("writes to the same file at the same time", () => {
 
   test("a failed edit doesn't hold up the next one", async () => {
     await writeWorkspaceFile("a.ts", "one");
+    await seen("a.ts");
     const runTool = buildMode();
 
     const [failed, landed] = await Promise.allSettled([
@@ -279,6 +586,7 @@ describe("replacing a file", () => {
     "$name leaves a reader in mid-file with the old one, whole",
     async ({ name, input }) => {
       await writeWorkspaceFile("a.txt", "old content");
+      await seen("a.txt");
       const reader = await open(path.join(workspace, "a.txt"));
 
       try {
@@ -303,6 +611,7 @@ describe("replacing a file", () => {
     async ({ name, input }) => {
       await writeWorkspaceFile("run.sh", "echo one");
       await chmod(path.join(workspace, "run.sh"), 0o755);
+      await seen("run.sh");
 
       await buildMode()(name, { path: "run.sh", ...input });
 
@@ -321,6 +630,7 @@ describe("replacing a file", () => {
       await mkdir(path.join(workspace, "bin"));
       await writeWorkspaceFile("run.sh", "echo one");
       await symlink("../run.sh", path.join(workspace, "bin/run"));
+      await seen("bin/run");
 
       await buildMode()(name, { path: "bin/run", ...input });
 
@@ -337,6 +647,7 @@ describe("replacing a file", () => {
     async ({ name, input }) => {
       await writeWorkspaceFile("a.sh", "echo one");
       await link(path.join(workspace, "a.sh"), path.join(workspace, "b.sh"));
+      await seen("a.sh");
 
       await buildMode()(name, { path: "a.sh", ...input });
 
@@ -356,6 +667,7 @@ describe("replacing a file", () => {
     const file = path.join(workspace, "a.txt");
     await writeWorkspaceFile("a.txt", "one");
     await chown(file, (await stat(file)).uid, otherGroup);
+    await seen("a.txt");
 
     await buildMode()("write_file", { path: "a.txt", content: "two" });
 
@@ -367,6 +679,7 @@ describe("replacing a file", () => {
     async ({ name, input }) => {
       await writeWorkspaceFile("a.sh", "echo one");
       await chmod(path.join(workspace, "a.sh"), 0o444);
+      await seen("a.sh");
 
       const attempt = buildMode()(name, { path: "a.sh", ...input });
 
@@ -397,6 +710,7 @@ describe("replacing a file", () => {
     test.each(CHANGES)(
       "$name writes the file in place",
       async ({ name, input }) => {
+        await seen("locked/a.sh");
         await buildMode()(name, { path: "locked/a.sh", ...input });
 
         expect(await readWorkspaceFile("locked/a.sh")).toBe("echo two");

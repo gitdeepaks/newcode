@@ -24,6 +24,7 @@ const keySchema = z.enum([
   "enter",
   "escape",
   "delete",
+  "ctrl+o",
 ]);
 const { prompt, steps } = z
   .object({
@@ -90,6 +91,8 @@ async function press(key: z.infer<typeof keySchema>) {
         return screen.mockInput.pressEscape();
       case "delete":
         return screen.mockInput.pressBackspace();
+      case "ctrl+o":
+        return screen.mockInput.pressKey("o", { ctrl: true });
     }
   });
   await act(() => Bun.sleep(100));

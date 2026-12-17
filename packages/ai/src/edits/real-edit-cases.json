@@ -1,0 +1,24 @@
+[
+  {
+    "source": "eval 2026-12-17T15:45:12.773Z · gpt-6-luna · coupon-expiry",
+    "path": "src/pricing/coupons.ts",
+    "before": "import { roundCents } from \"./rounding\";\n\nexport type Coupon = {\n  code: string;\n  percentOff: number;\n  /** Milliseconds since 1970. */\n  expiresAt: number;\n};\n\nexport function applyCoupon(cents: number, coupon: Coupon): number {\n  return roundCents(cents * (1 - coupon.percentOff / 100));\n}\n\nexport function findCoupon(\n  coupons: readonly Coupon[],\n  code: string,\n): Coupon | undefined {\n  const wanted = code.trim().toUpperCase();\n  return coupons.find((coupon) => coupon.code === wanted);\n}\n",
+    "edits": [
+      {
+        "oldString": "export function applyCoupon(cents: number, coupon: Coupon): number {\n  return roundCents(cents * (1 - coupon.percentOff / 100));\n}\n",
+        "newString": "export function applyCoupon(cents: number, coupon: Coupon): number {\n  return roundCents(cents * (1 - coupon.percentOff / 100));\n}\n\nexport function isExpired(coupon: Coupon): boolean {\n  return Date.now() >= coupon.expiresAt;\n}\n"
+      },
+      {
+        "oldString": "import { applyCoupon, findCoupon } from \"../src/pricing/coupons\";",
+        "newString": "import { applyCoupon, findCoupon, isExpired } from \"../src/pricing/coupons\";"
+      },
+      {
+        "oldString": "test(\"finds a coupon whatever the case\", () => {\n  expect(findCoupon([ten], \" ten \")).toBe(ten);\n});\n",
+        "newString": "test(\"finds a coupon whatever the case\", () => {\n  expect(findCoupon([ten], \" ten \")).toBe(ten);\n});\n\ntest(\"checks whether a coupon has expired\", () => {\n  expect(isExpired(ten)).toBe(true);\n  expect(isExpired({ ...ten, expiresAt: Date.now() + 60_000 })).toBe(false);\n});\n"
+      }
+    ],
+    "expected": {
+      "refused": "not_found"
+    }
+  }
+]

@@ -6,6 +6,7 @@ import type {
 } from "ai";
 import { validateUIMessages } from "ai";
 import type { Checkpoints } from "./checkpoints/checkpoints";
+import type { FileReads } from "./edits/file-reads";
 import { messageDataSchemas } from "./message-data";
 import { messageMetadataSchema } from "./message-metadata";
 import { getModeConfig, type Mode } from "./modes";
@@ -33,6 +34,7 @@ export {
   createTurnChecker,
   type TurnEnd,
 } from "./checks/turn-checker";
+export { createFileReads, type FileReads } from "./edits/file-reads";
 export {
   createPermissions,
   type PermissionAnswer,
@@ -46,10 +48,10 @@ export {
   discoverProjectContext,
 } from "./project-context/discover";
 export { createSandbox, type Sandbox } from "./sandbox/sandbox";
+export { applyPatch, editFile, multiEdit } from "./tools/edit-tools";
 export {
   bash,
   deleteFile,
-  editFile,
   gitDiff,
   gitStatus,
   glob,
@@ -75,12 +77,18 @@ export function createRunTool({
   workspaceRoot,
   mode,
   sandbox,
+  reads,
   getPassEnv = () => [],
 }: {
   workspaceRoot: string;
   mode: Mode;
   /** Where `bash` runs (ADR-0017). */
   sandbox: Sandbox;
+  /**
+   * What the model has seen of each file. One for the whole Session: it
+   * outlives a change of mode, which makes a new `runTool`.
+   */
+  reads: FileReads;
   /**
    * Variables of the user's environment that `bash` may see, by name. Read for
    * each command, so the user can add one without starting again.
@@ -109,7 +117,7 @@ export function createRunTool({
       throw new Error(`Tool ${name} is not available in ${mode} mode`);
     }
 
-    return toolHandler(root, input, { passEnv: getPassEnv(), sandbox });
+    return toolHandler(root, input, { passEnv: getPassEnv(), sandbox, reads });
   }
 
   return runTool;
@@ -172,6 +180,7 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   workspaceRoot,
   mode,
   sandbox,
+  reads,
   checkpoints,
   permissions,
   getPassEnv = () => [],
@@ -181,6 +190,8 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   mode: Mode;
   /** Where `bash` runs (ADR-0017). */
   sandbox: Sandbox;
+  /** What the model has seen of each file this Session. */
+  reads: FileReads;
   /** Records what the tools change, for `/undo`. */
   checkpoints: Checkpoints;
   /** Asked before each tool runs. */
@@ -192,6 +203,7 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
     workspaceRoot,
     mode,
     sandbox,
+    reads,
     checkpoints,
     permissions,
     getPassEnv,

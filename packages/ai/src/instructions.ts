@@ -1,5 +1,5 @@
 import type { CodingModelConfig } from "./models";
-import { getModeConfig, type Mode } from "./modes";
+import { getModeConfig, type Mode, type ToolModel, toolsFor } from "./modes";
 import type {
   ProjectContext,
   ProjectEnvironment,
@@ -9,7 +9,7 @@ import type { ToolName } from "./tools/specs";
 
 export type SystemInstructionsOptions = {
   mode: Mode;
-  model: Pick<CodingModelConfig, "provider">;
+  model: Pick<CodingModelConfig, "provider"> & ToolModel;
   /** The workspace's instruction files and environment; null if unknown. */
   projectContext: ProjectContext | null;
   /** Whether the CLI runs the project's checks when the model stops. */
@@ -27,8 +27,8 @@ export function getSystemInstructions({
   projectContext,
   runsChecks = false,
 }: SystemInstructionsOptions): string {
-  const modeConfig = getModeConfig(mode);
-  const rules = toolUsePolicy(modeConfig.allowedTools, runsChecks);
+  const modeConfig = { ...getModeConfig(mode), tools: toolsFor(mode, model) };
+  const rules = toolUsePolicy(modeConfig.tools, runsChecks);
   switch (model.provider) {
     case "anthropic":
       return anthropicPrompt(modeConfig, rules, projectContext);
@@ -37,7 +37,10 @@ export function getSystemInstructions({
   }
 }
 
-type ModeConfig = ReturnType<typeof getModeConfig>;
+/** A mode, with the tools this model gets in it. */
+type ModeConfig = ReturnType<typeof getModeConfig> & {
+  tools: readonly ToolName[];
+};
 
 const INTRO =
   "You are newcode, a coding agent working in the user's terminal. You inspect and change the user's project by calling tools. The tools run on the user's machine; you have no file system access of your own.";
@@ -47,8 +50,7 @@ const CONVENTIONS =
 
 /** The closing line: a report of changes, or a plan in read-only modes. */
 function finish(mode: ModeConfig): string {
-  const allowed: readonly ToolName[] = mode.allowedTools;
-  return allowed.includes("edit_file")
+  return mode.tools.includes("edit_file")
     ? "When you finish, say briefly what you changed and how you checked it."
     : "When you finish, give your findings and a concrete plan: the files to change and what to change in each.";
 }
@@ -63,7 +65,7 @@ type PolicyRule = {
 
 const POLICY_RULES: readonly PolicyRule[] = [
   {
-    text: "Read before you edit. Read a file, or the part you will change, before editing it, so edit_file's oldString matches the file exactly. Never guess at a file's contents.",
+    text: "Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.",
     requires: ["edit_file"],
   },
   {
@@ -83,6 +85,14 @@ const POLICY_RULES: readonly PolicyRule[] = [
   {
     text: "Use edit_file for small changes, write_file for new files or full rewrites, and delete_file to remove a file.",
     requires: ["edit_file", "write_file", "delete_file"],
+  },
+  {
+    text: "For several changes to one file, use one multi_edit call rather than several edit_file calls.",
+    requires: ["multi_edit"],
+  },
+  {
+    text: "Use apply_patch for changes that span several files, or that add, move or delete files along with edits.",
+    requires: ["apply_patch"],
   },
   {
     text: "Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.",
@@ -143,7 +153,7 @@ function anthropicPrompt(
         `Current mode: ${mode.label}.`,
         `Purpose: ${mode.instructions.purpose}`,
         `Constraints: ${mode.instructions.constraints.join(" ")}`,
-        `Only use these tools in this mode: ${mode.allowedTools.join(", ")}.`,
+        `Only use these tools in this mode: ${mode.tools.join(", ")}.`,
       ].join("\n"),
       { name: mode.label },
     ),
@@ -211,7 +221,7 @@ function openaiPrompt(
       `# Mode: ${mode.label}`,
       `- Purpose: ${mode.instructions.purpose}`,
       `- Constraints: ${mode.instructions.constraints.join(" ")}`,
-      `- Only use these tools in this mode: ${mode.allowedTools.join(", ")}.`,
+      `- Only use these tools in this mode: ${mode.tools.join(", ")}.`,
     ].join("\n"),
   ];
 

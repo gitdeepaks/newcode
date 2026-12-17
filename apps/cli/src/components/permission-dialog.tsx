@@ -176,7 +176,13 @@ export function PermissionDialog({
 
   return (
     <Dialog
-      title={isCommand ? "Run this command?" : "Change this file?"}
+      title={
+        isCommand
+          ? "Run this command?"
+          : request.questions.length > 1
+            ? "Change these files?"
+            : "Change this file?"
+      }
       maxWidth={MAX_WIDTH}
     >
       <box flexDirection="column" gap={1}>

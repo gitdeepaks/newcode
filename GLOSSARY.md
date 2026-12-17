@@ -58,6 +58,14 @@ _Avoid_: function, command, action
 One invocation of a **Tool** by the model with concrete input. It ends in an output or an error, recorded as a **Part**.
 _Avoid_: function call, tool use
 
+**Edit**:
+A change to part of a file: the text the agent names, replaced. It matches exactly, or loosely when only whitespace, indentation or the style of quotes differs, but always in one place only. `multi_edit` makes several to one file, all or none.
+_Avoid_: patch (that is `apply_patch`'s format, for several files), replace
+
+**File Read**:
+What the agent last read or wrote of a file in a **Session**. An **Edit** needs one that still matches the file on disk, so the agent never changes a file it hasn't seen.
+_Avoid_: cache, snapshot (that is a **Checkpoint**)
+
 **Mode**:
 A named configuration of the agent that selects its instructions and its allowed **Tools**, such as build (may change the **Workspace**) or plan (read-only).
 _Avoid_: persona, profile

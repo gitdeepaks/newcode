@@ -1,4 +1,6 @@
 import {
+  applyPatchInput,
+  applyPatchOutput,
   bashInput,
   bashOutput,
   deleteFileInput,
@@ -17,6 +19,9 @@ import {
   grepOutput,
   listDirectoryInput,
   listDirectoryOutput,
+  multiEditInput,
+  parsePatch,
+  pathsOfPatch,
   readFileInput,
   readFileOutput,
   writeFileInput,
@@ -73,6 +78,19 @@ function formatToolAction(name: string, input: unknown) {
     case "edit_file": {
       const parsed = editFileInput.safeParse(input);
       return parsed.success ? `editing ${parsed.data.path}` : "editing file";
+    }
+    case "multi_edit": {
+      const parsed = multiEditInput.safeParse(input);
+      if (!parsed.success) return "editing file";
+      const count = parsed.data.edits.length;
+      return `editing ${parsed.data.path} (${count} ${count === 1 ? "edit" : "edits"})`;
+    }
+    case "apply_patch": {
+      const parsed = applyPatchInput.safeParse(input);
+      const operations = parsed.success ? parsePatch(parsed.data.patch) : null;
+      return operations?.ok
+        ? `patching ${pathsOfPatch(operations.value).join(", ")}`
+        : "applying a patch";
     }
     case "delete_file": {
       const parsed = deleteFileInput.safeParse(input);
@@ -144,14 +162,39 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       const parsedOutput = writeFileOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
       const path = parsedInput.success ? `${parsedInput.data.path}: ` : "";
-      return `${path}${parsedOutput.data.bytesWritten} bytes written`;
+      const { bytesWritten, created, change } = parsedOutput.data;
+      if (change === undefined) {
+        return `${path}${bytesWritten} bytes written`;
+      }
+      const lines = `${change.totalLines} lines`;
+      return created
+        ? `${path}new, ${lines}`
+        : `${path}${lines} ${lineCounts(change)}`;
     }
-    case "edit_file": {
-      const parsedInput = editFileInput.safeParse(input);
+    case "edit_file":
+    case "multi_edit": {
+      const parsedPath = editFileInput.pick({ path: true }).safeParse(input);
       const parsedOutput = editFileOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
-      const path = parsedInput.success ? `${parsedInput.data.path}: ` : "";
-      return `${path}${parsedOutput.data.replacements} replacements`;
+      const path = parsedPath.success ? `${parsedPath.data.path}: ` : "";
+      const { replacements, change } = parsedOutput.data;
+      return change === undefined
+        ? `${path}${replacements} replacements`
+        : `${path}${lineCounts(change)}`;
+    }
+    case "apply_patch": {
+      const parsedOutput = applyPatchOutput.safeParse(output);
+      if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
+      const { files } = parsedOutput.data;
+      const changes = files.flatMap(({ change }) =>
+        change === null ? [] : [change],
+      );
+      const total = {
+        linesAdded: changes.reduce((sum, each) => sum + each.linesAdded, 0),
+        linesRemoved: changes.reduce((sum, each) => sum + each.linesRemoved, 0),
+      };
+      const named = files.map(({ action, path }) => `${action} ${path}`);
+      return `${named.join(", ")}: ${lineCounts(total)}`;
     }
     case "delete_file": {
       const parsedInput = deleteFileInput.safeParse(input);
@@ -210,6 +253,16 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
     default:
       return "done";
   }
+}
+
+function lineCounts({
+  linesAdded,
+  linesRemoved,
+}: {
+  linesAdded: number;
+  linesRemoved: number;
+}) {
+  return `+${linesAdded} -${linesRemoved}`;
 }
 
 function truncateCommand(command: string) {

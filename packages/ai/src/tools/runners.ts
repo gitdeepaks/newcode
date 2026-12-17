@@ -7,10 +7,13 @@ import {
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
+import { realPathOf } from "../checkpoints/tool-files";
+import { describeChange } from "../edits/file-diff";
 import { missingEnv, missingEnvNote, shellEnv } from "../permissions/shell-env";
 import { sandboxNote } from "../sandbox/sandbox";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
+import { assertSeen, displayPath } from "./edit-tools";
 import { changeFile, replaceFile } from "./file-writes";
 import { gitToolNote } from "./git-tools";
 import { ripgrepPath } from "./ripgrep";
@@ -19,8 +22,6 @@ import type {
   BashOutput,
   DeleteFileInput,
   DeleteFileOutput,
-  EditFileInput,
-  EditFileOutput,
   GitDiffInput,
   GitDiffOutput,
   GitStatusInput,
@@ -47,9 +48,12 @@ const READ_MAX_BYTES = 6 * 1024;
 export async function readFile(
   workspaceRoot: string,
   input: ReadFileInput,
+  { reads }: ToolOptions = {},
 ): Promise<ReadFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
   const raw = await fsReadFile(abs, "utf8");
+  // Part of a file counts: the edit itself has to match what is there.
+  reads?.saw(realPathOf(abs), raw);
 
   const lines = raw.split("\n");
   const totalLines = lines.length;
@@ -73,11 +77,41 @@ export async function readFile(
 export async function writeFile(
   workspaceRoot: string,
   input: WriteFileInput,
+  { reads }: ToolOptions = {},
 ): Promise<WriteFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
   await mkdir(path.dirname(abs), { recursive: true });
-  await changeFile(abs, (realPath) => replaceFile(realPath, input.content));
-  return { bytesWritten: Buffer.byteLength(input.content, "utf8") };
+  const before = await changeFile(abs, async (realPath) => {
+    const existing = await readTextOrNull(realPath);
+    // Creating a file needs no read; replacing one does, as an edit does.
+    if (existing !== null) {
+      assertSeen(reads, realPath, existing, input.path);
+    }
+    await replaceFile(realPath, input.content);
+    reads?.saw(realPath, input.content);
+    return existing;
+  });
+  return {
+    bytesWritten: Buffer.byteLength(input.content, "utf8"),
+    created: before === null,
+    change: describeChange(
+      displayPath(workspaceRoot, abs),
+      before,
+      input.content,
+    ),
+  };
+}
+
+/** A file's text before it is replaced; null if there was none. */
+async function readTextOrNull(file: string): Promise<string | null> {
+  try {
+    return await fsReadFile(file, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
 }
 
 // delete_file ----------------------------------------------------------------
@@ -85,9 +119,10 @@ export async function writeFile(
 export async function deleteFile(
   workspaceRoot: string,
   input: DeleteFileInput,
+  { reads }: ToolOptions = {},
 ): Promise<DeleteFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
-  return changeFile(abs, async () => {
+  return changeFile(abs, async (realPath) => {
     const target = await lstat(abs);
 
     if (target.isDirectory()) {
@@ -98,50 +133,9 @@ export async function deleteFile(
 
     // `abs`, not the real path: deleting a link leaves the file it names.
     await unlink(abs);
+    reads?.forget(realPath);
     return { deleted: true };
   });
-}
-
-// edit_file ------------------------------------------------------------------
-
-export async function editFile(
-  workspaceRoot: string,
-  input: EditFileInput,
-): Promise<EditFileOutput> {
-  const abs = resolveWithinWorkspace(workspaceRoot, input.path);
-  return changeFile(abs, async (realPath) => {
-    const original = await fsReadFile(realPath, "utf8");
-
-    const occurrences = countOccurrences(original, input.oldString);
-    if (occurrences === 0) {
-      throw new Error(`oldString not found in ${input.path}`);
-    }
-    if (occurrences > 1 && !input.replaceAll) {
-      throw new Error(
-        `oldString matches ${occurrences} locations in ${input.path}; pass replaceAll: true or supply a unique oldString`,
-      );
-    }
-
-    const updated = input.replaceAll
-      ? original.split(input.oldString).join(input.newString)
-      : // A function, since `replace` gives `$&` and `$$` in a string meaning.
-        original.replace(input.oldString, () => input.newString);
-
-    await replaceFile(realPath, updated);
-    return { replacements: input.replaceAll ? occurrences : 1 };
-  });
-}
-
-function countOccurrences(haystack: string, needle: string): number {
-  if (needle.length === 0) return 0;
-  let count = 0;
-  let from = 0;
-  while (true) {
-    const idx = haystack.indexOf(needle, from);
-    if (idx === -1) return count;
-    count++;
-    from = idx + needle.length;
-  }
 }
 
 // list_directory -------------------------------------------------------------

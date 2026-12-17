@@ -70,6 +70,11 @@ const codingModelFields = {
      * caches prompt prefixes automatically, so its models leave this off.
      */
     promptCache: z.boolean(),
+    /**
+     * Trained on Codex's `*** Begin Patch` format: it gets `apply_patch`
+     * besides `edit_file`.
+     */
+    applyPatch: z.boolean(),
   }),
   pricing: z.object({
     inputUsdPerMillionTokens: z.number().positive(),
@@ -148,7 +153,12 @@ const codingModels = [
     description: "Default model for everyday agentic coding.",
     available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
-    capabilities: { reasoning: true, vision: true, promptCache: false },
+    capabilities: {
+      reasoning: true,
+      vision: true,
+      promptCache: false,
+      applyPatch: true,
+    },
     defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 2,
@@ -167,7 +177,12 @@ const codingModels = [
     description: "Most capable OpenAI model, for the hardest tasks.",
     available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
-    capabilities: { reasoning: true, vision: true, promptCache: false },
+    capabilities: {
+      reasoning: true,
+      vision: true,
+      promptCache: false,
+      applyPatch: true,
+    },
     defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 8,
@@ -186,7 +201,12 @@ const codingModels = [
     description: "Fast, efficient OpenAI model for smaller tasks.",
     available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
-    capabilities: { reasoning: true, vision: true, promptCache: false },
+    capabilities: {
+      reasoning: true,
+      vision: true,
+      promptCache: false,
+      applyPatch: true,
+    },
     defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 1,
@@ -205,7 +225,12 @@ const codingModels = [
     description: "Lowest-cost OpenAI model for quick lightweight turns.",
     available: true,
     limits: { contextTokens: 1_050_000, maxOutputTokens: 128_000 },
-    capabilities: { reasoning: true, vision: true, promptCache: false },
+    capabilities: {
+      reasoning: true,
+      vision: true,
+      promptCache: false,
+      applyPatch: true,
+    },
     defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 0.1,
@@ -224,7 +249,12 @@ const codingModels = [
     description: "Balanced Anthropic model for everyday agentic coding.",
     available: true,
     limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
-    capabilities: { reasoning: true, vision: true, promptCache: true },
+    capabilities: {
+      reasoning: true,
+      vision: true,
+      promptCache: true,
+      applyPatch: false,
+    },
     defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 2,
@@ -242,7 +272,12 @@ const codingModels = [
     description: "Most capable Anthropic model here, for complex tasks.",
     available: true,
     limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
-    capabilities: { reasoning: true, vision: true, promptCache: true },
+    capabilities: {
+      reasoning: true,
+      vision: true,
+      promptCache: true,
+      applyPatch: false,
+    },
     defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 4,
@@ -260,7 +295,12 @@ const codingModels = [
     description: "Lowest-cost Anthropic model for lighter coding tasks.",
     available: true,
     limits: { contextTokens: 1_000_000, maxOutputTokens: 128_000 },
-    capabilities: { reasoning: true, vision: true, promptCache: true },
+    capabilities: {
+      reasoning: true,
+      vision: true,
+      promptCache: true,
+      applyPatch: false,
+    },
     defaultReasoningEffort: "medium",
     pricing: {
       inputUsdPerMillionTokens: 0.1,

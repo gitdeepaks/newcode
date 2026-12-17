@@ -75,8 +75,11 @@ export function estimateContextTokens(
  */
 const ESTIMATE_SHORTFALL = 1.7;
 
-/** The system prompt without project context, and the tools: 3,600 measured. */
-const BASE_PROMPT_TOKENS = 4_000;
+/**
+ * The system prompt without project context, and the tools: about 4,800
+ * measured with Haiku once the build mode had multi_edit (Day 8).
+ */
+const BASE_PROMPT_TOKENS = 5_200;
 
 /**
  * The most tokens a call is likely to be billed for, to set money aside for

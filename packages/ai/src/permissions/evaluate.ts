@@ -1,7 +1,8 @@
 import path from "node:path";
 import { z } from "zod";
+import { type PatchOperation, parsePatch } from "../edits/patch";
 import { commandOfGitTool } from "../tools/git-tools";
-import { bashInput } from "../tools/specs";
+import { applyPatchInput, bashInput } from "../tools/specs";
 import {
   type AssessedCommand,
   assessChangedFile,
@@ -79,6 +80,12 @@ export function evaluatePermission(
       { sandboxed },
     );
   }
+  if (toolName === "multi_edit") {
+    return evaluatePermission(rules, place, "edit_file", input, { sandboxed });
+  }
+  if (toolName === "apply_patch") {
+    return evaluatePatch(rules, place, input);
+  }
   const tool = guardedToolSchema.safeParse(toolName);
   if (!tool.success) {
     return { effect: "allow" };
@@ -113,6 +120,68 @@ function evaluateFile(
       ? assessChangedFile(absolute, place)
       : riskOfRule(rule.effect);
   return combine(tool, text, [{ text, risk, canRemember: true }]);
+}
+
+/**
+ * Each file of a patch, judged as the file tool that would make that change
+ * would be: an added file as `write_file`, an updated one as `edit_file`, a
+ * deleted one as `delete_file`, and a move as both of the last.
+ */
+function evaluatePatch(
+  rules: readonly PermissionRule[],
+  place: Place,
+  input: unknown,
+): Permission {
+  const parsedInput = applyPatchInput.safeParse(input);
+  const parsed = parsedInput.success
+    ? parsePatch(parsedInput.data.patch)
+    : null;
+  // The tool itself refuses a patch it can't read.
+  if (parsed === null || !parsed.ok) {
+    return { effect: "allow" };
+  }
+  const asks: Extract<Permission, { effect: "ask" }>[] = [];
+  for (const [tool, file] of parsed.value.flatMap(fileToolsOf)) {
+    const ownRules = rules.filter((rule) => rule.tool === tool);
+    const permission = evaluateFile(ownRules, place, tool, file);
+    if (permission.effect === "deny") {
+      return permission;
+    }
+    if (permission.effect === "ask") {
+      asks.push(permission);
+    }
+  }
+  const [first] = asks;
+  if (first === undefined) {
+    return { effect: "allow" };
+  }
+  return {
+    effect: "ask",
+    tool: first.tool,
+    subject: asks.map(({ subject }) => subject).join(", "),
+    // A remembered answer is a rule for one tool: the first one's.
+    questions: asks.flatMap(({ tool, questions }) =>
+      questions.map((question) =>
+        tool === first.tool ? question : { ...question, canRemember: false },
+      ),
+    ),
+  };
+}
+
+function fileToolsOf(operation: PatchOperation): [GuardedTool, string][] {
+  switch (operation.kind) {
+    case "add":
+      return [["write_file", operation.path]];
+    case "delete":
+      return [["delete_file", operation.path]];
+    case "update":
+      return operation.moveTo === null
+        ? [["edit_file", operation.path]]
+        : [
+            ["delete_file", operation.path],
+            ["write_file", operation.moveTo],
+          ];
+  }
 }
 
 function evaluateScript(

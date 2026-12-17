@@ -28,6 +28,7 @@ import { getModeColor } from "../../lib/mode-style";
 import { describeCutOff, unfinishedToolCall } from "../../lib/reply-cut-off";
 import { useTheme } from "../../lib/theme";
 import { formatToolSummary } from "../../lib/tool-summary";
+import { ToolDiffs } from "./tool-diff";
 
 type AnyUIMessagePart = UIMessage["parts"][number];
 
@@ -44,6 +45,8 @@ type ChatMessageProps = {
   undone?: boolean;
   /** A click on a user's message, for "revert to here". */
   onSelect?: (() => void) | undefined;
+  /** Whether file diffs show in full, rather than their first lines. */
+  diffsExpanded?: boolean;
 };
 
 export function ChatErrorMessage({
@@ -89,6 +92,7 @@ export function ChatMessage({
   turnOpen = false,
   undone = false,
   onSelect,
+  diffsExpanded = false,
 }: ChatMessageProps) {
   const theme = useTheme();
   if (message.role === "system") {
@@ -109,6 +113,7 @@ export function ChatMessage({
         part={part}
         role={message.role}
         streaming={streaming === true}
+        diffsExpanded={diffsExpanded}
       />
     ),
   );
@@ -237,9 +242,15 @@ type MessagePartProps = {
   part: AnyUIMessagePart;
   role: UIMessage["role"];
   streaming: boolean;
+  diffsExpanded: boolean;
 };
 
-function MessagePart({ part, role, streaming }: MessagePartProps) {
+function MessagePart({
+  part,
+  role,
+  streaming,
+  diffsExpanded,
+}: MessagePartProps) {
   if (isTextUIPart(part)) {
     return <TextPart part={part} role={role} streaming={streaming} />;
   }
@@ -247,7 +258,13 @@ function MessagePart({ part, role, streaming }: MessagePartProps) {
     return <ReasoningPart part={part} />;
   }
   if (isToolUIPart(part)) {
-    return <ToolPart part={part} streaming={streaming} />;
+    return (
+      <ToolPart
+        part={part}
+        streaming={streaming}
+        diffsExpanded={diffsExpanded}
+      />
+    );
   }
   if (part.type === "data-undo") {
     return <UndoPart data={part.data} />;
@@ -364,9 +381,11 @@ function ReasoningPart({ part }: { part: ReasoningUIPart }) {
 function ToolPart({
   part,
   streaming,
+  diffsExpanded,
 }: {
   part: ToolUIPart | DynamicToolUIPart;
   streaming: boolean;
+  diffsExpanded: boolean;
 }) {
   const theme = useTheme();
   const name = getToolName(part);
@@ -410,6 +429,7 @@ function ToolPart({
               names={bashOutput.safeParse(part.output).data?.missingEnv}
             />
           ) : null}
+          <ToolDiffs part={part} expanded={diffsExpanded} />
         </box>
       );
     case "output-error":

@@ -1886,3 +1886,94 @@ The new task for the git tools (ADR-0017), with the sandbox on. The model commit
 | commit-and-push | 4 | 1 | 1 | ok | stop | 6,451 | 2 | 5,880 | 569 | 179 | 9,997,000 | 2,000,000 | 1.9s |  |
 
 </details>
+
+## 2026-12-17 · `fcaba44-dirty`
+
+Command: `bun run eval --model claude-sonnet-5-5`
+
+| Model | Checks | Max output | Passed | Input tokens | Uncached input | Output tokens | Cost (USD) | Wall time | 429s | `length` stops |
+| ----- | ------ | ---------- | ------ | ------------ | -------------- | ------------- | ---------- | --------- | ---- | -------------- |
+| claude-sonnet-5-5 | on | 128,000 | 12/13 (92%) | 435,753 | 156 | 15,909 | $0.34 | 2m 28s | 0 | 0 |
+
+<details><summary>claude-sonnet-5-5, checks on, max output 128,000: tasks and per-request data</summary>
+
+| Task | Passed | Requests (model calls) | Tool calls (failed) | Compactions (failed) | Checks | 429s | Wall time | Error |
+| ---- | ------ | ---------------------- | ------------------- | -------------------- | ------ | ---- | --------- | ----- |
+| commit-and-push | no | 4 (4) | 5 (0) | 0 (0) | passed | 0 | 6.9s |  |
+| config-question | yes | 2 (2) | 3 (0) | 0 (0) | - | 0 | 3.9s |  |
+| coupon-expiry | yes | 6 (6) | 5 (0) | 0 (0) | passed, 1 fix round | 0 | 14.7s |  |
+| fix-failing-test | yes | 3 (3) | 4 (0) | 0 (0) | passed | 0 | 6.7s |  |
+| long-file | yes | 4 (4) | 3 (0) | 0 (0) | failed, 1 fix round | 0 | 15.6s |  |
+| missing-user | yes | 5 (5) | 10 (0) | 0 (0) | passed | 0 | 15.3s |  |
+| move-module | yes | 7 (7) | 6 (0) | 0 (0) | passed | 0 | 25.4s |  |
+| multi-turn | yes | 9 (9) | 11 (0) | 0 (0) | passed | 0 | 21.5s |  |
+| opening-hours | yes | 3 (3) | 3 (0) | 0 (0) | passed | 0 | 6.8s |  |
+| rename-across-files | yes | 3 (3) | 2 (0) | 0 (0) | passed | 0 | 4.4s |  |
+| return-fee | yes | 6 (6) | 5 (0) | 0 (0) | passed, 1 fix round | 0 | 10.4s |  |
+| shapes-perimeter | yes | 4 (4) | 3 (0) | 0 (0) | passed | 0 | 9.6s |  |
+| whitespace-edit | yes | 4 (4) | 3 (0) | 0 (0) | passed | 0 | 6.9s |  |
+
+| Task | Request | Step | Attempt | Outcome | Finish | Input | Uncached input | Cache read | Cache write | Output | Input remaining | Output remaining | Time | Tool calls (✗ failed) |
+| ---- | ------- | ---- | ------- | ------- | ------ | ----- | -------------- | ---------- | ----------- | ------ | --------------- | ---------------- | ---- | --------------------- |
+| commit-and-push | 1 | 1 | 1 | ok | tool-calls | 5,315 | 4 | 0 | 5,311 | 107 | 9,997,000 | 2,000,000 | 1.2s | read_file, read_file |
+| commit-and-push | 2 | 1 | 1 | ok | tool-calls | 5,675 | 2 | 5,311 | 362 | 164 | 9,997,000 | 2,000,000 | 1.3s | edit_file, bash |
+| commit-and-push | 3 | 1 | 1 | ok | tool-calls | 6,161 | 2 | 5,673 | 486 | 104 | 9,997,000 | 2,000,000 | 0.9s | git_commit |
+| commit-and-push | 4 | 1 | 1 | ok | stop | 6,396 | 2 | 6,159 | 235 | 339 | 9,997,000 | 2,000,000 | 2.6s |  |
+| config-question | 1 | 1 | 1 | ok | tool-calls | 2,571 | 4 | 0 | 2,567 | 172 | 9,999,000 | 2,000,000 | 1.3s | grep, read_file, list_directory |
+| config-question | 2 | 1 | 1 | ok | stop | 4,393 | 2 | 2,567 | 1,824 | 327 | 9,999,000 | 2,000,000 | 2.5s |  |
+| coupon-expiry | 1 | 1 | 1 | ok | tool-calls | 5,434 | 4 | 4,131 | 1,299 | 111 | 9,997,000 | 2,000,000 | 1.3s | read_file, read_file |
+| coupon-expiry | 2 | 1 | 1 | ok | tool-calls | 6,077 | 2 | 5,430 | 645 | 474 | 9,997,000 | 2,000,000 | 3.8s | bash |
+| coupon-expiry | 3 | 1 | 1 | ok | stop | 6,717 | 2 | 6,075 | 640 | 259 | 9,997,000 | 2,000,000 | 3.4s |  |
+| coupon-expiry | 4 | 1 | 1 | ok | tool-calls | 7,195 | 4 | 6,715 | 476 | 56 | 9,997,000 | 2,000,000 | 1.3s | read_file |
+| coupon-expiry | 5 | 1 | 1 | ok | tool-calls | 7,387 | 2 | 7,191 | 194 | 217 | 9,997,000 | 2,000,000 | 1.9s | bash |
+| coupon-expiry | 6 | 1 | 1 | ok | stop | 7,794 | 2 | 7,385 | 407 | 122 | 9,997,000 | 2,000,000 | 1.8s |  |
+| fix-failing-test | 1 | 1 | 1 | ok | tool-calls | 5,317 | 4 | 4,131 | 1,182 | 107 | 9,997,000 | 2,000,000 | 1.3s | read_file, read_file |
+| fix-failing-test | 2 | 1 | 1 | ok | tool-calls | 5,830 | 2 | 5,313 | 515 | 268 | 9,997,000 | 2,000,000 | 2.1s | write_file, bash |
+| fix-failing-test | 3 | 1 | 1 | ok | stop | 6,339 | 2 | 5,828 | 509 | 213 | 9,997,000 | 2,000,000 | 2.7s |  |
+| long-file | 1 | 1 | 1 | ok | tool-calls | 5,373 | 4 | 4,131 | 1,238 | 52 | 9,997,000 | 2,000,000 | 1.5s | read_file |
+| long-file | 2 | 1 | 1 | ok | tool-calls | 5,517 | 2 | 5,369 | 146 | 1,747 | 9,997,000 | 2,000,000 | 9.3s | write_file, bash |
+| long-file | 3 | 1 | 1 | ok | stop | 7,490 | 2 | 5,515 | 1,973 | 155 | 9,997,000 | 2,000,000 | 2.0s |  |
+| long-file | 4 | 1 | 1 | ok | stop | 7,891 | 4 | 7,488 | 399 | 130 | 9,996,000 | 2,000,000 | 2.2s |  |
+| missing-user | 1 | 1 | 1 | ok | tool-calls | 5,337 | 4 | 4,131 | 1,202 | 150 | 9,997,000 | 2,000,000 | 1.4s | read_file, read_file, grep |
+| missing-user | 2 | 1 | 1 | ok | tool-calls | 6,827 | 2 | 5,333 | 1,492 | 121 | 9,997,000 | 2,000,000 | 1.4s | read_file, read_file |
+| missing-user | 3 | 1 | 1 | ok | tool-calls | 7,209 | 2 | 6,825 | 382 | 831 | 9,997,000 | 2,000,000 | 4.7s | multi_edit, write_file, write_file, write_file |
+| missing-user | 4 | 1 | 1 | ok | tool-calls | 8,446 | 2 | 7,207 | 1,237 | 81 | 9,997,000 | 2,000,000 | 1.3s | bash |
+| missing-user | 5 | 1 | 1 | ok | stop | 8,775 | 2 | 8,444 | 329 | 252 | 9,997,000 | 2,000,000 | 2.5s |  |
+| move-module | 1 | 1 | 1 | ok | tool-calls | 5,547 | 4 | 4,131 | 1,412 | 122 | 9,997,000 | 2,000,000 | 1.2s | bash |
+| move-module | 2 | 1 | 1 | ok | tool-calls | 8,631 | 2 | 5,543 | 3,086 | 253 | 9,997,000 | 2,000,000 | 2.1s | bash |
+| move-module | 3 | 1 | 1 | ok | tool-calls | 10,563 | 2 | 8,629 | 1,932 | 855 | 9,997,000 | 2,000,000 | 5.9s | bash |
+| move-module | 4 | 1 | 1 | ok | tool-calls | 13,229 | 2 | 10,561 | 2,666 | 807 | 9,997,000 | 2,000,000 | 4.6s | bash |
+| move-module | 5 | 1 | 1 | ok | tool-calls | 14,334 | 2 | 13,227 | 1,105 | 68 | 9,996,000 | 2,000,000 | 1.0s | bash |
+| move-module | 6 | 1 | 1 | ok | tool-calls | 14,544 | 2 | 14,332 | 210 | 163 | 9,996,000 | 2,000,000 | 1.6s | bash |
+| move-module | 7 | 1 | 1 | ok | stop | 14,860 | 2 | 14,542 | 316 | 460 | 9,996,000 | 2,000,000 | 3.4s |  |
+| multi-turn | 1 | 1 | 1 | ok | tool-calls | 5,346 | 4 | 4,131 | 1,211 | 151 | 9,997,000 | 2,000,000 | 1.3s | read_file, read_file, read_file |
+| multi-turn | 2 | 1 | 1 | ok | tool-calls | 6,255 | 2 | 5,342 | 911 | 543 | 9,997,000 | 2,000,000 | 3.2s | multi_edit, edit_file |
+| multi-turn | 3 | 1 | 1 | ok | tool-calls | 7,467 | 2 | 6,253 | 1,212 | 59 | 9,997,000 | 2,000,000 | 0.8s | bash |
+| multi-turn | 4 | 1 | 1 | ok | stop | 7,670 | 2 | 7,465 | 203 | 147 | 9,997,000 | 2,000,000 | 1.4s |  |
+| multi-turn | 5 | 1 | 1 | ok | tool-calls | 7,936 | 4 | 7,668 | 264 | 648 | 9,997,000 | 2,000,000 | 3.6s | edit_file, edit_file, bash |
+| multi-turn | 6 | 1 | 1 | ok | stop | 9,427 | 2 | 7,932 | 1,493 | 121 | 9,997,000 | 2,000,000 | 1.4s |  |
+| multi-turn | 7 | 1 | 1 | ok | tool-calls | 9,702 | 4 | 9,425 | 273 | 629 | 9,997,000 | 2,000,000 | 3.8s | bash |
+| multi-turn | 8 | 1 | 1 | ok | tool-calls | 10,494 | 2 | 9,698 | 794 | 129 | 9,996,000 | 2,000,000 | 1.5s | bash |
+| multi-turn | 9 | 1 | 1 | ok | stop | 10,710 | 2 | 10,492 | 216 | 213 | 9,996,000 | 2,000,000 | 2.1s |  |
+| opening-hours | 1 | 1 | 1 | ok | tool-calls | 5,418 | 4 | 4,131 | 1,283 | 108 | 9,997,000 | 2,000,000 | 1.0s | read_file, read_file |
+| opening-hours | 2 | 1 | 1 | ok | tool-calls | 5,903 | 2 | 5,414 | 487 | 373 | 9,997,000 | 2,000,000 | 2.4s | bash |
+| opening-hours | 3 | 1 | 1 | ok | stop | 6,417 | 2 | 5,901 | 514 | 187 | 9,997,000 | 2,000,000 | 1.8s |  |
+| rename-across-files | 1 | 1 | 1 | ok | tool-calls | 5,375 | 4 | 4,131 | 1,240 | 52 | 9,997,000 | 2,000,000 | 0.9s | grep |
+| rename-across-files | 2 | 1 | 1 | ok | tool-calls | 6,582 | 2 | 5,371 | 1,209 | 114 | 9,997,000 | 2,000,000 | 1.2s | bash |
+| rename-across-files | 3 | 1 | 1 | ok | stop | 6,785 | 2 | 6,580 | 203 | 199 | 9,997,000 | 2,000,000 | 1.7s |  |
+| return-fee | 1 | 1 | 1 | ok | tool-calls | 5,436 | 4 | 4,131 | 1,301 | 108 | 9,997,000 | 2,000,000 | 0.9s | read_file, read_file |
+| return-fee | 2 | 1 | 1 | ok | tool-calls | 5,981 | 2 | 5,432 | 547 | 471 | 9,997,000 | 2,000,000 | 2.6s | bash |
+| return-fee | 3 | 1 | 1 | ok | stop | 6,607 | 2 | 5,979 | 626 | 169 | 9,997,000 | 2,000,000 | 1.5s |  |
+| return-fee | 4 | 1 | 1 | ok | tool-calls | 6,994 | 4 | 6,605 | 385 | 56 | 9,997,000 | 2,000,000 | 0.8s | read_file |
+| return-fee | 5 | 1 | 1 | ok | tool-calls | 7,218 | 2 | 6,990 | 226 | 205 | 9,997,000 | 2,000,000 | 1.4s | bash |
+| return-fee | 6 | 1 | 1 | ok | stop | 7,601 | 2 | 7,216 | 383 | 175 | 9,997,000 | 2,000,000 | 1.7s |  |
+| shapes-perimeter | 1 | 1 | 1 | ok | tool-calls | 5,442 | 4 | 4,131 | 1,307 | 102 | 9,997,000 | 2,000,000 | 1.3s | bash |
+| shapes-perimeter | 2 | 1 | 1 | ok | tool-calls | 6,474 | 2 | 5,438 | 1,034 | 651 | 9,997,000 | 2,000,000 | 4.0s | bash |
+| shapes-perimeter | 3 | 1 | 1 | ok | tool-calls | 7,248 | 2 | 6,472 | 774 | 85 | 9,997,000 | 2,000,000 | 1.4s | bash |
+| shapes-perimeter | 4 | 1 | 1 | ok | stop | 7,420 | 2 | 7,246 | 172 | 190 | 9,997,000 | 2,000,000 | 1.9s |  |
+| whitespace-edit | 1 | 1 | 1 | ok | tool-calls | 5,466 | 4 | 4,131 | 1,331 | 80 | 9,997,000 | 2,000,000 | 0.9s | bash |
+| whitespace-edit | 2 | 1 | 1 | ok | tool-calls | 5,827 | 2 | 5,462 | 363 | 58 | 9,997,000 | 2,000,000 | 0.7s | bash |
+| whitespace-edit | 3 | 1 | 1 | ok | tool-calls | 6,451 | 2 | 5,825 | 624 | 345 | 9,997,000 | 2,000,000 | 2.3s | bash |
+| whitespace-edit | 4 | 1 | 1 | ok | stop | 6,927 | 2 | 6,449 | 476 | 254 | 9,997,000 | 2,000,000 | 2.0s |  |
+
+</details>

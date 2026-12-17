@@ -52,6 +52,26 @@ describe("describeCutOff", () => {
     );
   });
 
+  test("covers multi_edit and apply_patch", () => {
+    const multiEdit: Part = {
+      ...unfinishedEdit,
+      type: "tool-multi_edit",
+      input: { path: "src/m.ts", edits: [] },
+    };
+    const patch: Part = {
+      ...unfinishedEdit,
+      type: "tool-apply_patch",
+      input: { patch: "*** Begin Patch\n*** Update File: a.py" },
+    };
+
+    expect(describeCutOff(reply([multiEdit], "balance"))).toContain(
+      "src/m.ts was not changed.",
+    );
+    expect(describeCutOff(reply([patch], "balance"))).toContain(
+      "The patch was not applied: no file was changed.",
+    );
+  });
+
   test("says so when the input broke off before the path", () => {
     expect(
       describeCutOff(reply([{ ...invalidWrite, input: '{"pa' }], "balance")),

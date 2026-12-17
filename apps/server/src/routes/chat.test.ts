@@ -324,12 +324,12 @@ test("starting a turn takes credits for a short reply, and says so", async () =>
 
 test("the balance sets how long a reply can get", async () => {
   // 10 credits buy $0.10 of Sonnet. Less about $0.01 for what is sent, the
-  // rest pays for just under 9,000 tokens.
+  // rest pays for just under 8,700 tokens.
   polar.setGranted(10);
   replies = [says(1_000, 10)];
   await readReply(await chat([user("u1")]));
-  expect(lastRequest.max_tokens).toBeGreaterThanOrEqual(8_900);
-  expect(lastRequest.max_tokens).toBeLessThan(9_000);
+  expect(lastRequest.max_tokens).toBeGreaterThanOrEqual(8_600);
+  expect(lastRequest.max_tokens).toBeLessThan(8_700);
 
   polar.setGranted(1_000);
   replies = [says(1_000, 10)];
