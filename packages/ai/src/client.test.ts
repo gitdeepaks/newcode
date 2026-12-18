@@ -348,6 +348,32 @@ describe("edit_file", () => {
 });
 
 describe("multi_edit", () => {
+  // Seen in evals: GPT-6 Luna put a test file's edits into one multi_edit.
+  test("an edit meant for another file is told to go in a call of its own", async () => {
+    await writeWorkspaceFile("a.ts", "export const a = 1;\n");
+    await writeWorkspaceFile("a.test.ts", 'import { a } from "./a";\n');
+    await seen("a.ts");
+
+    await expect(
+      buildMode()("multi_edit", {
+        path: "a.ts",
+        edits: [
+          {
+            oldString: "export const a = 1;",
+            newString: "export const a = 2;",
+          },
+          {
+            oldString: 'import { a } from "./a";',
+            newString: 'import { a, b } from "./a";',
+          },
+        ],
+      }),
+    ).rejects.toThrow(
+      "multi_edit changes one file: give an edit for another file a call of its own.",
+    );
+    expect(await readWorkspaceFile("a.ts")).toBe("export const a = 1;\n");
+  });
+
   test("makes every edit in order", async () => {
     await writeWorkspaceFile("a.ts", "let a = 1;\nlet b = 2;\n");
     await seen("a.ts");
