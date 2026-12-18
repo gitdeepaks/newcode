@@ -56,13 +56,12 @@ the `newcode-tool` skill.
    the full content, so the agent may edit lines it never saw. Its `oldString`
    still has to match, so it can't overwrite them blind. Decide whether that is
    enough.
-3. **Day 8's acceptance is open: real failed edits.** The 30 cases in
-   `failed-edits.test.ts` are written by hand. Evals now record real ones
-   (`editCases`), and `evals/src/collect-edit-cases.ts` adds them to
-   `packages/ai/src/edits/real-edit-cases.json`, which a test runs; it holds 1.
-   Today's models miss about once in 200 edits, so 30 take about 2,300 eval
-   task runs (about $7 on the cheap models), or the user's own sessions, with
-   their consent. Mark Day 8 done when 30 real cases pass at 90% or better.
+3. **Real failed edits.** Day 8 closed on 2026-12-18 with 30 hand-written
+   cases and 3 real ones, by the user's decision: today's models miss about
+   once in 200 edits, and repeated eval runs mostly repeat the same miss. Every
+   eval run records new ones (`editCases`); run
+   `bun run evals/src/collect-edit-cases.ts` after evals and review what it
+   adds. New, varied edit tasks would find more than repeating the old ones.
 4. **The chat doesn't scroll from the keyboard.** `PageUp` did nothing in the
    terminal; only the mouse wheel scrolls. Older than Day 8.
 5. **The read record lives in memory.** After a restart of the CLI, the first
