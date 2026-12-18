@@ -101,8 +101,20 @@ async function main() {
   console.log(`${added} new cases; ${cases.length} in ${FIXTURE}`);
 }
 
-function keyOf({ before, edits }: Pick<RealEditCase, "before" | "edits">) {
-  return JSON.stringify([before, edits]);
+/**
+ * One case per file, content and oldStrings: edits that differ only in
+ * newString are matched the same way, so they are one case, not several.
+ */
+function keyOf({
+  path,
+  before,
+  edits,
+}: Pick<RealEditCase, "path" | "before" | "edits">) {
+  return JSON.stringify([
+    path,
+    before,
+    edits.map(({ oldString, replaceAll }) => [oldString, replaceAll === true]),
+  ]);
 }
 
 if (import.meta.main) {

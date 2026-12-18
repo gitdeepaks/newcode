@@ -73,9 +73,11 @@ function describeEditError(
   switch (error.kind) {
     case "not_found": {
       const closest =
-        error.closest === null
-          ? " Read the file again and copy oldString from it."
-          : ` The closest text starts at line ${error.closest.line}:\n${error.closest.text}\nCopy oldString from the file as it is.`;
+        error.closest !== null
+          ? ` The closest text starts at line ${error.closest.line}:\n${error.closest.text}\nCopy oldString from the file as it is.`
+          : editCount > 1
+            ? " multi_edit changes one file: give an edit for another file a call of its own. Otherwise read the file again and copy oldString from it."
+            : " Read the file again and copy oldString from it.";
       return `oldString not found in ${file}${which}, even ignoring whitespace and indentation.${closest}`;
     }
     case "ambiguous":

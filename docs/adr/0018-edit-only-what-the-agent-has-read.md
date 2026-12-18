@@ -14,7 +14,7 @@ When the agent's `oldString` doesn't match the file exactly, the edit is tried l
 ## Why
 
 - **The user edits too.** A model that writes from what it read an hour ago undoes the user's work without a word, and `/undo` can't tell which change the user wanted to keep.
-- **Most failed edits are near misses.** A model copies tabs as spaces, drops a trailing space, or turns `’` into `'`. Each failure costs a model call to read the file again and retry. A fixture of 30 such cases (`packages/ai/src/edits/failed-edits.test.ts`) all pass.
+- **Most failed edits are near misses.** A model copies tabs as spaces, drops a trailing space, or turns `’` into `'`. Each failure costs a model call to read the file again and retry. A fixture of 30 such cases written by hand (`packages/ai/src/edits/failed-edits.test.ts`) and the real ones recorded in eval runs (`real-edit-cases.json`) all pass. Today's models miss rarely: about once in 200 edits in the Day 8 runs.
 - **A loose match must never guess.** Two places that match loosely are as likely to be wrong as right, so ambiguity fails with line numbers instead.
 
 ## How
