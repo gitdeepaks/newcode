@@ -131,7 +131,10 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const transport = useMemo(() => {
     // Discovered once per session: the system prompt, and so the prompt
     // cache, stay the same across the session's requests.
-    const projectContext = discoverProjectContext({ workspaceRoot });
+    const projectContext = discoverProjectContext({
+      workspaceRoot,
+      readClaudeMd: configService.readsClaudeMd(),
+    });
     const runsChecks = areChecksAllowed();
     return new DefaultChatTransport<CodingAgentUIMessage>({
       api: client.chat[":sessionId"].$url({ param: { sessionId } }).toString(),

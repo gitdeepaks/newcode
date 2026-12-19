@@ -37,7 +37,7 @@ A summary that stands in for a **Session**'s older history in the **Model Contex
 _Avoid_: truncation, pruning (that only drops **Tool Call** outputs)
 
 **Project Context**:
-What the CLI tells the model about the **Workspace** at the start of a **Session**: the instruction files that apply (`AGENTS.md` or `CLAUDE.md` from the git root down to the **Workspace**, `.newcode/instructions.md`, and the user's own file) and an environment block (directory, OS, shell, date, git branch, directory tree). Collected by `discoverProjectContext`, sent with every chat request, and rendered into the system prompt.
+What the CLI tells the model about the **Workspace** at the start of a **Session**: the instruction files that apply (`AGENTS.md` or `CLAUDE.md` from the git root down to the **Workspace**, `.newcode/instructions.md`, and the user's own `~/.config/newcode/AGENTS.md`, or `~/.claude/CLAUDE.md` if they opted in) and an environment block (directory, OS, shell, date, git branch, directory tree). Collected by `discoverProjectContext`, sent with every chat request, and rendered into the system prompt.
 _Avoid_: rules, memory, system prompt (the prompt includes it)
 
 **Chat Error**:

@@ -29,6 +29,11 @@ const configSchema = z.looseObject({
   passEnv: z.array(z.string()).optional().catch(undefined),
   /** Only `false` turns the sandbox off (ADR-0017); a mistake leaves it on. */
   sandbox: z.boolean().optional().catch(undefined),
+  /**
+   * Only `true` lets newcode read `~/.claude/CLAUDE.md`, which goes to our
+   * server and the model provider; a mistake leaves it off.
+   */
+  readClaudeMd: z.boolean().optional().catch(undefined),
   /** By the Workspace's real path. */
   projects: z.record(z.string(), projectSchema).optional().catch(undefined),
 });
@@ -117,6 +122,11 @@ export const configService = {
   /** Whether commands run in the sandbox. `--yolo` doesn't change it. */
   isSandboxOn(): boolean {
     return readConfig().sandbox !== false;
+  },
+
+  /** Whether the model may be sent the user's `~/.claude/CLAUDE.md`. */
+  readsClaudeMd(): boolean {
+    return readConfig().readClaudeMd === true;
   },
 
   getThemeName() {

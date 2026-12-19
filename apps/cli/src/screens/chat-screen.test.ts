@@ -1142,6 +1142,35 @@ test("commands don't see the CLI's secrets, unless the user names one", async ()
   expect(chatRequests.at(-1)).toContain("kept SOME_API_KEY from this command");
 }, 30_000);
 
+test("the user's ~/.claude/CLAUDE.md is sent only if their own config says so", async () => {
+  await Bun.write(join(sandbox, "home/.claude/CLAUDE.md"), "private rules");
+  const setting = JSON.stringify({ readClaudeMd: true });
+  // A project can't turn it on, wherever it puts the setting.
+  for (const file of [
+    "newcode.json",
+    "config.json",
+    ".newcode/config.json",
+    ".config/newcode/config.json",
+  ]) {
+    await Bun.write(join(workspace, file), setting);
+  }
+  const ask = () =>
+    runSession({
+      prompt: "Go",
+      replies: [says("All done")],
+      steps: [{ until: "All done" }],
+    });
+
+  const byDefault = await ask();
+  await Bun.write(configFile(), setting);
+  const allowed = await ask();
+
+  expect(byDefault.chatRequests).toHaveLength(1);
+  expect(byDefault.chatRequests[0]).not.toContain("private rules");
+  expect(allowed.chatRequests).toHaveLength(1);
+  expect(allowed.chatRequests[0]).toContain("private rules");
+}, 30_000);
+
 test("enter on the home screen opens a chat without a message", async () => {
   const { exitCode, chatRequests, startedSessions } = await runSession({
     prompt: null,
