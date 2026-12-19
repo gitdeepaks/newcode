@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
@@ -97,6 +104,52 @@ describe("discoverProjectContext instructions", () => {
         scope: "user",
         content: "claude user rules",
       },
+    ]);
+  });
+
+  test("follows a link within the repository, and no further", async () => {
+    await gitInit(repo);
+    await put(join(root, "elsewhere/notes.md"), "not the project's");
+    await put(join(root, "elsewhere/instructions.md"), "not the project's");
+    // Its path begins like the repository's, but it isn't in it.
+    await put(join(home, "code/repo-2/AGENTS.md"), "not the project's");
+    await put(join(repo, ".env"), "SECRET=1");
+    await put(join(repo, "docs/rules.md"), "shared rules");
+    const link = async (from: string, to: string) => {
+      await mkdir(dirname(join(repo, from)), { recursive: true });
+      await symlink(to, join(repo, from));
+    };
+    await link("AGENTS.md", join(root, "elsewhere/notes.md"));
+    await link("CLAUDE.md", "docs/rules.md");
+    await link(".newcode", join(root, "elsewhere"));
+    await link("a/AGENTS.md", "../../repo-2/AGENTS.md");
+    await link("a/b/AGENTS.md", "../../.env");
+    await link("a/b/c/AGENTS.md", "../../../.git/config");
+
+    const context = await discoverProjectContext({
+      workspaceRoot: join(repo, "a/b/c"),
+      homeDir: null,
+    });
+
+    expect(context.instructions).toEqual([
+      { path: "CLAUDE.md", scope: "project", content: "shared rules" },
+    ]);
+  });
+
+  test("the same for the user's own file and its folder", async () => {
+    await put(join(root, "elsewhere/AGENTS.md"), "not newcode's");
+    const folder = join(home, ".config/newcode");
+    await put(join(folder, "rules.md"), "user rules");
+    const discover = () =>
+      discoverProjectContext({ workspaceRoot: repo, homeDir: home });
+
+    await symlink(join(root, "elsewhere/AGENTS.md"), join(folder, "AGENTS.md"));
+    expect((await discover()).instructions).toEqual([]);
+
+    await rm(join(folder, "AGENTS.md"));
+    await symlink("rules.md", join(folder, "AGENTS.md"));
+    expect((await discover()).instructions).toMatchObject([
+      { path: "~/.config/newcode/AGENTS.md", content: "user rules" },
     ]);
   });
 

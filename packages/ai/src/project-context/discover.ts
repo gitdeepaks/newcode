@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import { homedir, platform, release } from "node:os";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { isHiddenFile } from "../sandbox/hidden-files";
 import { gitStatus } from "../tools/runners";
 import {
   ENVIRONMENT_TREE_MAX_CHARS,
@@ -40,8 +41,9 @@ export type DiscoverProjectContextOptions = {
  * the same directory) and `.newcode/instructions.md` in each directory from
  * the git root down to the workspace, plus the user's
  * `~/.config/newcode/AGENTS.md` (or, with `readClaudeMd`,
- * `~/.claude/CLAUDE.md`). Never throws: a file or command that fails is left
- * out.
+ * `~/.claude/CLAUDE.md`). A link is followed only within the repository, or
+ * within the folder of the user's file. Never throws: a file or command that
+ * fails is left out.
  */
 export async function discoverProjectContext({
   workspaceRoot,
@@ -85,8 +87,16 @@ async function discoverInstructions(
 
   const projectRoot = gitRoot ?? workspaceRoot;
   for (const directory of directoriesDownTo(projectRoot, workspaceRoot)) {
-    const picked = await readFirst(directory, PROJECT_FILE_CANDIDATES);
-    const extra = await readFirst(directory, [NEWCODE_INSTRUCTIONS]);
+    const picked = await readFirst(
+      directory,
+      PROJECT_FILE_CANDIDATES,
+      projectRoot,
+    );
+    const extra = await readFirst(
+      directory,
+      [NEWCODE_INSTRUCTIONS],
+      projectRoot,
+    );
     for (const file of [picked, extra]) {
       if (file !== null) {
         found.push({
@@ -122,9 +132,14 @@ function truncate(content: string, limit: number, path: string): string {
   return `${content.slice(0, limit)}\n\n[truncated: ${path} has ${content.length} characters; only the first ${limit} are included]`;
 }
 
+/**
+ * The first candidate that is really in `root`, by default the folder it is
+ * named in. One that leads elsewhere is passed over.
+ */
 async function readFirst(
   directory: string,
   candidates: readonly string[],
+  root?: string,
 ): Promise<{ name: string; content: string } | null> {
   for (const name of candidates) {
     const path = join(directory, name);
@@ -132,13 +147,32 @@ async function readFirst(
       continue;
     }
     try {
-      const content = (await readFile(path, "utf8")).trim();
+      const realFile = await realpath(path);
+      const realRoot = await realpath(root ?? dirname(path));
+      if (!mayHoldInstructions(relative(realRoot, realFile))) {
+        continue;
+      }
+      const content = (await readFile(realFile, "utf8")).trim();
       return content === "" ? null : { name, content };
     } catch {
       return null;
     }
   }
   return null;
+}
+
+/**
+ * Whether a file, named from the root, is inside it, and isn't one that
+ * commands may not read either, or git's own.
+ */
+function mayHoldInstructions(file: string): boolean {
+  const parts = file.split(sep);
+  return (
+    !isAbsolute(file) &&
+    parts[0] !== ".." &&
+    !parts.includes(".git") &&
+    !isHiddenFile(file)
+  );
 }
 
 /** The nearest ancestor of `start` (itself included) holding `.git`. */
