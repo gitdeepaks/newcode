@@ -13,6 +13,6 @@
     "typescript": "^5.9.3"
   },
   "scripts": {
-    "check": "bunx tsc --noEmit"
+    "check": "bun check --no-script"
   }
 }

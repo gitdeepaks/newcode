@@ -602,3 +602,26 @@ describe("the git tools (ADR-0017)", () => {
     ).toMatchObject({ effect: "ask" });
   });
 });
+
+describe("commands in the background", () => {
+  function evaluateTool(
+    tool: string,
+    input: unknown,
+    rules: PermissionRule[] = [],
+    sandboxed = true,
+  ) {
+    return evaluatePermission(rules, place, tool, input, { sandboxed });
+  }
+
+  test("are judged as any other command", () => {
+    expect(
+      evaluateTool("bash", { command: "rm -rf build", runInBackground: true }),
+    ).toMatchObject({ effect: "ask", tool: "bash" });
+  });
+
+  test("are read and stopped without a question, as the agent's own", () => {
+    expect(evaluateTool("bash_output", { id: "1a2b3c4d", stop: true })).toEqual(
+      { effect: "allow" },
+    );
+  });
+});

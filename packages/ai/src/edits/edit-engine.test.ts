@@ -306,3 +306,46 @@ describe("applyEdits", () => {
     expect(result.ok && result.value.content).toBe("a\n  \nb\n");
   });
 });
+
+// An edit runs on the thread that draws the screen and reads the keys.
+describe("an edit that isn't found in a file with long lines", () => {
+  /** Lines of 2,000 characters, as in a JSONL file, and no two alike. */
+  function longLine(index: number): string {
+    let text = `{"id":${index},"text":"`;
+    for (let word = index * 1_000; text.length < 2_000; word++) {
+      text += `${Bun.hash(`${word}`).toString(36)} `;
+    }
+    return `${text}"}`;
+  }
+  const file = Array.from({ length: 1_000 }, (_, index) => longLine(index));
+
+  test("fails in a moment, and still points at the closest line", () => {
+    const started = performance.now();
+    const result = applyEdits(file.join("\n"), [
+      {
+        oldString: longLine(7).replace('"id":7', '"id":"7"'),
+        newString: "x",
+      },
+    ]);
+
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: "not_found", closest: { line: 8 } },
+    });
+  });
+
+  test("a long line between two anchors must be the same", () => {
+    const block = ["start();", longLine(1), "end();"];
+    const started = performance.now();
+    const result = applyEdits(block.join("\n"), [
+      {
+        oldString: ["start();", longLine(2), "end();"].join("\n"),
+        newString: "x",
+      },
+    ]);
+
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(result.ok).toBe(false);
+  });
+});

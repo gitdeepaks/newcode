@@ -2,7 +2,7 @@
 
 ## Workspace
 
-- Bun workspace monorepo (`bun@1.3.13`): apps `apps/server`, `apps/cli`; packages `packages/ai` (`newcode-ai`), `packages/db` (`@newcode/db`), `packages/payments` (`@newcode/payments`), `packages/shared` (`@newcode/shared`); the eval harness `evals` (`@newcode/evals`).
+- Bun workspace monorepo (`bun@1.5.0`): apps `apps/server`, `apps/cli`; packages `packages/ai` (`newcode-ai`), `packages/db` (`@newcode/db`), `packages/payments` (`@newcode/payments`), `packages/shared` (`@newcode/shared`); the eval harness `evals` (`@newcode/evals`).
 - **Install**: `bun install` from the repo root. This also runs `@newcode/db`'s `postinstall` which generates the Prisma client into `packages/db/generated`. Without this step, typechecking fails.
 - Root scripts (all run from repo root): `bun run dev:server`, `bun run dev:cli`, `bun run check:server`, `bun run check:cli`, `bun run check:packages`, `bun run build:server`, `bun run build:cli`, `bun run db:generate`, `bun run db:push`, `bun run db:deploy`, `bun run db:studio`, `bun run eval`.
 - `bun run eval` calls real models and costs money: use the cheap default model, and Sonnet only at sprint checkpoints. See `evals/README.md`. Eval fixtures under `evals/tasks/` hold deliberately failing tests; the root `bunfig.toml` keeps them out of `bun test`.
@@ -22,6 +22,8 @@
 - `bash` and Checks see only the environment variables on the list in `packages/ai/src/permissions/shell-env.ts`, plus the user's `passEnv`.
 - `bash` and Checks run in the Sandbox (ADR-0017): `createSandbox` (`packages/ai/src/sandbox/sandbox.ts`), with the macOS profile in `macos.ts`. Pass it to `createGuardedRunTool` and `createTurnChecker`; a command leaves it only where `permissions.check` says so. Only `"sandbox": false` in the user's config turns it off, never `--yolo` or a file in the Workspace. Without one, `bash` is asked about unless it only reads (`permissions/reads-only.ts`).
 - After a turn that changed files, the CLI runs the project's own checks and sends a failure back to the model (ADR-0015). `createTurnChecker` (`packages/ai/src/checks/turn-checker.ts`) is its interface, used by the CLI and the evals. Never run a project's scripts without the user's answer for that Workspace, and keep that answer in the user's config, never in the repo.
+- `bash`, background commands and Checks start processes through `startProcessGroup` (`packages/ai/src/processes/process-group.ts`), so that stopping one also stops what it started. Esc stops the running tool through `runningTools` (`apps/cli/src/lib/running-tools.ts`). After a crash, the next start stops what was left (`stopLeftovers` in `packages/ai/src/processes/leftovers.ts`); never signal a recorded process without checking its start time. What outlives a tool call is closed in `apps/cli/src/lib/tool-services.ts`, or quitting the CLI hangs.
+- Edits report the type errors in their file (ADR-0019): `createDiagnostics` (`packages/ai/src/diagnostics/diagnostics.ts`) asks `bun check`, then the language server. Always pass `--no-script` to `bun check`, or it runs the project's own `check`. The language server runs project code, so it needs the Sandbox and the user's yes to Checks.
 - A new `data-*` message part needs a schema in `packages/ai/src/message-data.ts`, and the server has to be deployed before the CLI that sends it.
 - `@newcode/db` is Prisma 7 on PostgreSQL; the client is generated into the ignored `packages/db/generated` (on install and by `bun run db:generate`). After editing `schema.prisma`, add a migration under `packages/db/prisma/migrations` (applied with `bun run db:deploy`) and run `db:generate` before typechecking.
 - `@newcode/payments` wraps Polar credits; get the service from `getPaymentsService()` in `apps/server/src/lib/payments.ts` instead of constructing a Polar client.
@@ -85,10 +87,10 @@ Single-context: `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/agent
 
 ## Verification
 
-- Before declaring work done, run `bun run verify` from the repo root: `bun run check` (server, CLI and every package), `bun run lint` (Biome lint, format and import order), `bun test`, then both builds. All must pass.
+- Before declaring work done, run `bun run verify` from the repo root: `bun run check` (server, CLI and every package), `bun run lint` (Biome lint, format and import order), `bun test --parallel`, then both builds. The `check` scripts run `bun check --no-script`. All must pass.
 - `bun run format` applies Biome fixes. Biome's `a11y` rules are off for `apps/cli` because OpenTUI elements are not DOM.
 - Tests are `*.test.ts` files next to the module they cover; run one with `bun test <path>`. Test public interfaces against real temp directories; don't mock internals. Tests that need the database await `startTestDatabase()` from `@newcode/db/testing` (in-memory Postgres, real migrations) before they `await import` anything that loads `@newcode/db`; see `apps/server/src/routes/chat.test.ts`. Code that spawns git for a test passes `env: withoutGitEnv()` from `@newcode/shared`: in the pre-commit hook, git's own variables would otherwise point it at this repo.
-- CI (`.github/workflows/ci.yml`) runs the same steps on every PR and on pushes to `master`. A Husky pre-commit hook runs lint-staged (Biome on staged files), `bun run check` and `bun test`.
+- CI (`.github/workflows/ci.yml`) runs the same steps on every PR and on pushes to `master`. A Husky pre-commit hook runs lint-staged (Biome on staged files), `bun run check` and `bun test --parallel`.
 - Agents in Claude Code are blocked by `.claude/hooks/block-dangerous-git.sh` from force pushes, direct pushes to `master`/`main`, `reset --hard`, `clean -f`, `branch -D`, and `checkout .`/`restore .`. Push feature branches and open a PR.
 - Build output goes to ignored `dist/` directories.
 

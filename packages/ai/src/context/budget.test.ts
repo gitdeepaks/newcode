@@ -81,7 +81,7 @@ describe("billableContextTokens", () => {
         { contextTokens: 1_000, reportedTokens: null },
         SONNET,
       ),
-    ).toBe(6_900);
+    ).toBe(7_600);
   });
 
   test("counts no more history than the model is sent", () => {

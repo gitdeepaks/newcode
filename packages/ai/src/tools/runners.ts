@@ -9,17 +9,12 @@ import {
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import { describeChange } from "../edits/file-diff";
-import { missingEnv, missingEnvNote, shellEnv } from "../permissions/shell-env";
-import { sandboxNote } from "../sandbox/sandbox";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
 import { assertSeen, displayPath } from "./edit-tools";
 import { changeFile, replaceFile } from "./file-writes";
-import { gitToolNote } from "./git-tools";
 import { ripgrepPath } from "./ripgrep";
 import type {
-  BashInput,
-  BashOutput,
   DeleteFileInput,
   DeleteFileOutput,
   GitDiffInput,
@@ -520,83 +515,4 @@ async function runGit(
   }
 
   return { stdout, stderr, exitCode };
-}
-
-// bash -----------------------------------------------------------------------
-
-const BASH_DEFAULT_TIMEOUT_MS = 60_000;
-const BASH_MAX_BYTES = 64 * 1024;
-
-export async function bash(
-  workspaceRoot: string,
-  input: BashInput,
-  { passEnv = [], sandbox }: ToolOptions = {},
-): Promise<BashOutput> {
-  const timeoutMs = input.timeoutMs ?? BASH_DEFAULT_TIMEOUT_MS;
-  const command = ["bash", "-c", input.command];
-  const env = shellEnv(passEnv);
-  const run = sandbox?.isOn
-    ? sandbox.wrap(command, env)
-    : { argv: command, env };
-
-  const proc = Bun.spawn(run.argv, {
-    cwd: workspaceRoot,
-    env: run.env,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    proc.kill("SIGKILL");
-  }, timeoutMs);
-
-  try {
-    const [stdoutRaw, stderrRaw, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-
-    const stdout = capBashBytes(stdoutRaw);
-    const stderr = capBashBytes(stderrRaw);
-    const missing = missingEnv(
-      {
-        command: input.command,
-        output: `${stdout.text}\n${stderr.text}`,
-        exitCode,
-      },
-      passEnv,
-    );
-    const truncated = stdout.truncated || stderr.truncated;
-    const stopped =
-      sandbox?.isOn && exitCode !== 0
-        ? (gitToolNote(input.command) ??
-          sandboxNote(`${stdout.text}\n${stderr.text}`))
-        : null;
-    const notes = [
-      missing === null ? null : missingEnvNote(missing),
-      stopped,
-    ].filter((note) => note !== null);
-
-    return {
-      stdout: stdout.text,
-      stderr: [stderr.text, ...notes].join("\n"),
-      exitCode,
-      truncated,
-      timedOut,
-      ...(missing === null ? {} : { missingEnv: missing }),
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function capBashBytes(text: string): { text: string; truncated: boolean } {
-  if (Buffer.byteLength(text, "utf8") <= BASH_MAX_BYTES) {
-    return { text, truncated: false };
-  }
-  const buf = Buffer.from(text, "utf8").subarray(0, BASH_MAX_BYTES);
-  return { text: buf.toString("utf8"), truncated: true };
 }

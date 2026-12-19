@@ -8,7 +8,8 @@ import { router } from "../routes/router";
  * Runs the real app without a terminal: opens a session and takes `STEPS` one
  * by one. Each waits for the screen to show `until`, then types `input` and
  * presses enter; an empty `input` only presses it. `keys` are pressed instead,
- * one after the other, and `quit` closes the app as Ctrl+C does. The first
+ * one after the other, `quit` closes the app as Ctrl+C does, and `crash` ends it
+ * as `kill -9` does. The first
  * prompt is sent by opening the session, as from the home screen; without one
  * the app starts on the home screen. Prints the screen at the end of every
  * step.
@@ -35,6 +36,7 @@ const { prompt, steps } = z
         input: z.string().optional(),
         keys: z.array(keySchema).optional(),
         quit: z.boolean().optional(),
+        crash: z.boolean().optional(),
       }),
     ),
   })
@@ -98,7 +100,7 @@ async function press(key: z.infer<typeof keySchema>) {
   await act(() => Bun.sleep(100));
 }
 
-for (const { until, input, keys = [], quit = false } of steps) {
+for (const { until, input, keys = [], quit = false, crash } of steps) {
   if (!(await waitFor(until))) {
     console.error(`The screen never showed: ${until}`);
     process.exit(1);
@@ -112,6 +114,11 @@ for (const { until, input, keys = [], quit = false } of steps) {
   }
   for (const key of keys) {
     await press(key);
+  }
+  if (crash === true) {
+    process.kill(process.pid, "SIGKILL");
+    // It may take a moment to arrive.
+    await Bun.sleep(5_000);
   }
   if (quit) {
     act(() => screen.renderer.destroy());

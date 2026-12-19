@@ -17,7 +17,7 @@ The project is organized as a Bun workspace with separate apps for the CLI and A
 
 ## Requirements
 
-- Bun 1.3.13 or later.
+- Bun 1.5 or later. (The released CLI runs on Bun 1.3.3 or later.)
 - PostgreSQL, reachable through `DATABASE_URL`.
 - A Clerk application configured for OAuth Authorization Code + PKCE.
 - A Polar workspace with a product and credits meter if you want billing flows to work locally.

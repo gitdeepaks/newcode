@@ -100,4 +100,77 @@ describe("formatToolSummary", () => {
       }),
     ).toBe("[tool: apply_patch] updated a.py, deleted b.py: +3 -1");
   });
+
+  const done = (name: string, input: unknown, output: unknown) =>
+    formatToolSummary({ name, state: "output-available", input, output });
+  const error = {
+    path: "a.ts",
+    line: 1,
+    column: 1,
+    code: "TS2322",
+    message: "Wrong.",
+  };
+
+  test("an edit says how many type errors are in its file, if any", () => {
+    const input = { path: "a.ts", content: "x" };
+    const output = { bytesWritten: 1, created: false, change };
+    expect(
+      done("write_file", input, {
+        ...output,
+        diagnostics: { errors: [error], total: 1 },
+      }),
+    ).toBe("[tool: write_file] a.ts: 40 lines +3 -1, 1 type error");
+    expect(
+      done("write_file", input, {
+        ...output,
+        diagnostics: { errors: [], total: 0 },
+      }),
+    ).toBe("[tool: write_file] a.ts: 40 lines +3 -1");
+  });
+
+  test("a check says what it checked and found", () => {
+    expect(done("diagnostics", {}, { errors: [], total: 0 })).toBe(
+      "[tool: diagnostics] the project: no type errors",
+    );
+    expect(
+      done("diagnostics", { path: "a.ts" }, { errors: [error], total: 33 }),
+    ).toBe("[tool: diagnostics] a.ts: 33 type errors");
+  });
+
+  const bash = { stdout: "", stderr: "", truncated: false, timedOut: false };
+
+  test("a command says how it ended, or that it goes on", () => {
+    const input = { command: "bun dev" };
+    expect(done("bash", input, { ...bash, exitCode: 0 })).toBe(
+      "[tool: bash] bun dev: exit 0",
+    );
+    expect(done("bash", input, { ...bash, exitCode: 143, stopped: true })).toBe(
+      "[tool: bash] bun dev: stopped by you",
+    );
+    expect(
+      done("bash", input, { ...bash, exitCode: null, backgroundId: "1a2b" }),
+    ).toBe("[tool: bash] bun dev: running in the background as 1a2b");
+  });
+
+  test("a read of a background command counts its new lines", () => {
+    const output = { output: "a\nb\n", truncated: false };
+    expect(
+      done(
+        "bash_output",
+        { id: "1a2b" },
+        { ...output, running: true, exitCode: null },
+      ),
+    ).toBe(
+      "[tool: bash_output] background command 1a2b: 2 new lines, still running",
+    );
+    expect(
+      done(
+        "bash_output",
+        { id: "1a2b", stop: true },
+        { ...output, output: "", running: false, exitCode: 143 },
+      ),
+    ).toBe(
+      "[tool: bash_output] background command 1a2b: 0 new lines, exit 143",
+    );
+  });
 });

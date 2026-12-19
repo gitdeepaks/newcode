@@ -1,4 +1,5 @@
 import { getModeConfig, type Mode, type ToolModel, toolsFor } from "../modes";
+import { bash, bashOutput } from "./bash";
 import type { AiToolMap, ToolHandlerMap } from "./definition";
 import {
   defineAiTool,
@@ -6,10 +7,10 @@ import {
   jsonOutput,
   modelOutputFor,
 } from "./definition";
+import { diagnostics } from "./diagnostics-tool";
 import { applyPatch, editFile, multiEdit } from "./edit-tools";
 import { gitCommit, gitPush } from "./git-tools";
 import {
-  bash,
   deleteFile,
   gitDiff,
   gitStatus,
@@ -35,6 +36,8 @@ export const allCodingTools = {
   git_diff: defineAiTool(toolSpecs.git_diff),
   git_commit: defineAiTool(toolSpecs.git_commit),
   git_push: defineAiTool(toolSpecs.git_push),
+  diagnostics: defineAiTool(toolSpecs.diagnostics),
+  bash_output: defineAiTool(toolSpecs.bash_output),
   bash: defineAiTool(toolSpecs.bash),
 } satisfies AiToolMap<typeof toolSpecs>;
 
@@ -52,6 +55,8 @@ export const allCodingToolHandlers = {
   git_diff: defineToolHandler(toolSpecs.git_diff, gitDiff),
   git_commit: defineToolHandler(toolSpecs.git_commit, gitCommit),
   git_push: defineToolHandler(toolSpecs.git_push, gitPush),
+  diagnostics: defineToolHandler(toolSpecs.diagnostics, diagnostics),
+  bash_output: defineToolHandler(toolSpecs.bash_output, bashOutput),
   bash: defineToolHandler(toolSpecs.bash, bash),
 } satisfies ToolHandlerMap<typeof toolSpecs>;
 

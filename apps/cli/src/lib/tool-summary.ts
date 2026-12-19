@@ -3,8 +3,13 @@ import {
   applyPatchOutput,
   bashInput,
   bashOutput,
+  bashOutputInput,
+  bashOutputOutput,
+  type DiagnosticsOutput,
   deleteFileInput,
   deleteFileOutput,
+  diagnosticsInput,
+  diagnosticsReport,
   editFileInput,
   editFileOutput,
   gitCommitInput,
@@ -137,6 +142,15 @@ function formatToolAction(name: string, input: unknown) {
       if (!parsed.success) return "pushing";
       return `pushing ${parsed.data.branch} to ${parsed.data.remote}`;
     }
+    case "diagnostics": {
+      const parsed = diagnosticsInput.safeParse(input);
+      return `type checking ${parsed.data?.path ?? "the project"}`;
+    }
+    case "bash_output": {
+      const parsed = bashOutputInput.safeParse(input);
+      if (!parsed.success) return "reading a background command";
+      return `${parsed.data.stop === true ? "stopping" : "reading"} background command ${parsed.data.id}`;
+    }
     case "bash": {
       const parsed = bashInput.safeParse(input);
       return parsed.success
@@ -162,14 +176,15 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       const parsedOutput = writeFileOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
       const path = parsedInput.success ? `${parsedInput.data.path}: ` : "";
-      const { bytesWritten, created, change } = parsedOutput.data;
+      const { bytesWritten, created, change, diagnostics } = parsedOutput.data;
+      const errors = typeErrors(diagnostics);
       if (change === undefined) {
-        return `${path}${bytesWritten} bytes written`;
+        return `${path}${bytesWritten} bytes written${errors}`;
       }
       const lines = `${change.totalLines} lines`;
       return created
-        ? `${path}new, ${lines}`
-        : `${path}${lines} ${lineCounts(change)}`;
+        ? `${path}new, ${lines}${errors}`
+        : `${path}${lines} ${lineCounts(change)}${errors}`;
     }
     case "edit_file":
     case "multi_edit": {
@@ -177,15 +192,16 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       const parsedOutput = editFileOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
       const path = parsedPath.success ? `${parsedPath.data.path}: ` : "";
-      const { replacements, change } = parsedOutput.data;
+      const { replacements, change, diagnostics } = parsedOutput.data;
+      const errors = typeErrors(diagnostics);
       return change === undefined
-        ? `${path}${replacements} replacements`
-        : `${path}${lineCounts(change)}`;
+        ? `${path}${replacements} replacements${errors}`
+        : `${path}${lineCounts(change)}${errors}`;
     }
     case "apply_patch": {
       const parsedOutput = applyPatchOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
-      const { files } = parsedOutput.data;
+      const { files, diagnostics } = parsedOutput.data;
       const changes = files.flatMap(({ change }) =>
         change === null ? [] : [change],
       );
@@ -194,7 +210,7 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
         linesRemoved: changes.reduce((sum, each) => sum + each.linesRemoved, 0),
       };
       const named = files.map(({ action, path }) => `${action} ${path}`);
-      return `${named.join(", ")}: ${lineCounts(total)}`;
+      return `${named.join(", ")}: ${lineCounts(total)}${typeErrors(diagnostics)}`;
     }
     case "delete_file": {
       const parsedInput = deleteFileInput.safeParse(input);
@@ -247,12 +263,49 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       const command = parsedInput.success
         ? `${truncateCommand(parsedInput.data.command)}: `
         : "";
-      const timeout = parsedOutput.data.timedOut ? ", timed out" : "";
-      return `${command}exit ${parsedOutput.data.exitCode}${timeout}${formatTruncated(parsedOutput.data.truncated)}`;
+      const { exitCode, timedOut, stopped, truncated, backgroundId } =
+        parsedOutput.data;
+      if (backgroundId !== undefined) {
+        return `${command}running in the background as ${backgroundId}`;
+      }
+      const ending =
+        stopped === true
+          ? "stopped by you"
+          : `exit ${exitCode}${timedOut ? ", timed out" : ""}`;
+      return `${command}${ending}${formatTruncated(truncated)}`;
+    }
+    case "diagnostics": {
+      const parsedOutput = diagnosticsReport.safeParse(output);
+      if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
+      const { path } = diagnosticsInput.safeParse(input).data ?? {};
+      return `${path ?? "the project"}: ${errorCount(parsedOutput.data.total)}`;
+    }
+    case "bash_output": {
+      const parsedInput = bashOutputInput.safeParse(input);
+      const parsedOutput = bashOutputOutput.safeParse(output);
+      if (!parsedInput.success || !parsedOutput.success) {
+        return `${formatToolAction(name, input)} done`;
+      }
+      const { running, exitCode, output: text } = parsedOutput.data;
+      const lines = text === "" ? 0 : text.trimEnd().split("\n").length;
+      const ending = running ? "still running" : `exit ${exitCode}`;
+      return `background command ${parsedInput.data.id}: ${lines} new ${lines === 1 ? "line" : "lines"}, ${ending}`;
     }
     default:
       return "done";
   }
+}
+
+/** For the end of an edit's line. A clean file needs no words. */
+function typeErrors(diagnostics: DiagnosticsOutput | undefined) {
+  return diagnostics === undefined || diagnostics.total === 0
+    ? ""
+    : `, ${errorCount(diagnostics.total)}`;
+}
+
+function errorCount(total: number) {
+  if (total === 0) return "no type errors";
+  return `${total} type ${total === 1 ? "error" : "errors"}`;
 }
 
 function lineCounts({

@@ -65,10 +65,20 @@ export function loosen(line: string): string {
   return collapse(plain);
 }
 
+/**
+ * Comparing two lines takes as many steps as their lengths multiplied, on the
+ * thread that draws the screen. Lines longer than this, such as JSONL or
+ * minified code, are alike only when they are the same.
+ */
+const MAX_COMPARED_CHARS = 1_000;
+
 /** How alike two lines are, from 0 to 1. */
 function similarity(a: string, b: string): number {
   const longest = Math.max(a.length, b.length);
-  return longest === 0 ? 1 : 1 - editDistance(a, b) / longest;
+  if (a === b) {
+    return 1;
+  }
+  return longest > MAX_COMPARED_CHARS ? 0 : 1 - editDistance(a, b) / longest;
 }
 
 function editDistance(a: string, b: string): number {
@@ -111,8 +121,9 @@ export function findAnchoredBlocks(
     return [];
   }
   const starts: number[] = [];
-  for (let start = 0; start + wanted.length <= lines.length; start++) {
-    const block = lines.slice(start, start + wanted.length).map(loosen);
+  const loose = lines.map(loosen);
+  for (let start = 0; start + wanted.length <= loose.length; start++) {
+    const block = loose.slice(start, start + wanted.length);
     if (block[0] !== first || block.at(-1) !== last) {
       continue;
     }
@@ -129,6 +140,11 @@ export function findAnchoredBlocks(
   return starts;
 }
 
+/** How much of a line tells whether it is the one the model meant. */
+const CLOSEST_CHARS = 200;
+/** About a third of a second of comparing; the rest isn't looked at. */
+const CLOSEST_MAX_STEPS = 50_000_000;
+
 /** The file's lines most like `search`, for the model to try again. */
 export function closestLines(
   lines: readonly string[],
@@ -139,6 +155,8 @@ export function closestLines(
     return null;
   }
   const wanted = loosen(first);
+  const wantedStart = wanted.slice(0, CLOSEST_CHARS);
+  let steps = 0;
   let best: { index: number; score: number } | null = null;
   for (const [index, line] of lines.entries()) {
     const candidate = loosen(line);
@@ -149,7 +167,12 @@ export function closestLines(
     ) {
       continue;
     }
-    const score = similarity(candidate, wanted);
+    const candidateStart = candidate.slice(0, CLOSEST_CHARS);
+    steps += candidateStart.length * wantedStart.length;
+    if (steps > CLOSEST_MAX_STEPS) {
+      break;
+    }
+    const score = similarity(candidateStart, wantedStart);
     if (score >= CLOSEST_SIMILARITY && (best === null || score > best.score)) {
       best = { index, score };
     }

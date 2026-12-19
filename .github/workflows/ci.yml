@@ -40,10 +40,23 @@ jobs:
         run: bun run lint
 
       - name: Test
-        run: bun test
+        run: bun test --parallel
 
       - name: Build server
         run: bun run build:server
 
       - name: Build CLI
         run: bun run build:cli
+
+      # The oldest Bun the installer and the launcher accept. It has no type
+      # checker, so this shows that edits work without one (ADR-0019).
+      - name: Setup the oldest Bun users may have
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.3
+
+      - name: Test the tools and the built CLI on it
+        run: |
+          test "$(bun --version)" = 1.3.3
+          bun test packages/ai/src/diagnostics packages/ai/src/processes packages/ai/src/tools
+          bun apps/cli/bin/newcode --help

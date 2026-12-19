@@ -17,15 +17,20 @@ import {
   type TokenUsage,
 } from "newcode-ai";
 import {
+  type BackgroundCommands,
   type Checkpoints,
+  createBackgroundCommands,
+  createDiagnostics,
   createFileReads,
   createGuardedRunTool,
   createPermissions,
   createSandbox,
   createTurnChecker,
+  type Diagnostics,
   discoverProjectContext,
   openCheckpoints,
   type PermissionRequest,
+  type Sandbox,
 } from "newcode-ai/client";
 import {
   buildModelContext,
@@ -181,9 +186,24 @@ export async function runAgent(options: RunAgentOptions): Promise<AgentRun> {
     sessionId: options.task.id,
     dir,
   });
+  const sandbox = createSandbox({
+    workspace: options.workDir,
+    enabled: true,
+    cacheDir: join(tmpdir(), "newcode-eval-cache"),
+  });
+  const background = createBackgroundCommands();
+  const diagnostics = createDiagnostics({
+    workspaceRoot: options.workDir,
+    sandbox,
+    // The fixtures are ours, as below.
+    mayRunProjectCode: () => options.runsChecks,
+  });
+  const services = { checkpoints, sandbox, background, diagnostics };
   try {
-    return await runTurns({ ...options, checkpoints });
+    return await runTurns({ ...options, ...services });
   } finally {
+    background.closeAll();
+    diagnostics.close();
     checkpoints.close();
     await rm(dir, { recursive: true, force: true });
   }
@@ -205,7 +225,15 @@ async function runTurns({
   maxOutputTokens,
   runsChecks,
   checkpoints,
-}: RunAgentOptions & { checkpoints: Checkpoints }): Promise<AgentRun> {
+  sandbox,
+  background,
+  diagnostics,
+}: RunAgentOptions & {
+  checkpoints: Checkpoints;
+  sandbox: Sandbox;
+  background: BackgroundCommands;
+  diagnostics: Diagnostics;
+}): Promise<AgentRun> {
   // As the CLI sends it, minus the user's own files: results shouldn't
   // depend on whose machine runs the eval.
   const projectContext = await discoverProjectContext({
@@ -218,11 +246,6 @@ async function runTurns({
     runsChecks,
   });
   // As the user's commands run: in the sandbox where there is one.
-  const sandbox = createSandbox({
-    workspace: workDir,
-    enabled: true,
-    cacheDir: join(tmpdir(), "newcode-eval-cache"),
-  });
   const checker = createTurnChecker({
     workspaceRoot: workDir,
     sandbox,
@@ -250,6 +273,8 @@ async function runTurns({
     mode: task.mode,
     sandbox,
     reads: createFileReads(),
+    background,
+    diagnostics,
     checkpoints,
     permissions: createPermissions({
       workspaceRoot: workDir,
