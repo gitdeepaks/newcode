@@ -24,6 +24,12 @@ import { typescriptServerProvider } from "./typescript-server";
 const NO_SANDBOX: Sandbox = { isOn: false, reason: "tests" };
 const PACKAGE_MODULES = path.resolve(import.meta.dir, "../../node_modules");
 
+const hasServer =
+  process.platform === "darwin" &&
+  (await Bun.file(
+    path.join(PACKAGE_MODULES, ".bin/typescript-language-server"),
+  ).exists());
+
 let base: string;
 let workspace: string;
 
@@ -39,6 +45,33 @@ async function write(name: string, content: string) {
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, content, "utf8");
 }
+
+/** Puts the real language server in the project, as its own packages. */
+async function installServer() {
+  await mkdir(path.join(workspace, "node_modules/.bin"), {
+    recursive: true,
+  });
+  for (const [from, to] of [
+    [Bun.resolveSync("typescript/package.json", import.meta.dir), "typescript"],
+    [
+      path.join(PACKAGE_MODULES, ".bin/typescript-language-server"),
+      ".bin/typescript-language-server",
+    ],
+  ] as const) {
+    const real = await realpath(from);
+    await symlink(
+      to === "typescript" ? path.dirname(real) : real,
+      path.join(workspace, "node_modules", to),
+    );
+  }
+}
+
+const realSandbox = () =>
+  createSandbox({
+    workspace,
+    enabled: true,
+    cacheDir: path.join(base, "cache"),
+  });
 
 function errorIn(name: string, line = 1): FoundError {
   return {
@@ -263,6 +296,64 @@ describe("a check on demand", () => {
   });
 });
 
+// Users may have any Bun from 1.3.3 on. CI also runs this file on that one.
+describe("on a Bun without a type checker", () => {
+  const onOldBun = (sandbox: Sandbox) =>
+    createDiagnostics({
+      workspaceRoot: workspace,
+      sandbox,
+      mayRunProjectCode: () => true,
+      bunVersion: "1.3.3",
+    });
+
+  beforeEach(async () => {
+    await write("tsconfig.json", '{"compilerOptions":{"strict":true}}');
+    await write("a.ts", "export const a: string = 1;\n");
+  });
+
+  test("an edit goes on at once, and nothing of the project's runs", async () => {
+    // What `bun check` means there: the project's own script.
+    await write(
+      "package.json",
+      JSON.stringify({ scripts: { check: `touch ${base}/ran` } }),
+    );
+    const diagnostics = onOldBun(NO_SANDBOX);
+
+    const started = performance.now();
+    for (let edit = 0; edit < 5; edit++) {
+      expect(await diagnostics.afterEdit(["a.ts"])).toBeNull();
+    }
+
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(await Bun.file(path.join(base, "ran")).exists()).toBe(false);
+  });
+
+  test("the diagnostics tool says why it can't check", async () => {
+    await expect(
+      onOldBun(NO_SANDBOX).check(workspace, AbortSignal.timeout(1_000)),
+    ).rejects.toThrow(
+      "type checking needs Bun 1.5 or newer, and this is 1.3.3",
+    );
+  });
+
+  test.skipIf(!hasServer)(
+    "an edit gets its errors from the language server, if there is one",
+    async () => {
+      await installServer();
+      const diagnostics = onOldBun(realSandbox());
+      try {
+        expect(await diagnostics.afterEdit(["a.ts"])).toMatchObject({
+          errors: [{ path: "a.ts", line: 1, code: "TS2322" }],
+          total: 1,
+        });
+      } finally {
+        diagnostics.close();
+      }
+    },
+    30_000,
+  );
+});
+
 /** The same for every provider that checks TypeScript for real. */
 function findsErrors(
   create: () => DiagnosticsProvider,
@@ -397,12 +488,6 @@ describe.skipIf(!hasBunCheck)("bun check", () => {
   });
 });
 
-const hasServer =
-  process.platform === "darwin" &&
-  (await Bun.file(
-    path.join(PACKAGE_MODULES, ".bin/typescript-language-server"),
-  ).exists());
-
 describe("typescript-language-server", () => {
   test.each([
     ["the sandbox", { mayRun: true, says: "needs newcode's sandbox" }],
@@ -428,25 +513,7 @@ describe("typescript-language-server", () => {
   describe.skipIf(!hasServer)("the real one", () => {
     beforeEach(async () => {
       await write("tsconfig.json", '{"compilerOptions":{"strict":true}}');
-      await mkdir(path.join(workspace, "node_modules/.bin"), {
-        recursive: true,
-      });
-      for (const [from, to] of [
-        [
-          Bun.resolveSync("typescript/package.json", import.meta.dir),
-          "typescript",
-        ],
-        [
-          path.join(PACKAGE_MODULES, ".bin/typescript-language-server"),
-          ".bin/typescript-language-server",
-        ],
-      ] as const) {
-        const real = await realpath(from);
-        await symlink(
-          to === "typescript" ? path.dirname(real) : real,
-          path.join(workspace, "node_modules", to),
-        );
-      }
+      await installServer();
     });
 
     findsErrors(
@@ -454,11 +521,7 @@ describe("typescript-language-server", () => {
         typescriptServerProvider({
           workspaceRoot: workspace,
           mayRunProjectCode: () => true,
-          sandbox: createSandbox({
-            workspace,
-            enabled: true,
-            cacheDir: path.join(base, "cache"),
-          }),
+          sandbox: realSandbox(),
         }),
       { timeoutMs: 30_000 },
     );

@@ -4,12 +4,12 @@ import { DialogProvider } from "./components/dialog";
 import { ToastProvider } from "./components/toast";
 import { ModelSelectionProvider } from "./lib/model-selection";
 import { ThemeProvider } from "./lib/theme";
-import { closeToolServices } from "./lib/tool-services";
+import { startToolServices } from "./lib/tool-services";
 import { TuiLayerManagerProvider } from "./lib/tui-layer-manager";
 import { router } from "./routes/router";
 
 export function App() {
-  useEffect(() => closeToolServices, []);
+  useEffect(() => startToolServices(), []);
 
   return (
     <TuiLayerManagerProvider>

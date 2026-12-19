@@ -1,5 +1,5 @@
 /** How long a command gets to end by itself once it is told to. */
-const KILL_AFTER_MS = 1_000;
+export const KILL_AFTER_MS = 1_000;
 
 /** A process group this CLI holds, and ends when it ends itself. */
 export type HeldGroup = {
@@ -19,6 +19,20 @@ export type ProcessGroup = HeldGroup & {
 
 /** Groups still held, so that none outlives the CLI. */
 const held = new Set<number>();
+
+type GroupWatcher = {
+  onHold(id: number): void;
+  onRelease(id: number): void;
+};
+const watchers = new Set<GroupWatcher>();
+
+/** Follows which groups are held. Returns a function that ends it. */
+export function watchGroups(watcher: GroupWatcher): () => void {
+  watchers.add(watcher);
+  return () => {
+    watchers.delete(watcher);
+  };
+}
 
 /**
  * Starts a command in a process group of its own, so that stopping it also
@@ -52,11 +66,19 @@ export function holdGroup(pid: number): HeldGroup {
     process.once("exit", killAll);
   }
   held.add(pid);
+  for (const { onHold } of watchers) {
+    onHold(pid);
+  }
   let killTimer: ReturnType<typeof setTimeout> | undefined;
 
   function release() {
     clearTimeout(killTimer);
-    held.delete(pid);
+    if (!held.delete(pid)) {
+      return;
+    }
+    for (const { onRelease } of watchers) {
+      onRelease(pid);
+    }
     if (held.size === 0) {
       process.off("exit", killAll);
     }
@@ -83,7 +105,7 @@ export function holdGroup(pid: number): HeldGroup {
   };
 }
 
-function signalGroup(pid: number, name: "SIGTERM" | "SIGKILL") {
+export function signalGroup(pid: number, name: "SIGTERM" | "SIGKILL") {
   try {
     // Windows has no process groups.
     process.kill(process.platform === "win32" ? pid : -pid, name);
@@ -95,6 +117,9 @@ function signalGroup(pid: number, name: "SIGTERM" | "SIGKILL") {
 function killAll() {
   for (const pid of held) {
     signalGroup(pid, "SIGKILL");
+    for (const { onRelease } of watchers) {
+      onRelease(pid);
+    }
   }
 }
 

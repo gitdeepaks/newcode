@@ -45,7 +45,9 @@ export function createRunningTools() {
         signal: tool.abort.signal,
         onOutput(text) {
           tool.raw = (tool.raw + text).slice(-KEPT_CHARS);
-          redraw ??= setTimeout(tell, REDRAW_MS);
+          if (redraw === null) {
+            redraw = setTimeout(tell, REDRAW_MS);
+          }
         },
         done() {
           running.delete(toolCallId);

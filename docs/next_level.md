@@ -691,6 +691,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 > - Tested in the real app off-screen (`chat-screen.test.ts`): the live lines, Esc with partial output, a background command ended by quitting, and an edit's type error. Not yet tried by hand in a real terminal.
 > - The new tools and rules cost about 650 tokens of the base prompt, now about 5,450; `BASE_PROMPT_TOKENS` is raised to 5,900.
 > - The repo moved to Bun 1.5.0: `bun check` for every typecheck, and `bun test --parallel`.
+> - After a crash or a `kill -9`, the next start stops the commands that were left running.
 > - The server must be deployed before the CLI, since it declares the new tools.
 
 **Goal:** the agent and the user see results as they happen, and the agent sees errors without being asked.

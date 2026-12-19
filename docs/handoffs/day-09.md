@@ -26,22 +26,24 @@ the edit engine and one in the evals, each fixed with a test:
 
 - **Deploy the server first**: it declares `diagnostics`, `bash_output` and the
   new `bash` input.
-- `packageManager` is now `bun@1.5.0`. CI and the release workflow read it. The
-  server's host may too: check the Bun version in the build log of the deploy.
-- The CLI built by Bun 1.5.0 starts on Bun 1.3.13. It wasn't tried on 1.3.3,
-  the oldest version users may have.
+- `packageManager` is now `bun@1.5.0`. CI, the release workflow and Railway all
+  read it; the user checked Railway's preview build.
+- Users may still have Bun 1.3.3. There, edits report type errors only if the
+  project has `typescript-language-server`, on macOS, with Checks allowed. Say
+  in the release notes that type errors after edits need Bun 1.5. CI runs the
+  tools and the built CLI on 1.3.3.
 
 ## Backlog
 
-1. **`@polar-sh/sdk` is set to `latest`** in `packages/payments`, so a
-   `bun update` moves it from 0.48 to 1.9, a major version. Pin it.
-2. **`@types/bun` is still 1.3 and 1.4.** Moving it needs care because of 1.
-3. **A background command's later changes aren't in `/undo`** (ADR-0019).
-4. **The model can run `diagnostics` right after an edit** that already had the
+1. **`@types/bun` is `latest`** in every package, locked at 1.3 and 1.4. A
+   `bun update` would move it. `@polar-sh/sdk` is pinned to `^0.48.1`; moving
+   to 1.x is a major upgrade of billing code, and a task of its own.
+2. **A background command's later changes aren't in `/undo`** (ADR-0019).
+3. **The model can run `diagnostics` right after an edit** that already had the
    answer. The prompt says not to; Haiku 5.5 still does it at times.
-5. **Haiku 5.5 committed once without being asked** in a `type-error-feedback`
+4. **Haiku 5.5 committed once without being asked** in a `type-error-feedback`
    run. Seen once in 12 runs.
-6. Still open from Day 8: backlog 2 (a partial read counts as a whole one), 4
+5. Still open from Day 8: backlog 2 (a partial read counts as a whole one), 4
    (no scrolling from the keyboard) and 5 (reads are forgotten on restart).
 
 ## Bun 1.5 features left for later

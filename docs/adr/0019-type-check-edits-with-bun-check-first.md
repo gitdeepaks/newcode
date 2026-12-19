@@ -44,7 +44,7 @@ The plan for Day 9 had only the second.
 
 ## Consequences
 
-- Users with a Bun older than 1.5 and no language server get no errors after an edit, as before. newcode still runs on Bun 1.3.3.
+- Users with a Bun older than 1.5 and no language server get no errors after an edit, as before. newcode still runs on Bun 1.3.3, and CI runs the tools and the built CLI on it.
 - Only TypeScript and JavaScript are covered. Another language needs another provider.
 - A file is checked by itself, so errors an edit causes in other files don't show until `diagnostics` or a Check looks at them.
 
@@ -53,4 +53,5 @@ The plan for Day 9 had only the second.
 Also from Day 9: `bash` with `runInBackground` leaves a command running, and `bash_output` reads or stops it.
 
 - It is asked about and held in the Sandbox as any other command. All of them end when the CLI closes.
+- After a crash or a `kill -9`, the next start of newcode stops what was left. While commands run, the CLI keeps a record of them in `~/.local/share/newcode/processes`, one file per CLI, which commands in the Sandbox can't write. It names processes by number and start time, because the system uses numbers again: a group is stopped only if one of its recorded processes is still in it, and only if the CLI that wrote the record is gone. If that can't be told, nothing is stopped. Windows isn't covered.
 - **`/undo` doesn't cover what such a command writes after its call has returned.** A file it changed later counts as changed by someone else, so `/undo` leaves it alone unless the user confirms.

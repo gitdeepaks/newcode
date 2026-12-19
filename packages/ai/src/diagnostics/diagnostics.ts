@@ -38,6 +38,7 @@ export function createDiagnostics({
   workspaceRoot,
   sandbox,
   mayRunProjectCode,
+  bunVersion = Bun.version,
   afterEditMs = AFTER_EDIT_MS,
   providers,
 }: {
@@ -45,13 +46,15 @@ export function createDiagnostics({
   sandbox: Sandbox;
   /** Whether the user lets this project's own code run, as for Checks. */
   mayRunProjectCode: () => boolean;
+  /** The Bun that runs newcode. Before 1.5 it has no type checker. */
+  bunVersion?: string;
   afterEditMs?: number;
   /** In order of preference. TypeScript's when not given. */
   providers?: readonly DiagnosticsProvider[];
 }) {
   const root = realpathSync(workspaceRoot);
   const all = providers ?? [
-    bunCheckProvider({ sandbox }),
+    bunCheckProvider({ sandbox, bunVersion }),
     typescriptServerProvider({
       workspaceRoot: root,
       sandbox,

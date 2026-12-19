@@ -50,6 +50,7 @@ export {
   type Permissions,
 } from "./permissions/permissions";
 export { withheldNames } from "./permissions/shell-env";
+export { recordProcesses, stopLeftovers } from "./processes/leftovers";
 export {
   type DiscoverProjectContextOptions,
   discoverProjectContext,

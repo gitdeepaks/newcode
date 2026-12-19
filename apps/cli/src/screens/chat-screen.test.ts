@@ -91,6 +91,7 @@ type Step = {
   input?: string;
   keys?: ("up" | "down" | "right" | "enter" | "escape" | "delete" | "ctrl+o")[];
   quit?: boolean;
+  crash?: boolean;
 };
 
 /**
@@ -1233,6 +1234,39 @@ test("a command in the background goes on over steps, and quitting ends it", asy
   const last = await beat();
   await Bun.sleep(600);
   expect(await beat()).toBe(last);
+}, 30_000);
+
+test("after a crash, the next start stops the command left in the background", async () => {
+  const beat = () => Bun.file(join(workspace, "beat")).text();
+  const isBeating = async () => {
+    const last = await beat();
+    await Bun.sleep(600);
+    return (await beat()) !== last;
+  };
+  const crashed = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(
+        toolCall("call_1", "bash", {
+          command: "while sleep .1; do date +%s%N>beat; done",
+          runInBackground: true,
+        }),
+      ),
+      says("The server is up"),
+    ],
+    steps: [{ until: "The server is up", crash: true }],
+  });
+  expect(crashed.exitCode).not.toBe(0);
+  expect(await isBeating()).toBe(true);
+
+  const { exitCode } = await runSession({
+    prompt: null,
+    replies: [],
+    steps: [{ until: "Stopped 1 command left running" }],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(await isBeating()).toBe(false);
 }, 30_000);
 
 test.skipIf(!Bun.semver.satisfies(Bun.version, ">=1.5.0"))(
