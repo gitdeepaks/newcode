@@ -1,338 +1,126 @@
 # newcode
 
-Terminal-native AI pair programmer. newcode is a keyboard-first coding agent that runs in your terminal, connects to a Bun/Hono API, persists sessions in PostgreSQL, and meters usage through a credit-based billing backend.
+A coding agent for your terminal. It reads and edits your project, runs commands and checks its own work, and you can undo its file changes.
 
-The project is organized as a Bun workspace with separate apps for the CLI and API, plus shared packages for AI orchestration, persistence, payments, and common types.
+The models are called through the newcode server, which also stores your sessions and counts credits. The tools run on your machine. What you write, and what the agent reads or runs, is sent to the server and the model provider.
 
 ## Highlights
 
-- Interactive terminal UI built with OpenTUI, React 19, and React Router memory routing.
-- Hono API running on Bun with typed RPC access from the CLI.
-- AI SDK 6 integration with Anthropic and OpenAI model support.
-- Build and plan modes with server-controlled tool access.
-- Local workspace tools for reading, editing, searching, deleting, and running commands.
-- Clerk OAuth login from the CLI using Authorization Code + PKCE.
-- PostgreSQL persistence through Prisma 7 and `@prisma/adapter-pg`.
-- Polar-powered credit checkout, balance checks, and usage ingestion.
+- **Undo for every turn.** `/undo`, `/redo` and `/diff` cover the agent's file changes, also those its shell commands made, with or without a git repository.
+- **Checked before it says done.** After a turn that changed files, newcode runs the project's own lint, typecheck and tests, and sends failures back to the agent.
+- **Type errors at once.** An edit to TypeScript or JavaScript comes back to the agent with the file's type errors.
+- **Asks before it destroys.** Commands that delete, discard or reach outside the project need your yes. On macOS they also run in a sandbox.
+- **Live output.** You see commands as they run, can stop them with Esc, and can leave a dev server running in the background.
+- **Costs you can see.** Context, tokens and credits are on screen, and `/budget` caps a session.
 
-## Requirements
+## Install
 
-- Bun 1.5 or later. (The released CLI runs on Bun 1.3.3 or later.)
-- PostgreSQL, reachable through `DATABASE_URL`.
-- A Clerk application configured for OAuth Authorization Code + PKCE.
-- A Polar workspace with a product and credits meter if you want billing flows to work locally.
-- Provider API keys for the models you plan to use, such as Anthropic or OpenAI.
-
-## Apps
-
-### `@newcode/cli`
-
-The terminal application. It renders the chat UI, manages local authentication state, starts the Clerk browser login flow, executes workspace tools on the user's machine, and streams assistant responses through the server.
-
-Useful scripts:
-
-```bash
-bun run dev:cli
-bun run build:cli
-bun run check:cli
-```
-
-The CLI package exposes a `newcode` binary. After building it, you can link it into your shell with Bun. See [Build and Link the CLI](#build-and-link-the-cli).
-
-### `@newcode/server`
-
-The API server. It exposes Hono routes for chat, sessions, payments, and auth-protected resources. It validates requests with Zod, verifies Clerk tokens, checks credit balances, invokes the AI agent, streams UI messages, and persists chat history.
-
-Useful scripts:
-
-```bash
-bun run dev:server
-bun run build:server
-bun run check:server
-```
-
-By default, the server listens on `http://localhost:3000`. Set `PORT` to use a different port.
-
-## Packages
-
-### `newcode-ai`
-
-Shared AI package used by both the server and CLI. It defines model metadata, provider routing, agent instructions, mode configuration, tool schemas, tool runners, and client-side tool-call handling.
-
-Exports:
-
-- `newcode-ai`: shared model, mode, and tool definitions.
-- `newcode-ai/server`: server-side agent and provider setup.
-- `newcode-ai/client`: CLI-side tool execution integration.
-
-### `@newcode/db`
-
-Database package built on Prisma 7, PostgreSQL, and `@prisma/adapter-pg`. It owns the Prisma schema and exports the database client used by the server.
-
-Useful scripts:
-
-```bash
-bun run db:generate
-bun run db:push
-bun run db:deploy
-bun run db:studio
-```
-
-### `@newcode/payments`
-
-Payments and credits package backed by Polar. It loads Polar configuration, creates credit checkouts, reads customer credit balances, and ingests usage events.
-
-### `@newcode/shared`
-
-Shared cross-package types and utilities used where CLI, server, and internal packages need the same definitions.
-
-## Environment
-
-Start by creating a local environment file from the checked-in example:
-
-```bash
-cp .env.example .env
-```
-
-The development scripts load `.env` from the repository root. Keep secrets in `.env`; do not commit them.
-
-`.env.example` documents the required baseline variables:
-
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string used by Prisma. |
-| `ANTHROPIC_API_KEY` | Anthropic API key for Claude models. |
-| `OPENAI_API_KEY` | OpenAI API key for OpenAI models. |
-| `CLERK_FRONTEND_API` | Clerk Frontend API URL used by the CLI OAuth flow. |
-| `CLERK_OAUTH_CLIENT_ID` | OAuth client id used by the CLI login flow. |
-| `CLERK_OAUTH_CLIENT_SECRET` | OAuth client secret placeholder for confidential flows. |
-| `CLERK_OAUTH_REDIRECT_URI` | OAuth redirect URI. Defaults to `http://127.0.0.1:8976/oauth/callback`. |
-| `CLERK_PUBLISHABLE_KEY` | Clerk publishable key used by the server auth middleware. |
-| `CLERK_SECRET_KEY` | Clerk secret key used by the server auth middleware. |
-| `POLAR_ACCESS_TOKEN` | Polar API token. |
-| `POLAR_PRODUCT_ID` | Polar product id for credit checkout. |
-| `POLAR_SERVER` | Polar environment, either `sandbox` or `production`. Defaults to `sandbox`. |
-| `POLAR_CREDITS_METER_ID` | Polar meter id used to read and ingest credits. |
-
-Additional optional variables:
-
-| Variable | Purpose |
-| --- | --- |
-| `PORT` | Server port. Defaults to `3000`. |
-| `SERVER_URL` | CLI API base URL. Defaults to `http://localhost:3000`. |
-| `APP_URL` | Base URL used for Polar checkout success and cancel redirects. Defaults to `http://localhost:3000`. |
-| `XDG_CONFIG_HOME` | Overrides where the CLI stores local auth/config files. |
-
-## Local Development
-
-Install dependencies from the repository root:
-
-```bash
-bun install
-```
-
-Create and fill your `.env` file:
-
-```bash
-cp .env.example .env
-```
-
-Generate Prisma Client and create the tables in your PostgreSQL database:
-
-```bash
-bun run db:generate
-bun run db:deploy
-```
-
-`db:deploy` applies the migrations in `packages/db/prisma/migrations`. If your database was created with `db:push` before migrations existed, mark the first one as applied once, then deploy:
-
-```bash
-(cd packages/db && bunx --bun prisma migrate resolve --applied 0_init)
-bun run db:deploy
-```
-
-Start the API server in one terminal:
-
-```bash
-bun run dev:server
-```
-
-Start the CLI in another terminal:
-
-```bash
-bun run dev:cli
-```
-
-The CLI expects the API at `http://localhost:3000` unless `SERVER_URL` is set. The server expects `DATABASE_URL`, Clerk configuration, model provider keys, and Polar configuration when the corresponding routes are used.
-
-## Build and Link the CLI
-
-Build the CLI bundle from the repository root:
-
-```bash
-bun run build:cli
-```
-
-The package binary points to `apps/cli/bin/newcode`, which imports the built output from `apps/cli/dist`. After building, link the CLI package globally with Bun:
-
-```bash
-bun link --cwd apps/cli
-```
-
-You can then run the CLI from any workspace:
-
-```bash
-newcode
-```
-
-If you change CLI source after linking, rebuild before running the linked binary again:
-
-```bash
-bun run build:cli
-newcode
-```
-
-To remove the global link later:
-
-```bash
-bun unlink @newcode/cli
-```
-
-## Public CLI Install
-
-The public CLI is distributed through GitHub Releases. The installer downloads the correct release tarball for your machine, installs it into `~/.newcode`, and links the `newcode` command into `~/.local/bin`.
-
-The installed CLI requires Bun 1.3.3 or newer on your machine.
-
-Install Bun first if needed:
+You need macOS (Apple silicon or Intel) or Linux (x64), and [Bun](https://bun.sh) 1.3.3 or newer. Bun 1.5 or newer is recommended: type errors after edits need it.
 
 ```bash
 curl -fsSL https://bun.sh/install | bash
 ```
 
-Install the latest `newcode` release:
+Then install the latest release:
 
 ```bash
 curl -fsSL https://github.com/gitdeepaks/newcode/releases/latest/download/install.sh | sh
 ```
 
-If `~/.local/bin` is already in your `PATH`, run:
-
-```bash
-newcode
-```
-
-If your shell cannot find `newcode`, add `~/.local/bin` to your `PATH` and restart your terminal:
-
-```bash
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-For zsh users, persist it with:
+It goes into `~/.newcode`, with the `newcode` command in `~/.local/bin`. If your shell can't find it, add that folder to your `PATH`. For zsh:
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 ```
 
-To install a specific release tag:
+**To upgrade, run the install command again.** newcode doesn't tell you about new versions yet, so look at the [releases](https://github.com/gitdeepaks/newcode/releases). `v0.5.0` fixes a security problem in `v0.2.0` to `v0.4.0`.
+
+To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.2.0/install.sh | NEWCODE_VERSION=v0.2.0 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.5.0/install.sh | NEWCODE_VERSION=v0.5.0 sh
 ```
 
-To reinstall or upgrade later, run the latest install command again.
+## Getting Started
 
-Supported release assets currently follow this naming pattern:
+Start newcode in your project, and sign in with `/login`:
+
+```bash
+cd my-project
+newcode
+```
+
+Type what you want done. `/init` writes an `AGENTS.md` that tells the agent how your project works.
+
+| Key | What it does |
+| --- | --- |
+| Tab | Switch between Build and Plan mode. |
+| Esc | Stop the reply, the running command or the checks. When nothing runs, go back to the home screen. |
+| `@` | Mention a file. |
+| Shift+Enter | Start a new line. |
+| Ctrl+O | Show long diffs in full. |
+| Ctrl+C | Clear the prompt. When it is empty, quit. |
+
+### Modes
+
+| Mode | Purpose |
+| --- | --- |
+| Build | The agent can read, edit and delete files, run commands, commit and push. |
+| Plan | Read-only: the agent investigates and recommends. |
+
+The server gives the agent only the tools of the selected mode.
+
+### Slash Commands
+
+| Command | Description |
+| --- | --- |
+| `/init` | Write an `AGENTS.md` for this project. |
+| `/undo` | Put back the files the agent changed in its last turn. |
+| `/redo` | Take back the last `/undo`, until your next message. |
+| `/revert` | Undo the file changes of a message's turn and every later one. |
+| `/diff` | Show what the last turn changed. |
+| `/permissions` | See and take back what you allowed. |
+| `/new` | Start a new session. |
+| `/sessions` | Browse previous sessions. |
+| `/compact` | Summarize older history to free up context. |
+| `/model` | Pick a model. |
+| `/theme` | Pick a theme. |
+| `/budget` | Cap the session's credits: `/budget 50`, or `/budget off`. |
+| `/usage` | Show your credits and where the last week's went. |
+| `/upgrade` | Buy credits. |
+| `/login`, `/logout` | Sign in or out. |
+| `/exit` | Quit. |
+
+### Models
+
+| Provider | Models |
+| --- | --- |
+| Anthropic | Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5 |
+| OpenAI | GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna |
+
+## Commands and Checks
+
+### Commands
+
+A running command shows its last lines. Esc stops it along with everything it started, and the agent gets the output so far. The agent can also leave a command running, such as a dev server, and read its output later. Quitting newcode stops those too; after a crash, the next start does.
+
+Of long output the agent gets the start and the end, and a temporary file with all of it.
+
+### Checks
+
+When a turn changed files, newcode runs the project's own lint, typecheck and test commands, and shows the result under the reply:
 
 ```text
-newcode-darwin-arm64.tar.gz
-newcode-darwin-x64.tar.gz
-newcode-linux-x64.tar.gz
+✓ Checked: bun run typecheck passed · bun run test: 12 passed. No lint command found.
 ```
 
-## Publishing A CLI Release
+A failure goes back to the agent, which gets two more tries. The commands come from `package.json` scripts, `Makefile` targets, Cargo, Go and pytest.
 
-The simplest release path is the manual GitHub Actions workflow in `.github/workflows/release-cli.yml`.
+They are the project's own code, so newcode asks before the first time in each project, and again when one of the commands changes. Esc skips them. The reasons and limits are in `docs/adr/0015-check-a-turn-before-calling-it-done.md`.
 
-To publish a release:
+### Type errors after edits
 
-1. Write the release notes in `docs/releases/<tag>.md`, merge everything to `master` and wait for CI.
-2. Deploy the server first, and check that it runs that commit. An older server can reject what a newer CLI sends.
-3. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
-4. Fill in:
-   - the tag, like `v0.2.0`
-   - the deployed API URL, like `https://api.example.com`
-   - the Clerk Frontend API URL (`CLERK_FRONTEND_API`) and OAuth client id (`CLERK_OAUTH_CLIENT_ID`) of the instance that the deployed server uses. They end up in the CLI, so they aren't secrets. Never enter the Clerk secret key.
-   - the redirect URI, which is right as it is unless you changed it in Clerk
-5. Run the workflow. Each build starts the packaged CLI before it is uploaded.
-
-The workflow builds and publishes these release assets:
-
-```text
-install.sh
-newcode-darwin-arm64.tar.gz
-newcode-darwin-x64.tar.gz
-newcode-linux-x64.tar.gz
-```
-
-If you want to build a single release tarball locally instead, run this from the repository root:
-
-```bash
-SERVER_URL=<deployed-api-url> CLERK_FRONTEND_API=<url> CLERK_OAUTH_CLIENT_ID=<id> bun run package:cli-release
-```
-
-This writes a platform-specific artifact to `release/`, for example:
-
-```bash
-release/newcode-darwin-arm64.tar.gz
-```
-
-Upload that artifact and `scripts/install.sh` to a GitHub Release for this repository.
-
-The CLI API endpoint is embedded at build time through `SERVER_URL`. The release flow does not require `www.newcodetui.in`; use whichever deployed API URL is active for that release.
-
-## Building and Checking
-
-Run app-specific type checks:
-
-```bash
-bun run check:server
-bun run check:cli
-```
-
-Build app bundles:
-
-```bash
-bun run build:server
-bun run build:cli
-```
-
-Database commands are available from the root workspace:
-
-```bash
-bun run db:generate
-bun run db:push
-bun run db:deploy
-bun run db:studio
-```
-
-## Authentication
-
-The CLI uses Clerk OAuth with PKCE. The default redirect URI is:
-
-```text
-http://127.0.0.1:8976/oauth/callback
-```
-
-Configure the same redirect URI in Clerk and in `.env`. When you run `/login` in the CLI, newcode opens the system browser, receives the callback on localhost, exchanges the code for tokens, and stores local credentials in the CLI config directory.
-
-## Billing
-
-Billing is implemented with Polar credits. A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET_GROSS_MARGIN` in `packages/ai/src/models.ts`), at $0.02 a credit, rounded up to whole credits and charged once when the turn ends. A turn the model never answers costs nothing. The balance limits how long a reply can get, so a turn can start with a few credits; the CLI warns when that limit applies, and says so if it cuts a reply off.
-
-`/budget 50` caps a session at 50 credits, and `/usage` shows the last week's credits by model and session. The reasoning is in `docs/adr/0005-charge-measured-cost-once-per-turn.md`.
-
-For local development, use Polar sandbox credentials and set `POLAR_SERVER=sandbox`.
+With Bun 1.5 or newer, each edit to a TypeScript or JavaScript file tells the agent that file's type errors. On an older Bun this works only on macOS with the sandbox on, if the project has `typescript-language-server` and you allowed its checks. See `docs/adr/0019-type-check-edits-with-bun-check-first.md`.
 
 ## Undoing Changes
 
@@ -342,13 +130,13 @@ For local development, use Polar sandbox credentials and set `POLAR_SERVER=sandb
 
 `/diff` shows what the last turn changed, file by file. From a message, press `d` to see what its turn changed.
 
-**It restores files only.** Commits, installs and migrations the agent ran are not undone. It needs git installed, but works in folders that aren't git repositories.
+**It restores files only.** Commits, installs and migrations the agent ran are not undone. It needs git installed, but works in folders that aren't git repositories. What a background command writes after the agent has moved on isn't covered either.
 
 The snapshots are in `~/.local/share/newcode/checkpoints`, take up to about 1 GB, and never leave your machine. They include small ignored files such as `.env`, so only your user can read the folder. Deleting it is safe. The limits and reasons are in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`.
 
 ## Permissions
 
-newcode asks before the agent runs a command that deletes files, discards work or reaches outside the project, such as `rm`, `git push`, `git reset --hard` or `npm publish`. You can allow it once, for the session or for the project, or say no and tell the agent what to do instead. File edits in the project run without a question, since `/undo` puts them back.
+newcode asks before the agent runs a command that deletes files, discards work or reaches outside the project, such as `rm`, `git push`, `git reset --hard` or `npm publish`. You can allow it once, for the session or for the project, or say no and tell the agent what to do instead. File edits in the project run without a question, since `/undo` puts them back. The agent must have read a file before it can change it, and again if the file changed since, so it can't overwrite what you just saved.
 
 **The questions aren't a sandbox.** They know common commands, and a harmful one that they don't know will run. So will the project's own scripts and tests.
 
@@ -394,39 +182,199 @@ Your `~/.claude/CLAUDE.md` is not read unless you ask for it in `~/.config/newco
 { "readClaudeMd": true }
 ```
 
-## Agent Modes
+## Configuration
 
-newcode supports two agent modes:
+Your settings are in `~/.config/newcode/config.json`, or under `$XDG_CONFIG_HOME` if you set it. newcode never reads them from a project.
 
-| Mode | Purpose |
+| Setting | Purpose |
 | --- | --- |
-| `build` | Allows the agent to inspect, edit, delete, and run commands in the workspace. |
-| `plan` | Read-only investigation mode for analysis and recommendations. |
+| `permissions` | Your own rules for commands and file edits. See [Permissions](#permissions). |
+| `passEnv` | Names of environment variables that commands may see. |
+| `sandbox` | `false` turns the macOS sandbox off. |
+| `readClaudeMd` | `true` lets newcode read `~/.claude/CLAUDE.md`. See [Instruction Files](#instruction-files). |
 
-The CLI sends the selected mode with each chat request, and the server enforces the allowed tool set for that mode.
+The model, the theme and your answers for each project are saved there too.
 
-## Slash Commands
+## Credits
 
-The CLI includes slash commands for common actions:
+You pay with credits. A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET_GROSS_MARGIN` in `packages/ai/src/models.ts`), at $0.02 a credit, rounded up to whole credits and charged once when the turn ends. A turn the model never answers costs nothing. The balance limits how long a reply can get, so a turn can start with a few credits; the CLI warns when that limit applies, and says so if it cuts a reply off.
 
-| Command | Description |
+`/budget 50` caps a session at 50 credits, and `/usage` shows the last week's credits by model and session. The reasoning is in `docs/adr/0005-charge-measured-cost-once-per-turn.md`.
+
+# Development
+
+newcode is a Bun workspace:
+
+| Path | What it is |
 | --- | --- |
-| `/login` | Start Clerk OAuth login. |
-| `/logout` | Revoke tokens and clear local auth state. |
-| `/new` | Start a new session. |
-| `/undo` | Put back the files the agent changed in its last turn. |
-| `/redo` | Take back the last `/undo`, until your next message. |
-| `/revert` | Undo the file changes of a message's turn and every later one. |
-| `/diff` | Show what the last turn changed. |
-| `/permissions` | See and take back what you allowed. |
-| `/compact` | Summarize older history to free up context. |
-| `/budget` | Cap the session's credits: `/budget 50`, or `/budget off`. |
-| `/sessions` | Browse previous sessions. |
-| `/model` | Open the model picker. |
-| `/theme` | Open the theme picker. |
-| `/upgrade` | Open Polar checkout. |
-| `/usage` | Show your credits and where the last week's went. |
-| `/exit` | Quit the CLI. |
+| `apps/cli` | The terminal app: OpenTUI and React 19. Runs the agent's tools. |
+| `apps/server` | The API: Hono on Bun. Checks sign-in and credits, calls the models, streams replies and stores sessions. |
+| `packages/ai` | `newcode-ai`: models, modes, prompts and tools, built on AI SDK 7. `newcode-ai/server` holds the providers and the agent, `newcode-ai/client` runs the tools. |
+| `packages/db` | Prisma 7 on PostgreSQL. |
+| `packages/payments` | Credits, checkout and usage through Polar. |
+| `packages/shared` | Types and helpers used by the others. |
+| `evals` | Measures how often the agent solves real tasks. See `evals/README.md`. |
+
+`AGENTS.md` has the conventions, `GLOSSARY.md` the terms, and `docs/adr/` the decisions and their reasons.
+
+## Requirements
+
+- Bun 1.5 or newer.
+- PostgreSQL.
+- A Clerk application set up for OAuth with Authorization Code and PKCE.
+- An Anthropic or OpenAI API key, for the models you use.
+- A Polar workspace with a product and a credits meter, for billing. Use its sandbox locally (`POLAR_SERVER=sandbox`).
+
+## Setup
+
+Install the dependencies, which also generates the Prisma client:
+
+```bash
+bun install
+```
+
+Copy the example settings and fill them in. Keep secrets in `.env`, and don't commit it:
+
+```bash
+cp .env.example .env
+```
+
+Create the tables:
+
+```bash
+bun run db:deploy
+```
+
+This applies the migrations in `packages/db/prisma/migrations`. If your database was created with `db:push` before migrations existed, mark the first one as applied once, then deploy:
+
+```bash
+(cd packages/db && bunx --bun prisma migrate resolve --applied 0_init)
+bun run db:deploy
+```
+
+Start the server in one terminal, and the CLI in another:
+
+```bash
+bun run dev:server
+bun run dev:cli
+```
+
+The server listens on `http://localhost:3000`, and the CLI looks for it there.
+
+## Environment
+
+The variables in `.env.example`:
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string. |
+| `ANTHROPIC_API_KEY` | Anthropic API key for Claude models. |
+| `OPENAI_API_KEY` | OpenAI API key for OpenAI models. |
+| `CLERK_FRONTEND_API` | Clerk Frontend API URL used by the CLI OAuth flow. |
+| `CLERK_OAUTH_CLIENT_ID` | OAuth client id used by the CLI login flow. |
+| `CLERK_OAUTH_CLIENT_SECRET` | OAuth client secret placeholder for confidential flows. |
+| `CLERK_OAUTH_REDIRECT_URI` | OAuth redirect URI. Defaults to `http://127.0.0.1:8976/oauth/callback`. |
+| `CLERK_PUBLISHABLE_KEY` | Clerk publishable key used by the server auth middleware. |
+| `CLERK_SECRET_KEY` | Clerk secret key used by the server auth middleware. |
+| `POLAR_ACCESS_TOKEN` | Polar API token. |
+| `POLAR_PRODUCT_ID` | Polar product id for credit checkout. |
+| `POLAR_SERVER` | Polar environment, either `sandbox` or `production`. Defaults to `sandbox`. |
+| `POLAR_CREDITS_METER_ID` | Polar meter id used to read and ingest credits. |
+
+Optional:
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Server port. Defaults to `3000`. |
+| `SERVER_URL` | CLI API base URL. Defaults to `http://localhost:3000`. |
+| `APP_URL` | Base URL used for Polar checkout success and cancel redirects. Defaults to `http://localhost:3000`. |
+| `XDG_CONFIG_HOME` | Where the CLI keeps its settings and sign-in, instead of `~/.config`. |
+| `XDG_DATA_HOME` | Where the CLI keeps the `/undo` snapshots, instead of `~/.local/share`. |
+
+### Sign-in
+
+The CLI uses Clerk OAuth with PKCE. The default redirect URI is:
+
+```text
+http://127.0.0.1:8976/oauth/callback
+```
+
+Configure the same redirect URI in Clerk and in `.env`. When you run `/login` in the CLI, newcode opens the system browser, receives the callback on localhost, exchanges the code for tokens, and stores local credentials in the CLI config directory.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `bun run verify` | Typecheck, lint, tests and both builds, as CI does. Run it before a PR. |
+| `bun run check` | Typecheck every app and package. |
+| `bun run lint`, `bun run format` | Check with Biome, or fix. |
+| `bun run test` | Run all tests. For one file: `bun test <path>`. |
+| `bun run build:server`, `bun run build:cli` | Build an app. |
+| `bun run db:generate` | Generate the Prisma client, after a schema change. |
+| `bun run db:deploy` | Apply the migrations. |
+| `bun run db:studio` | Browse the database. |
+| `bun run eval` | Run the evals. They call real models and cost money. |
+
+## Build and Link the CLI
+
+Build the CLI bundle from the repository root:
+
+```bash
+bun run build:cli
+```
+
+The package binary points to `apps/cli/bin/newcode`, which imports the built output from `apps/cli/dist`. After building, link the CLI package globally with Bun:
+
+```bash
+bun link --cwd apps/cli
+```
+
+Then `newcode` starts your build in any folder. Build again after a change. To remove the link:
+
+```bash
+bun unlink @newcode/cli
+```
+
+## Publishing a CLI Release
+
+The simplest release path is the manual GitHub Actions workflow in `.github/workflows/release-cli.yml`.
+
+To publish a release:
+
+1. Write the release notes in `docs/releases/<tag>.md`, merge everything to `master` and wait for CI.
+2. Deploy the server first, and check that it runs that commit. An older server can reject what a newer CLI sends.
+3. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
+4. Fill in:
+   - the tag, like `v0.5.0`
+   - the deployed API URL, like `https://api.example.com`
+   - the Clerk Frontend API URL (`CLERK_FRONTEND_API`) and OAuth client id (`CLERK_OAUTH_CLIENT_ID`) of the instance that the deployed server uses. They end up in the CLI, so they aren't secrets. Never enter the Clerk secret key.
+   - the redirect URI, which is right as it is unless you changed it in Clerk
+5. Run the workflow. Each build starts the packaged CLI before it is uploaded.
+
+The workflow builds and publishes these release assets:
+
+```text
+install.sh
+newcode-darwin-arm64.tar.gz
+newcode-darwin-x64.tar.gz
+newcode-linux-x64.tar.gz
+```
+
+If you want to build a single release tarball locally instead, run this from the repository root:
+
+```bash
+SERVER_URL=<deployed-api-url> CLERK_FRONTEND_API=<url> CLERK_OAUTH_CLIENT_ID=<id> bun run package:cli-release
+```
+
+This writes a platform-specific artifact to `release/`, for example:
+
+```bash
+release/newcode-darwin-arm64.tar.gz
+```
+
+Upload that artifact and `scripts/install.sh` to a GitHub Release for this repository.
+
+The server's address is built into the CLI, from `SERVER_URL`.
 
 ## License
 
