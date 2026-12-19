@@ -12,7 +12,7 @@
     "db:push": "bunx --bun prisma db push",
     "db:deploy": "bunx --bun prisma migrate deploy",
     "db:studio": "bunx --bun prisma studio",
-    "check": "bunx tsc --noEmit"
+    "check": "bun check --no-script"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",

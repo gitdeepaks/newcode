@@ -15,13 +15,15 @@
     "@vscode/ripgrep": "^1.18.0",
     "ai": "^7.1.5",
     "diff": "^9.0.0",
+    "vscode-jsonrpc": "^10.0.2",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-language-server": "^6.1.0"
   },
   "scripts": {
-    "check": "bunx tsc --noEmit"
+    "check": "bun check --no-script"
   }
 }

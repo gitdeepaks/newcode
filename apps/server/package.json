@@ -9,7 +9,7 @@
     "dev": "bun --env-file=../../.env --watch run src/index.ts",
     "start": "bun --env-file=../../.env run src/index.ts",
     "build": "bun build src/index.ts --outdir dist --target bun",
-    "check": "bunx tsc --noEmit"
+    "check": "bun check --no-script"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.120",

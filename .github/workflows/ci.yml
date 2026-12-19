@@ -40,7 +40,7 @@ jobs:
         run: bun run lint
 
       - name: Test
-        run: bun test
+        run: bun test --parallel
 
       - name: Build server
         run: bun run build:server
