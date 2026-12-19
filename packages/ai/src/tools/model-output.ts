@@ -1,5 +1,6 @@
 import type {
   ApplyPatchOutput,
+  DiagnosticsOutput,
   EditFileOutput,
   FileChangeOutput,
   PatchedFile,
@@ -36,7 +37,7 @@ Example:
 Paths are relative to the workspace root, never absolute. Read a file before updating, moving or deleting it in this session: a file you haven't read, or that changed since, is refused. Small differences in whitespace and indentation are tolerated. Nothing is changed unless every section applies.`;
 
 export function describeEdit(output: EditFileOutput): string {
-  const { replacements, matchedBy = [], change } = output;
+  const { replacements, matchedBy = [], change, diagnostics } = output;
   const lines = [
     `Made ${replacements} ${replacements === 1 ? "replacement" : "replacements"}.${change === undefined ? "" : ` The file has ${change.totalLines} lines now.`}`,
   ];
@@ -48,22 +49,57 @@ export function describeEdit(output: EditFileOutput): string {
   if (change !== undefined) {
     lines.push(diffText(change));
   }
-  return lines.join("\n");
+  return withErrors(lines.join("\n"), diagnostics);
 }
 
 export function describeWrite(output: WriteFileOutput): string {
-  const { bytesWritten, created, change } = output;
+  const { bytesWritten, created, change, diagnostics } = output;
   const what =
     created === undefined ? "" : created ? " New file." : " Replaced the file.";
   const lines =
     change === undefined
       ? ""
       : ` ${change.totalLines} lines (+${change.linesAdded} -${change.linesRemoved}).`;
-  return `Wrote ${bytesWritten} bytes.${what}${lines}`;
+  return withErrors(`Wrote ${bytesWritten} bytes.${what}${lines}`, diagnostics);
 }
 
 export function describePatch(output: ApplyPatchOutput): string {
-  return output.files.map(describePatchedFile).join("\n");
+  return withErrors(
+    output.files.map(describePatchedFile).join("\n"),
+    output.diagnostics,
+  );
+}
+
+export function describeDiagnostics({
+  errors,
+  total,
+}: DiagnosticsOutput): string {
+  if (total === 0) {
+    return "No type errors.";
+  }
+  const hidden = total - errors.length;
+  return [
+    `${total} type ${total === 1 ? "error" : "errors"}:`,
+    ...errors.map(
+      ({ path, line, column, code, message }) =>
+        `${path}:${line}:${column} ${code} ${message}`,
+    ),
+    ...(hidden > 0 ? [`and ${hidden} more`] : []),
+  ].join("\n");
+}
+
+/** An edit's text, with the type errors now in the files it changed. */
+function withErrors(
+  text: string,
+  diagnostics: DiagnosticsOutput | undefined,
+): string {
+  if (diagnostics === undefined) {
+    return text;
+  }
+  if (diagnostics.total === 0) {
+    return `${text}\nNo type errors in what you changed.`;
+  }
+  return `${text}\nAfter this edit, here: ${describeDiagnostics(diagnostics)}\nFix those your change caused; some may be older.`;
 }
 
 function describePatchedFile({

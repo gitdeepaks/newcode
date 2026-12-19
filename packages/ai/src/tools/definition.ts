@@ -1,7 +1,9 @@
 import { tool } from "ai";
 import type { z } from "zod";
+import type { Diagnostics } from "../diagnostics/diagnostics";
 import type { FileReads } from "../edits/file-reads";
 import type { Sandbox } from "../sandbox/sandbox";
+import type { BackgroundCommands } from "./background-commands";
 
 export type ToolSpec<TInput = unknown, TOutput = unknown> = {
   description: string;
@@ -27,8 +29,16 @@ export type AiToolMap<TSpecs extends ToolSpecMap> = {
   [K in keyof TSpecs]: unknown;
 };
 
-/** What the user decided that a tool has to know. */
-export type ToolOptions = {
+/** How whoever runs one tool call follows it, and stops it. */
+export type ToolCallWatch = {
+  /** Ends the call early, with what it has so far. */
+  signal?: AbortSignal | undefined;
+  /** What a command prints, as it comes. */
+  onOutput?: ((text: string) => void) | undefined;
+};
+
+/** What a tool has to know besides its input. */
+export type ToolOptions = ToolCallWatch & {
   /** Variables of their environment that `bash` may see, by name. */
   passEnv?: readonly string[];
   /** Where `bash` runs. As it is when not given. */
@@ -38,6 +48,10 @@ export type ToolOptions = {
    * it hasn't seen as it is now. Without it, nothing is checked.
    */
   reads?: FileReads;
+  /** Keeps what `bash` leaves running. Without it, `bash` can't. */
+  background?: BackgroundCommands;
+  /** Finds type errors. Without it, edits don't report any. */
+  diagnostics?: Diagnostics;
 };
 
 export type ToolHandler<TSpec extends ToolSpec> = (

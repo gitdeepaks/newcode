@@ -41,8 +41,10 @@ export const modeRegistry = defineModeRegistry([
       "grep",
       "git_status",
       "git_diff",
+      "diagnostics",
       "git_commit",
       "git_push",
+      "bash_output",
       "bash",
     ] satisfies readonly ToolName[],
   },
@@ -64,6 +66,7 @@ export const modeRegistry = defineModeRegistry([
       "grep",
       "git_status",
       "git_diff",
+      "diagnostics",
     ] satisfies readonly ToolName[],
   },
 ] as const);

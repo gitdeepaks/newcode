@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { bash } from "./bash";
 import { commandOfGitTool, gitCommit, gitPush } from "./git-tools";
-import { bash } from "./runners";
 
 const isMac = process.platform === "darwin";
 

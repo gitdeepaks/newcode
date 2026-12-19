@@ -18,10 +18,13 @@ const CHANGES = {
   grep: "nothing",
   git_status: "nothing",
   git_diff: "nothing",
+  diagnostics: "nothing",
   // The project's hooks run too, and can change files.
   git_commit: "anything",
   git_push: "anything",
   bash: "anything",
+  // What a command left running changes isn't recorded (ADR-0019).
+  bash_output: "nothing",
 } satisfies Record<
   ToolName,
   "nothing" | "its file" | "the files of its patch" | "anything"

@@ -6,6 +6,7 @@ import type {
 } from "ai";
 import { validateUIMessages } from "ai";
 import type { Checkpoints } from "./checkpoints/checkpoints";
+import type { Diagnostics } from "./diagnostics/diagnostics";
 import type { FileReads } from "./edits/file-reads";
 import { messageDataSchemas } from "./message-data";
 import { messageMetadataSchema } from "./message-metadata";
@@ -13,7 +14,9 @@ import { getModeConfig, type Mode } from "./modes";
 import type { Permissions } from "./permissions/permissions";
 import type { Sandbox } from "./sandbox/sandbox";
 import type { CodingAgentUIMessage } from "./server";
-import type { ToolOutput } from "./tools/definition";
+import type { BackgroundCommands } from "./tools/background-commands";
+import type { ToolCallWatch, ToolOutput } from "./tools/definition";
+import { withDiagnostics } from "./tools/diagnostics-tool";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
 import { isToolName, type ToolName, type toolSpecs } from "./tools/specs";
 
@@ -34,6 +37,10 @@ export {
   createTurnChecker,
   type TurnEnd,
 } from "./checks/turn-checker";
+export {
+  createDiagnostics,
+  type Diagnostics,
+} from "./diagnostics/diagnostics";
 export { createFileReads, type FileReads } from "./edits/file-reads";
 export {
   createPermissions,
@@ -48,9 +55,14 @@ export {
   discoverProjectContext,
 } from "./project-context/discover";
 export { createSandbox, type Sandbox } from "./sandbox/sandbox";
+export {
+  type BackgroundCommands,
+  createBackgroundCommands,
+} from "./tools/background-commands";
+export { bash } from "./tools/bash";
+export type { ToolCallWatch } from "./tools/definition";
 export { applyPatch, editFile, multiEdit } from "./tools/edit-tools";
 export {
-  bash,
   deleteFile,
   gitDiff,
   gitStatus,
@@ -66,8 +78,9 @@ export type RunTool = {
   <T extends ToolName>(
     name: T,
     input: unknown,
+    watch?: ToolCallWatch,
   ): Promise<ToolOutput<(typeof toolSpecs)[T]>>;
-  (name: string, input: unknown): Promise<unknown>;
+  (name: string, input: unknown, watch?: ToolCallWatch): Promise<unknown>;
 };
 
 // Capture the canonical (realpath'd) workspace root once at CLI startup.
@@ -78,6 +91,8 @@ export function createRunTool({
   mode,
   sandbox,
   reads,
+  background,
+  diagnostics,
   getPassEnv = () => [],
 }: {
   workspaceRoot: string;
@@ -89,6 +104,10 @@ export function createRunTool({
    * outlives a change of mode, which makes a new `runTool`.
    */
   reads: FileReads;
+  /** Keeps what `bash` leaves running. Whoever makes it closes it. */
+  background?: BackgroundCommands;
+  /** Finds type errors. Whoever makes it closes it. */
+  diagnostics?: Diagnostics;
   /**
    * Variables of the user's environment that `bash` may see, by name. Read for
    * each command, so the user can add one without starting again.
@@ -101,9 +120,18 @@ export function createRunTool({
   function runTool<T extends ToolName>(
     name: T,
     input: unknown,
+    watch?: ToolCallWatch,
   ): Promise<ToolOutput<(typeof toolSpecs)[T]>>;
-  function runTool(name: string, input: unknown): Promise<unknown>;
-  async function runTool(name: string, input: unknown): Promise<unknown> {
+  function runTool(
+    name: string,
+    input: unknown,
+    watch?: ToolCallWatch,
+  ): Promise<unknown>;
+  async function runTool(
+    name: string,
+    input: unknown,
+    watch: ToolCallWatch = {},
+  ): Promise<unknown> {
     if (!isToolName(name)) {
       throw new Error(`Unknown tool: ${name}`);
     }
@@ -117,17 +145,24 @@ export function createRunTool({
       throw new Error(`Tool ${name} is not available in ${mode} mode`);
     }
 
-    return toolHandler(root, input, { passEnv: getPassEnv(), sandbox, reads });
+    return toolHandler(root, input, {
+      ...watch,
+      passEnv: getPassEnv(),
+      sandbox,
+      reads,
+      ...(background === undefined ? {} : { background }),
+      ...(diagnostics === undefined ? {} : { diagnostics }),
+    });
   }
 
   return runTool;
 }
 
 /**
- * Runs the agent's tool calls: asks for permission, then records what the
- * tool changes for `/undo`. The only way to run one for the agent, so that
- * none goes around either. A command leaves the sandbox only where the
- * permissions say so.
+ * Runs the agent's tool calls: asks for permission, records what the tool
+ * changes for `/undo`, then looks for type errors in it. The only way to run
+ * one for the agent, so that none goes around these. A command leaves the
+ * sandbox only where the permissions say so.
  */
 export function createGuardedRunTool({
   checkpoints,
@@ -136,7 +171,8 @@ export function createGuardedRunTool({
 }: Parameters<typeof createRunTool>[0] & {
   checkpoints: Pick<Checkpoints, "record">;
   permissions: Permissions;
-}): (name: string, input: unknown) => Promise<unknown> {
+}): (name: string, input: unknown, watch?: ToolCallWatch) => Promise<unknown> {
+  const workspaceRoot = realpathSync(options.workspaceRoot);
   const inside = createRunTool(options);
   const outside = createRunTool({
     ...options,
@@ -146,15 +182,32 @@ export function createGuardedRunTool({
     options.mode,
   ).allowedTools;
 
-  return async function runGuarded(name, input) {
+  return async function runGuarded(name, input, watch = {}) {
     // A tool this mode lacks is refused by itself; there is nothing to ask.
     // Before recording: what the user saves while deciding is theirs.
     const { outsideSandbox } = allowedTools.includes(name)
       ? await permissions.check(name, input)
       : { outsideSandbox: false };
+    const { signal } = watch;
+    if (signal?.aborted === true) {
+      throw new Error("Not run. The user stopped the turn.");
+    }
     // Only bash leaves: the git tools run their hooks in the sandbox anyway.
     const runTool = outsideSandbox && name === "bash" ? outside : inside;
-    return checkpoints.record(name, input, () => runTool(name, input));
+    const output = await checkpoints.record(name, input, () =>
+      runTool(name, input, watch),
+    );
+    // After recording too: what the user saves meanwhile is theirs.
+    return withDiagnostics(
+      {
+        workspaceRoot,
+        diagnostics: options.diagnostics,
+        signal,
+      },
+      name,
+      input,
+      output,
+    );
   };
 }
 
@@ -177,37 +230,15 @@ export async function validateCodingAgentMessages(
 // `useChat` returns, but we need `onToolCall` *before* it's called — so we
 // take a getter the caller wires to a ref. Standard React pattern.
 export function createOnToolCall<UI_MESSAGE extends UIMessage>({
-  workspaceRoot,
-  mode,
-  sandbox,
-  reads,
-  checkpoints,
-  permissions,
-  getPassEnv = () => [],
+  watchCall,
   getAddToolOutput,
-}: {
-  workspaceRoot: string;
-  mode: Mode;
-  /** Where `bash` runs (ADR-0017). */
-  sandbox: Sandbox;
-  /** What the model has seen of each file this Session. */
-  reads: FileReads;
-  /** Records what the tools change, for `/undo`. */
-  checkpoints: Checkpoints;
-  /** Asked before each tool runs. */
-  permissions: Permissions;
-  getPassEnv?: () => readonly string[];
+  ...options
+}: Parameters<typeof createGuardedRunTool>[0] & {
+  /** Follows a call while it runs, and can stop it. */
+  watchCall?: (toolCallId: string) => ToolCallWatch & { done(): void };
   getAddToolOutput: () => ChatAddToolOutputFunction<UI_MESSAGE>;
 }): ChatOnToolCallCallback<UI_MESSAGE> {
-  const runTool = createGuardedRunTool({
-    workspaceRoot,
-    mode,
-    sandbox,
-    reads,
-    checkpoints,
-    permissions,
-    getPassEnv,
-  });
+  const runTool = createGuardedRunTool(options);
 
   return async function onToolCall({ toolCall }) {
     // Required for type narrowing per AI SDK docs — without this,
@@ -215,8 +246,9 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
     if (toolCall.dynamic) return;
 
     const addToolOutput = getAddToolOutput();
+    const watch = watchCall?.(toolCall.toolCallId);
     try {
-      const output = await runTool(toolCall.toolName, toolCall.input);
+      const output = await runTool(toolCall.toolName, toolCall.input, watch);
       // No await — avoids potential deadlocks per AI SDK guidance.
       addToolOutput({
         tool: toolCall.toolName,
@@ -230,6 +262,8 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
         state: "output-error",
         errorText: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      watch?.done();
     }
   };
 }

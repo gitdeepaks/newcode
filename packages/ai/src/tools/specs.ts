@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   APPLY_PATCH_DESCRIPTION,
+  describeDiagnostics,
   describeEdit,
   describePatch,
   describeWrite,
@@ -54,6 +55,21 @@ export const writeFileInput = z.object({
     .describe("Full file contents to write. Overwrites any existing file."),
 });
 
+/** The type errors found in the Workspace: the first 20, and how many. */
+export const diagnosticsReport = z.object({
+  errors: z.array(
+    z.object({
+      /** From the workspace root. */
+      path: z.string(),
+      line: z.number().int(),
+      column: z.number().int(),
+      code: z.string(),
+      message: z.string(),
+    }),
+  ),
+  total: z.number().int().min(0),
+});
+
 /**
  * What a tool changed in one file. Optional in outputs: Sessions from before
  * it was added have outputs without it, and are still loaded.
@@ -75,6 +91,8 @@ export const writeFileOutput = z.object({
   /** Whether the file is new. */
   created: z.boolean().optional(),
   change: fileChange.optional(),
+  /** Type errors in the changed files; absent if they weren't checked. */
+  diagnostics: diagnosticsReport.optional(),
 });
 
 export type WriteFileInput = z.infer<typeof writeFileInput>;
@@ -138,6 +156,8 @@ export const editFileOutput = z.object({
   /** For each edit, in order. */
   matchedBy: z.array(matchedBy).optional(),
   change: fileChange.optional(),
+  /** Type errors in the changed files; absent if they weren't checked. */
+  diagnostics: diagnosticsReport.optional(),
 });
 
 export type EditFileInput = z.infer<typeof editFileInput>;
@@ -189,6 +209,8 @@ export const patchedFile = z.object({
 
 export const applyPatchOutput = z.object({
   files: z.array(patchedFile),
+  /** Type errors in the changed files; absent if they weren't checked. */
+  diagnostics: diagnosticsReport.optional(),
 });
 
 export type ApplyPatchInput = z.infer<typeof applyPatchInput>;
@@ -332,6 +354,21 @@ export const gitDiffOutput = z.object({
 export type GitDiffInput = z.infer<typeof gitDiffInput>;
 export type GitDiffOutput = z.infer<typeof gitDiffOutput>;
 
+// diagnostics ----------------------------------------------------------------
+
+export const diagnosticsInput = z.object({
+  path: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "A file, or a folder for the whole TypeScript project it is in. Defaults to the workspace root.",
+    ),
+});
+
+export type DiagnosticsInput = z.infer<typeof diagnosticsInput>;
+export type DiagnosticsOutput = z.infer<typeof diagnosticsReport>;
+
 // git_commit and git_push (ADR-0017) ----------------------------------------
 
 export const gitCommitInput = z.object({
@@ -405,14 +442,25 @@ export const bashInput = z.object({
     .describe(
       "Only after the sandbox stopped this command: why it must run outside. The user is always asked.",
     ),
+  runInBackground: z
+    .boolean()
+    .optional()
+    .describe(
+      "Leave the command running and return at once with a `backgroundId`. For what doesn't end by itself, such as a dev server. Has no timeout.",
+    ),
 });
 
 export const bashOutput = z.object({
   stdout: z.string(),
   stderr: z.string(),
-  exitCode: z.number().int(),
+  /** Null for a command left running in the background. */
+  exitCode: z.number().int().nullable(),
   truncated: z.boolean(),
   timedOut: z.boolean(),
+  /** The user stopped it. The output is what it printed up to then. */
+  stopped: z.boolean().optional(),
+  /** What `bash_output` reads a command left running by. */
+  backgroundId: z.string().optional(),
   /**
    * Variables newcode kept from a command that seems to have failed for lack
    * of them. Empty if it isn't clear which.
@@ -422,6 +470,35 @@ export const bashOutput = z.object({
 
 export type BashInput = z.infer<typeof bashInput>;
 export type BashOutput = z.infer<typeof bashOutput>;
+
+// bash_output ----------------------------------------------------------------
+
+export const bashOutputInput = z.object({
+  id: z.string().min(1).describe("The `backgroundId` that bash returned."),
+  waitMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(60_000)
+    .optional()
+    .describe(
+      "If there is nothing new, wait up to this long for output or for the command to end. Defaults to 0.",
+    ),
+  stop: z.boolean().optional().describe("Stop the command."),
+});
+
+export const bashOutputOutput = z.object({
+  /** Stdout and stderr since the last read, as they came. */
+  output: z.string(),
+  running: z.boolean(),
+  /** Null while it runs. */
+  exitCode: z.number().int().nullable(),
+  /** Whether older output was dropped. */
+  truncated: z.boolean(),
+});
+
+export type BashOutputInput = z.infer<typeof bashOutputInput>;
+export type BashOutputOutput = z.infer<typeof bashOutputOutput>;
 
 export const toolSpecs = {
   read_file: {
@@ -505,9 +582,22 @@ export const toolSpecs = {
     inputSchema: gitPushInput,
     outputSchema: gitRunOutput,
   },
+  diagnostics: {
+    description:
+      "Type check a TypeScript file or project. Edits already report the errors in the files they change; use this to find what a change broke in others.",
+    inputSchema: diagnosticsInput,
+    outputSchema: diagnosticsReport,
+    toModelOutput: describeDiagnostics,
+  },
+  bash_output: {
+    description:
+      "Read what a command started with bash's `runInBackground` has printed since the last read, and whether it still runs; or stop it.",
+    inputSchema: bashOutputInput,
+    outputSchema: bashOutputOutput,
+  },
   bash: {
     description:
-      "Run a shell command via `bash -c` from the workspace root. Stdout and stderr are each capped at 64 KB. Where newcode has a sandbox, the command can write only to the workspace, temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent) or other apps. The network is open. Commit and push with git_commit and git_push. If the sandbox stops something else the task needs, run it again with `outsideSandbox`.",
+      "Run a shell command via `bash -c` from the workspace root. Stdout and stderr are each capped at 64 KB. Where newcode has a sandbox, the command can write only to the workspace, temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent) or other apps. The network is open. Commit and push with git_commit and git_push. If the sandbox stops something else the task needs, run it again with `outsideSandbox`. Start servers and watchers with `runInBackground`, never with `&`.",
     inputSchema: bashInput,
     outputSchema: bashOutput,
     // Cache breakpoint placed on the last tool in the set. Anthropic caches

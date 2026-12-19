@@ -79,6 +79,10 @@ const POLICY_RULES: readonly PolicyRule[] = [
     whenRunsChecks: true,
   },
   {
+    text: "An edit's result lists the type errors now in that TypeScript file, so don't check it again. Fix the ones you caused before you go on. Use diagnostics only for other files that depend on what you changed.",
+    requires: ["edit_file", "diagnostics"],
+  },
+  {
     text: "Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.",
     requires: [],
   },
@@ -109,6 +113,10 @@ const POLICY_RULES: readonly PolicyRule[] = [
   {
     text: "Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.",
     requires: ["bash"],
+  },
+  {
+    text: "Start a dev server or a watcher with bash's runInBackground, read it with bash_output, and stop it when you are done with it.",
+    requires: ["bash", "bash_output"],
   },
   {
     text: "newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.",

@@ -24,6 +24,7 @@ test("every shipped task loads", () => {
     "rename-across-files",
     "return-fee",
     "shapes-perimeter",
+    "type-error-feedback",
     "whitespace-edit",
   ]);
 });

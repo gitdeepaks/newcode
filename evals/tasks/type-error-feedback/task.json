@@ -1,0 +1,9 @@
+{
+  "id": "type-error-feedback",
+  "title": "Fix a type error that the edit's own result reports",
+  "prompt": "Add a `total(items: Item[]): string` function to src/receipt.ts. It returns the price of all items in cents, each `cents` times its `count`, as in `675 cents`. Add it up with `sumBy` from src/lists.ts, which takes the items and a function. Don't open src/lists.ts: it is long.",
+  "mode": "build",
+  "testCommand": ["bun", "test"],
+  "targets": ["D9"],
+  "maxRequests": 15
+}
