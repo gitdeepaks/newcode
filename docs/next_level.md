@@ -681,9 +681,9 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 9: Feedback loops: streaming bash and diagnostics ✅ Built
+### Day 9: Feedback loops: streaming bash and diagnostics ✅ Complete
 
-> **Status: built 2026-12-19 on `feat/feedback-loops`, not merged or released.** Where the steps below differ, ADR-0019 wins.
+> **Status: complete (2026-12-19).** Items 1 to 4 merged to `master` in PR #53 (`e2ca5e2`), and long output in PR #54 (`734f36d`). Not released yet. Details in `docs/handoffs/day-09.md`. Where the steps below differ, ADR-0019 wins.
 >
 > - Items 1 to 4 delivered: `bash` shows its last 15 lines while it runs; Esc stops it and all it started (SIGTERM, then SIGKILL after 1 s) and keeps its output; `runInBackground` and `bash_output`; `DiagnosticsProvider` with two adapters; type errors in the result of `edit_file`, `multi_edit`, `write_file` and `apply_patch`; the `diagnostics` tool.
 > - Differs from the plan: `bun check` (new in Bun 1.5) is asked before `typescript-language-server`, because it answers in about 0.1 s, needs nothing installed and runs no project code. The diagnostics live in `packages/ai`, not the CLI, so the evals use them too.
@@ -691,6 +691,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 > - Tested in the real app off-screen (`chat-screen.test.ts`): the live lines, Esc with partial output, a background command ended by quitting, and an edit's type error. Not yet tried by hand in a real terminal.
 > - The new tools and rules cost about 650 tokens of the base prompt, now about 5,450; `BASE_PROMPT_TOKENS` is raised to 5,900.
 > - The repo moved to Bun 1.5.0: `bun check` for every typecheck, and `bun test --parallel`.
+> - Long `bash` output (§2.3) keeps its first and last 32 KB of each stream, and all of it goes to a temporary file the agent can read, so a failure at the end of a long test run reaches it.
 > - After a crash or a `kill -9`, the next start stops the commands that were left running.
 > - The server must be deployed before the CLI, since it declares the new tools.
 
