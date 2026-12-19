@@ -597,7 +597,7 @@ export const toolSpecs = {
   },
   bash: {
     description:
-      "Run a shell command via `bash -c` from the workspace root. Stdout and stderr are each capped at 64 KB. Where newcode has a sandbox, the command can write only to the workspace, temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent) or other apps. The network is open. Commit and push with git_commit and git_push. If the sandbox stops something else the task needs, run it again with `outsideSandbox`. Start servers and watchers with `runInBackground`, never with `&`.",
+      "Run a shell command via `bash -c` from the workspace root. Of long output you get the start and the end, and the path of a file with all of it. Where newcode has a sandbox, the command can write only to the workspace, temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent) or other apps. The network is open. Commit and push with git_commit and git_push. If the sandbox stops something else the task needs, run it again with `outsideSandbox`. Start servers and watchers with `runInBackground`, never with `&`.",
     inputSchema: bashInput,
     outputSchema: bashOutput,
     // Cache breakpoint placed on the last tool in the set. Anthropic caches

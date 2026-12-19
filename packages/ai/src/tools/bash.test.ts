@@ -2,11 +2,15 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createFileReads, createGuardedRunTool } from "../client";
+import { createPermissions } from "../permissions/permissions";
+import { createSandbox } from "../sandbox/sandbox";
 import {
   type BackgroundCommands,
   createBackgroundCommands,
 } from "./background-commands";
 import { bash, bashOutput } from "./bash";
+import { bashOutput as bashOutputSchema } from "./specs";
 
 let workspace: string;
 let background: BackgroundCommands;
@@ -68,14 +72,61 @@ describe("output while a command runs", () => {
     expect(tookMs - firstAt).toBeGreaterThan(400);
   });
 
-  test("keeps 64 KB of each stream, however much there is", async () => {
-    const output = await bash(workspace, {
-      command: "head -c 5000000 /dev/zero | tr '\\0' a; echo problem >&2",
+  test("a failure at the end of a long run reaches the agent, and it can read the rest", async () => {
+    const temp = await mkdtemp(path.join(tmpdir(), "newcode-bash-temp-"));
+    const usual = process.env.TMPDIR;
+    process.env.TMPDIR = temp;
+    const questions: string[] = [];
+    const sandbox = createSandbox({
+      workspace,
+      enabled: true,
+      cacheDir: path.join(workspace, "cache"),
     });
+    const runTool = createGuardedRunTool({
+      workspaceRoot: workspace,
+      mode: "build",
+      sandbox,
+      reads: createFileReads(),
+      checkpoints: { record: (_name, _input, run) => run() },
+      permissions: createPermissions({
+        workspaceRoot: workspace,
+        rules: () => [],
+        ask: async (request) => {
+          questions.push(...request.questions.map(({ text }) => text));
+          return { allow: "once" };
+        },
+        sandboxed: sandbox.isOn,
+      }),
+    });
+    const run = async (command: string) =>
+      bashOutputSchema.parse(await runTool("bash", { command }));
+    try {
+      const output = await run(
+        "seq -f 'passed test %g' 1 60000; echo 'FAILED: checkout'; exit 1",
+      );
 
-    expect(output.stdout).toHaveLength(64 * 1024);
-    expect(output.stderr).toBe("problem\n");
-    expect(output.truncated).toBe(true);
+      expect(output).toMatchObject({ exitCode: 1, truncated: true });
+      expect(output.stdout).toStartWith("passed test 1\n");
+      expect(output.stdout).toEndWith("passed test 60000\nFAILED: checkout\n");
+      expect(output.stdout).not.toContain("passed test 30000\n");
+      expect(output.stdout.length).toBeLessThan(66 * 1024);
+
+      const file = /All output is in (\S+):/.exec(output.stdout)?.[1];
+      questions.length = 0;
+      expect((await run(`grep -n 'test 30000$' ${file}`)).stdout).toBe(
+        "30000:passed test 30000\n",
+      );
+      expect((await run(`wc -l < ${file}`)).stdout.trim()).toBe("60001");
+      // Reading it needs no yes from the user.
+      expect(questions).toEqual([]);
+    } finally {
+      if (usual === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = usual;
+      }
+      await rm(temp, { recursive: true, force: true });
+    }
   });
 });
 

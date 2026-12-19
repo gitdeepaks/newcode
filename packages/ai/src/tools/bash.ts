@@ -4,6 +4,7 @@ import { sandboxNote } from "../sandbox/sandbox";
 import type { BackgroundCommands } from "./background-commands";
 import type { ToolOptions } from "./definition";
 import { gitToolNote } from "./git-tools";
+import { collectOutput } from "./long-output";
 import type {
   BashInput,
   BashOutput,
@@ -12,7 +13,6 @@ import type {
 } from "./specs";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
-const MAX_BYTES = 64 * 1024;
 
 /** How long to watch a background command for failing at once. */
 const BACKGROUND_START_MS = 1_000;
@@ -54,16 +54,16 @@ export async function bash(
     onAbort();
   }
 
-  const kept = { stdout: keepStart(), stderr: keepStart() };
+  const output = collectOutput();
   const shown = { stdout: new TextDecoder(), stderr: new TextDecoder() };
   const reading = readOutput(group, (chunk, stream) => {
-    kept[stream].add(chunk);
+    output.add(chunk, stream);
     onOutput?.(shown[stream].decode(chunk, { stream: true }));
   });
   try {
     const exitCode = await reading.finished;
-    const stdout = kept.stdout.text();
-    const stderr = kept.stderr.text();
+    const stdout = output.text("stdout");
+    const stderr = output.text("stderr");
     // Read again: `stop` changes it while the command runs.
     const how: string = ended;
     const { notes, missing } = explain(
@@ -78,7 +78,7 @@ export async function bash(
         ...notes,
       ]),
       exitCode,
-      truncated: kept.stdout.isCut() || kept.stderr.isCut(),
+      truncated: output.isCut(),
       timedOut: how === "timed out",
       ...(how === "stopped" ? { stopped: true } : {}),
       ...(missing === null ? {} : { missingEnv: missing }),
@@ -93,6 +93,7 @@ export async function bash(
       group.kill();
     }
     await reading.close();
+    output.close();
   }
 }
 
@@ -170,25 +171,4 @@ function explain(
 
 function withNotes(stderr: string, notes: readonly string[]): string {
   return [stderr, ...notes].join("\n");
-}
-
-/** Keeps the first `MAX_BYTES` of a stream, however much comes. */
-function keepStart() {
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  let isCut = false;
-  return {
-    add(chunk: Uint8Array) {
-      const room = MAX_BYTES - bytes;
-      if (chunk.byteLength > room) {
-        isCut = true;
-      }
-      if (room > 0) {
-        chunks.push(chunk.slice(0, room));
-        bytes += Math.min(chunk.byteLength, room);
-      }
-    },
-    text: () => Buffer.concat(chunks).toString("utf8"),
-    isCut: () => isCut,
-  };
 }
