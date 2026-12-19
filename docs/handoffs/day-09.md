@@ -6,7 +6,8 @@ What was built is in the Day 9 status in `docs/next_level.md`; why `bun check` c
 
 ## State
 
-- Merged in PR #53 (`e2ca5e2`) and PR #54 (`734f36d`). No CLI release has it yet.
+- Merged in PR #53 (`e2ca5e2`) and PR #54 (`734f36d`). Released in
+  `v0.5.0` (2026-12-19).
 - Not tried by hand in a real terminal yet. Try: a long `bun test` (live
   lines), Esc during it, a dev server in the background, then quit.
 

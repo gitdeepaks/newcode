@@ -683,7 +683,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ### Day 9: Feedback loops: streaming bash and diagnostics ✅ Complete
 
-> **Status: complete (2026-12-19).** Items 1 to 4 merged to `master` in PR #53 (`e2ca5e2`), and long output in PR #54 (`734f36d`). Not released yet. Details in `docs/handoffs/day-09.md`. Where the steps below differ, ADR-0019 wins.
+> **Status: complete (2026-12-19).** Items 1 to 4 merged to `master` in PR #53 (`e2ca5e2`), and long output in PR #54 (`734f36d`). Released in `v0.5.0` (2026-12-19). Details in `docs/handoffs/day-09.md`. Where the steps below differ, ADR-0019 wins.
 >
 > - Items 1 to 4 delivered: `bash` shows its last 15 lines while it runs; Esc stops it and all it started (SIGTERM, then SIGKILL after 1 s) and keeps its output; `runInBackground` and `bash_output`; `DiagnosticsProvider` with two adapters; type errors in the result of `edit_file`, `multi_edit`, `write_file` and `apply_patch`; the `diagnostics` tool.
 > - Differs from the plan: `bun check` (new in Bun 1.5) is asked before `typescript-language-server`, because it answers in about 0.1 s, needs nothing installed and runs no project code. The diagnostics live in `packages/ai`, not the CLI, so the evals use them too.
@@ -910,7 +910,7 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 16. **Desktop/web client** reusing the same server and RPC.
 17. **Repeated-tool-call detector**: when the agent calls the same tool with the same input 3 times, add a warning to that tool result so the model notices it is looping. In D1.5, Sonnet re-read the same files every 3 requests without noticing.
 18. ~~**Network-error retries and a request timeout**~~: moved into Day 4, item 5 (2026-12-11).
-19. **Built 2026-12-19 (`feat/opt-in-claude-md`)**: `"readClaudeMd": true` in the user's `config.json`, off by default. **Make reading `~/.claude/CLAUDE.md` opt-in. Do this before Day 7's launch-lite, which is deferred until it lands.** In hosted mode D3's project context sends the user's personal Claude Code file to our server and the model provider, which a user installing newcode may not expect. Add a setting, off by default, in newcode's own config (it fits with D6's config files). The user's own config must hold it, because a repo's `newcode.json` is untrusted (D6) and must not be able to turn it on. `~/.config/newcode/AGENTS.md`, which is newcode's own file, stays on by default. Update `discoverProjectContext` (the `~/.claude/CLAUDE.md` fallback) and its test, and say in the README which files are sent.
+19. **Done 2026-12-19 in PR #57 (`fb928ae`), released in `v0.5.0`; launch-lite can start**: `"readClaudeMd": true` in the user's `config.json`, off by default. **Make reading `~/.claude/CLAUDE.md` opt-in. Do this before Day 7's launch-lite, which is deferred until it lands.** In hosted mode D3's project context sends the user's personal Claude Code file to our server and the model provider, which a user installing newcode may not expect. Add a setting, off by default, in newcode's own config (it fits with D6's config files). The user's own config must hold it, because a repo's `newcode.json` is untrusted (D6) and must not be able to turn it on. `~/.config/newcode/AGENTS.md`, which is newcode's own file, stays on by default. Update `discoverProjectContext` (the `~/.claude/CLAUDE.md` fallback) and its test, and say in the README which files are sent.
 
 ---
 
