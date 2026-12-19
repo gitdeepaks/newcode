@@ -386,6 +386,8 @@ With each message, newcode sends the model the instructions that apply, through 
 - the project's `AGENTS.md` (or `CLAUDE.md`) and `.newcode/instructions.md`, from the root of the git repository down to your folder;
 - your own `~/.config/newcode/AGENTS.md`, if you have one.
 
+A file that is a link is read only if it leads to a file in the same repository, or, for your own, in `~/.config/newcode`.
+
 Your `~/.claude/CLAUDE.md` is not read unless you ask for it in `~/.config/newcode/config.json`. It is then used when you have no `~/.config/newcode/AGENTS.md`. A project can't turn this on.
 
 ```json
