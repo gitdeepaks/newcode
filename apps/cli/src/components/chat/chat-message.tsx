@@ -17,6 +17,7 @@ import {
   type Mode,
   undoNoteSchema,
 } from "newcode-ai";
+import { useSyncExternalStore } from "react";
 import {
   type ChecksLine,
   describeChecks,
@@ -26,6 +27,7 @@ import { describeMissingEnv } from "../../lib/env-hint";
 import { getMarkdownSyntaxStyle } from "../../lib/markdown-style";
 import { getModeColor } from "../../lib/mode-style";
 import { describeCutOff, unfinishedToolCall } from "../../lib/reply-cut-off";
+import { runningTools } from "../../lib/running-tools";
 import { useTheme } from "../../lib/theme";
 import { formatToolSummary } from "../../lib/tool-summary";
 import { ToolDiffs } from "./tool-diff";
@@ -403,14 +405,17 @@ function ToolPart({
   switch (part.state) {
     case "input-available":
       return (
-        <ToolLine
-          color={theme.textMuted}
-          summary={formatToolSummary({
-            name,
-            state: part.state,
-            input: part.input,
-          })}
-        />
+        <box flexDirection="column">
+          <ToolLine
+            color={theme.textMuted}
+            summary={formatToolSummary({
+              name,
+              state: part.state,
+              input: part.input,
+            })}
+          />
+          <LiveOutput toolCallId={part.toolCallId} />
+        </box>
       );
     case "output-available":
       return (
@@ -456,6 +461,21 @@ function ToolPart({
         />
       );
   }
+}
+
+/** The last lines a command has printed, while it runs. */
+function LiveOutput({ toolCallId }: { toolCallId: string }) {
+  const theme = useTheme();
+  const tail = useSyncExternalStore(runningTools.subscribe, () =>
+    runningTools.tailOf(toolCallId),
+  );
+  return tail === "" ? null : (
+    <box border={["left"]} borderColor={theme.borderSubtle} paddingLeft={1}>
+      <text fg={theme.textMuted} wrapMode="none" selectable>
+        {tail}
+      </text>
+    </box>
+  );
 }
 
 /** What a failed command seems to miss, and how to share it. */

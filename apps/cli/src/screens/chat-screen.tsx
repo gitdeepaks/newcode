@@ -51,8 +51,10 @@ import { configService } from "../lib/config";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
+import { runningTools } from "../lib/running-tools";
 import { noSandboxWarning, sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
+import { backgroundCommands, diagnostics } from "../lib/tool-services";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { turnEnd } from "../lib/turn-end";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -180,6 +182,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         reads,
         checkpoints,
         permissions,
+        background: backgroundCommands,
+        diagnostics,
+        watchCall: runningTools.watch,
         getPassEnv: configService.getPassEnv,
         getAddToolOutput: () => {
           const fn = addToolOutputRef.current;
@@ -717,6 +722,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
             setRecommendedPrompt("");
             awaitingRecommendedPromptRef.current = false;
             suggestionBaselineMessageIdRef.current = null;
+            // The tool first: the stream ends only after its result.
+            runningTools.stop();
             void stop();
             return true;
           }

@@ -1178,6 +1178,99 @@ test("enter in a menu or a dialog on the home screen opens no chat", async () =>
   expect(startedSessions).toBe(0);
 }, 30_000);
 
+test("a running command shows its last lines, and Esc stops it but keeps its output", async () => {
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(bashCall("call_1", "seq -f line-%g 1 30; sleep 60; touch late")),
+      says("What now", "second reply"),
+    ],
+    steps: [
+      { until: "line-30", keys: ["escape"] },
+      { until: "stopped by you", input: "Go on" },
+      { until: "What now" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  // The first frame with output: the last 15 lines, and none before them.
+  const live = output.slice(0, output.indexOf("stopped by you"));
+  expect(live).toContain("line-16");
+  expect(live).not.toContain("line-15");
+  // Stopping ended the turn: the next request is the user's own.
+  expect(chatRequests).toHaveLength(2);
+  expect(toolOutputsById(chatRequests).call_1).toMatchObject({
+    stdout: expect.stringContaining("line-1\nline-2\n"),
+    stderr: expect.stringContaining("the user stopped this command"),
+    stopped: true,
+  });
+  expect(await Bun.file(join(workspace, "late")).exists()).toBe(false);
+}, 30_000);
+
+test("a command in the background goes on over steps, and quitting ends it", async () => {
+  const { output, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(
+        toolCall("call_1", "bash", {
+          command: "echo listening; while sleep .1; do date +%s%N>beat; done",
+          runInBackground: true,
+        }),
+      ),
+      says("The server is up"),
+    ],
+    steps: [{ until: "The server is up", quit: true }],
+  });
+
+  expect(output).toContain("running in the");
+  expect(toolOutputsById(chatRequests).call_1).toMatchObject({
+    stdout: "listening\n",
+    exitCode: null,
+    backgroundId: expect.any(String),
+  });
+  // `runSession` came back, so the app closed; the command has too.
+  const beat = () => Bun.file(join(workspace, "beat")).text();
+  const last = await beat();
+  await Bun.sleep(600);
+  expect(await beat()).toBe(last);
+}, 30_000);
+
+test.skipIf(!Bun.semver.satisfies(Bun.version, ">=1.5.0"))(
+  "an edit's result has the type error it made, for the model and the user",
+  async () => {
+    await Bun.write(join(workspace, "tsconfig.json"), "{}");
+    await Bun.write(join(workspace, "a.ts"), "export const a: string = 'a';\n");
+    const edit = (id: string, oldString: string, newString: string) =>
+      calls(toolCall(id, "edit_file", { path: "a.ts", oldString, newString }));
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Change a",
+      replies: [
+        calls(toolCall("r1", "read_file", { path: "a.ts" })),
+        edit("e1", "'a'", "1"),
+        edit("e2", "= 1", "= '1'"),
+        calls(toolCall("d1", "diagnostics", {})),
+        says("All done"),
+      ],
+      steps: [{ until: "All done" }],
+    });
+
+    expect(exitCode).toBe(0);
+    expect(output).toContain("a.ts: +1 -1, 1 type error");
+    expect(output).toContain("the project: no type errors");
+    const results = toolOutputsById(chatRequests);
+    expect(results.e1).toMatchObject({
+      diagnostics: {
+        errors: [{ path: "a.ts", line: 1, code: "TS2322" }],
+        total: 1,
+      },
+    });
+    expect(results.e2).toMatchObject({
+      diagnostics: { errors: [], total: 0 },
+    });
+  },
+  30_000,
+);
+
 test("without a sandbox, the session starts with a warning until a message is sent", async () => {
   await mkdir(join(sandbox, "home", "newcode"), { recursive: true });
   await Bun.write(configFile(), JSON.stringify({ sandbox: false }));
