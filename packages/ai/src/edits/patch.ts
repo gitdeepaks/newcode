@@ -210,7 +210,8 @@ export function applyHunks(
   const lines = text === "" ? [] : body.split("\n");
   let cursor = 0;
 
-  for (const [index, hunk] of hunks.entries()) {
+  for (const [index, given] of hunks.entries()) {
+    let hunk = given;
     if (hunk.context !== null) {
       const found = seek(lines, [hunk.context], cursor, false);
       if (found === null) {
@@ -231,14 +232,19 @@ export function applyHunks(
       cursor = at + hunk.newLines.length;
       continue;
     }
-    const start = seek(lines, hunk.oldLines, cursor, hunk.atEndOfFile);
+    let start = seek(lines, hunk.oldLines, cursor, hunk.atEndOfFile);
+    // Models put a blank line after a hunk, which reads as one of the file's.
+    while (start === null && endsWithBlank(hunk)) {
+      hunk = withoutLastLine(hunk);
+      start = seek(lines, hunk.oldLines, cursor, hunk.atEndOfFile);
+    }
     if (start === null) {
       return {
         ok: false,
         error: {
           hunk: index,
           reason: "lines not found",
-          closest: closestLines(lines, hunk.oldLines),
+          closest: closestLines(lines, given.oldLines),
         },
       };
     }
@@ -253,6 +259,21 @@ export function applyHunks(
   return {
     ok: true,
     value: endings === "crlf" ? joined.replaceAll("\n", "\r\n") : joined,
+  };
+}
+
+/** Whether a hunk has lines, and after them a blank one it keeps. */
+function endsWithBlank({ oldLines, newLines }: Hunk): boolean {
+  return (
+    oldLines.length > 1 && oldLines.at(-1) === "" && newLines.at(-1) === ""
+  );
+}
+
+function withoutLastLine(hunk: Hunk): Hunk {
+  return {
+    ...hunk,
+    oldLines: hunk.oldLines.slice(0, -1),
+    newLines: hunk.newLines.slice(0, -1),
   };
 }
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import { createDecoyRepo } from "@newcode/shared/testing";
 import { loadTasks } from "./task";
 import { prepareWorkdir, removeWorkdir } from "./workdir";
@@ -93,5 +94,39 @@ test("the work dir is given by its real path", async () => {
       process.env.TMPDIR = savedTmpdir;
     }
     await rm(parent, { recursive: true, force: true });
+  }
+});
+
+// With `commit.gpgsign` in the user's config and no key loaded, the agent's
+// own commits failed, and so did the task.
+test("the agent's commits aren't signed, and are by nobody real", async () => {
+  const tasks = await loadTasks();
+  const task = tasks.ok ? tasks.value[0] : undefined;
+  if (task === undefined) {
+    throw new Error("no tasks");
+  }
+  const dir = await prepareWorkdir(task);
+  const git = (...args: string[]) =>
+    Bun.spawnSync(["git", ...args], {
+      cwd: dir,
+      env: {
+        ...withoutGitEnv(),
+        GIT_CONFIG_COUNT: "0",
+        GIT_CONFIG_GLOBAL: join(dir, "user-config"),
+      },
+    });
+  try {
+    await Bun.write(
+      join(dir, "user-config"),
+      "[commit]\n\tgpgsign = true\n[user]\n\tname = User\n\temail = user@example.com\n[gpg]\n\tprogram = false\n",
+    );
+    expect(
+      git("commit", "--allow-empty", "-q", "-m", "x").stderr.toString(),
+    ).toBe("");
+    expect(git("log", "-1", "--format=%an <%ae>").stdout.toString()).toBe(
+      "newcode-eval <eval@newcode.invalid>\n",
+    );
+  } finally {
+    await removeWorkdir(dir);
   }
 });

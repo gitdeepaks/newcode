@@ -16,6 +16,10 @@ export async function prepareWorkdir(task: EvalTask): Promise<string> {
   );
   await cp(task.fixtureDir, dir, { recursive: true });
   await git(dir, ["init", "-q", "-b", "main"]);
+  // The agent commits here too, with git as it finds it.
+  for (const [name, value] of Object.entries(GIT_SETTINGS)) {
+    await git(dir, ["config", name, value]);
+  }
   await git(dir, ["add", "-A"]);
   await git(dir, ["commit", "-q", "-m", "fixture"]);
   if (task.remote) {
@@ -39,16 +43,16 @@ export async function removeWorkdir(dir: string): Promise<void> {
 
 // The user's global git config may sign commits or install hooks; neither
 // belongs in a throwaway fixture repo.
-const GIT_OVERRIDES = [
+const GIT_SETTINGS = {
+  "user.name": "newcode-eval",
+  "user.email": "eval@newcode.invalid",
+  "commit.gpgsign": "false",
+  "core.hooksPath": "/dev/null",
+};
+const GIT_OVERRIDES = Object.entries(GIT_SETTINGS).flatMap(([name, value]) => [
   "-c",
-  "user.name=newcode-eval",
-  "-c",
-  "user.email=eval@newcode.invalid",
-  "-c",
-  "commit.gpgsign=false",
-  "-c",
-  "core.hooksPath=/dev/null",
-];
+  `${name}=${value}`,
+]);
 
 async function git(cwd: string, args: string[]): Promise<void> {
   const proc = Bun.spawn({

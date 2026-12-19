@@ -212,4 +212,35 @@ describe("applyHunks", () => {
       },
     });
   });
+
+  test("a blank line after a hunk, which the file doesn't have, is let go", () => {
+    const parsed = parsePatch(
+      [
+        "*** Begin Patch",
+        "*** Update File: a.ts",
+        "@@",
+        " a",
+        "-b",
+        "+B",
+        "",
+        "@@",
+        "-d",
+        "+D",
+        "",
+        "*** End Patch",
+      ].join("\n"),
+    );
+    const [operation] = parsed.ok ? parsed.value : [];
+    const hunks = operation?.kind === "update" ? operation.hunks : [];
+
+    expect(applyHunks("a\nb\nc\nd\n", hunks)).toEqual({
+      ok: true,
+      value: "a\nB\nc\nD\n",
+    });
+    // Where the file has it, it is a line like any other.
+    expect(applyHunks("b\na\nb\n\nd\n\n", hunks)).toEqual({
+      ok: true,
+      value: "b\na\nB\n\nD\n\n",
+    });
+  });
 });
