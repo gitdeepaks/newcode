@@ -90,6 +90,18 @@ _Avoid_: verification, test run (the agent's own `bash` calls are not Checks)
 Where the operating system holds the agent's `bash` commands and the **Checks**: they can write only to the **Workspace**, temporary folders and a cache, can't read secrets, and can't reach other programs or apps. The network is open. A command leaves it only with the user's yes. Not the permission checks, which only read a command before it runs.
 _Avoid_: jail, container, permissions
 
+**Diagnostics**:
+The type errors in the files an edit changed, or in a project, found by the CLI and given to the agent with the edit's result. Not a **Check**: the project's own commands don't run, and the user isn't asked.
+_Avoid_: lint, Check
+
+**Diagnostics Provider**:
+Something that finds **Diagnostics** for a language. The CLI asks each in turn until one can tell.
+_Avoid_: linter, language server (that is one of them)
+
+**Background Command**:
+A command the agent started with `bash` and left running, such as a dev server. It ends when the agent stops it or the CLI closes.
+_Avoid_: daemon, job
+
 **Fix Round**:
 The **Steps** the agent takes after a failed **Check** was sent back to it, in the same **Turn**. At most two per Turn.
 _Avoid_: retry, new Turn

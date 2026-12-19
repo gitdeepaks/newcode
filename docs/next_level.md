@@ -681,7 +681,17 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 9: Feedback loops: streaming bash and diagnostics
+### Day 9: Feedback loops: streaming bash and diagnostics ✅ Built
+
+> **Status: built 2026-12-19 on `feat/feedback-loops`, not merged or released.** Where the steps below differ, ADR-0019 wins.
+>
+> - Items 1 to 4 delivered: `bash` shows its last 15 lines while it runs; Esc stops it and all it started (SIGTERM, then SIGKILL after 1 s) and keeps its output; `runInBackground` and `bash_output`; `DiagnosticsProvider` with two adapters; type errors in the result of `edit_file`, `multi_edit`, `write_file` and `apply_patch`; the `diagnostics` tool.
+> - Differs from the plan: `bun check` (new in Bun 1.5) is asked before `typescript-language-server`, because it answers in about 0.1 s, needs nothing installed and runs no project code. The diagnostics live in `packages/ai`, not the CLI, so the evals use them too.
+> - **Acceptance met** with Haiku 5.5 on the new eval task `type-error-feedback` (2026-12-19, not recorded): in 3 of 5 runs the model made the type error, read it in the edit's result and fixed it in the next step. All 5 passed.
+> - Tested in the real app off-screen (`chat-screen.test.ts`): the live lines, Esc with partial output, a background command ended by quitting, and an edit's type error. Not yet tried by hand in a real terminal.
+> - The new tools and rules cost about 650 tokens of the base prompt, now about 5,450; `BASE_PROMPT_TOKENS` is raised to 5,900.
+> - The repo moved to Bun 1.5.0: `bun check` for every typecheck, and `bun test --parallel`.
+> - The server must be deployed before the CLI, since it declares the new tools.
 
 **Goal:** the agent and the user see results as they happen, and the agent sees errors without being asked.
 
