@@ -16,11 +16,10 @@ import {
 const PROJECT_FILE_CANDIDATES = ["AGENTS.md", "CLAUDE.md"];
 /** Read from every directory as well as the AGENTS.md/CLAUDE.md pick. */
 const NEWCODE_INSTRUCTIONS = join(".newcode", "instructions.md");
-/** User files, relative to the home directory: the first that exists wins. */
-const USER_FILE_CANDIDATES = [
-  join(".config", "newcode", "AGENTS.md"),
-  join(".claude", "CLAUDE.md"),
-];
+/** The user's own file for newcode, relative to the home directory. */
+const USER_FILE = join(".config", "newcode", "AGENTS.md");
+/** Written for another program, so it is read only if the user says so. */
+const CLAUDE_USER_FILE = join(".claude", "CLAUDE.md");
 /** Children listed per directory in the tree before "… N more". */
 const TREE_CHILDREN_PER_DIRECTORY = 12;
 /** Skipped when listing a directory that isn't a git repository. */
@@ -30,6 +29,8 @@ export type DiscoverProjectContextOptions = {
   workspaceRoot: string;
   /** Where user files live; null skips them (the eval runner does). */
   homeDir?: string | null;
+  /** Whether the user lets newcode read and send `~/.claude/CLAUDE.md`. */
+  readClaudeMd?: boolean;
   now?: Date;
 };
 
@@ -38,17 +39,19 @@ export type DiscoverProjectContextOptions = {
  * environment block. Instruction files are `AGENTS.md` (or `CLAUDE.md` in
  * the same directory) and `.newcode/instructions.md` in each directory from
  * the git root down to the workspace, plus the user's
- * `~/.config/newcode/AGENTS.md` (or `~/.claude/CLAUDE.md`). Never throws: a
- * file or command that fails is left out.
+ * `~/.config/newcode/AGENTS.md` (or, with `readClaudeMd`,
+ * `~/.claude/CLAUDE.md`). Never throws: a file or command that fails is left
+ * out.
  */
 export async function discoverProjectContext({
   workspaceRoot,
   homeDir = homedir(),
+  readClaudeMd = false,
   now = new Date(),
 }: DiscoverProjectContextOptions): Promise<ProjectContext> {
   const gitRoot = findGitRoot(workspaceRoot);
   const [instructions, environment] = await Promise.all([
-    discoverInstructions(workspaceRoot, gitRoot, homeDir),
+    discoverInstructions(workspaceRoot, gitRoot, homeDir, readClaudeMd),
     describeEnvironment(workspaceRoot, gitRoot, homeDir, now),
   ]);
   return { instructions, environment };
@@ -58,6 +61,7 @@ async function discoverInstructions(
   workspaceRoot: string,
   gitRoot: string | null,
   homeDir: string | null,
+  readClaudeMd: boolean,
 ): Promise<ProjectInstruction[]> {
   const found: Array<{
     path: string;
@@ -66,7 +70,10 @@ async function discoverInstructions(
   }> = [];
 
   if (homeDir !== null) {
-    const userFile = await readFirst(homeDir, USER_FILE_CANDIDATES);
+    const userFile = await readFirst(
+      homeDir,
+      readClaudeMd ? [USER_FILE, CLAUDE_USER_FILE] : [USER_FILE],
+    );
     if (userFile !== null) {
       found.push({
         path: join("~", userFile.name),

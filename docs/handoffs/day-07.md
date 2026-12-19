@@ -37,11 +37,12 @@ notes of the day. What was built is in the Day 7 status in
 
 ## Backlog
 
-Checked against the code on 2026-12-19; all still open.
+Checked against the code on 2026-12-19; all were still open.
 
 1. **Reading `~/.claude/CLAUDE.md` must become opt-in** (`next_level.md`,
-   backlog 19). It is read by default today, and sent to our server and the
-   model provider. Launch-lite waits for it.
+   backlog 19). It was read by default, and sent to our server and the model
+   provider. Built later that day on `feat/opt-in-claude-md`; launch-lite
+   waits for its merge.
 2. **Launch-lite**: a README section with a GIF each for permissions and undo,
    a demo video of 2 minutes or less, and one public post.
 3. **Edits without git installed** have no `/undo` and still run unasked

@@ -379,6 +379,19 @@ Your own rules go in `~/.config/newcode/config.json`. The last rule that matches
 
 The reasons and limits are in `docs/adr/0016-ask-before-what-cannot-be-undone.md`.
 
+## Instruction Files
+
+With each message, newcode sends the model the instructions that apply, through the newcode server:
+
+- the project's `AGENTS.md` (or `CLAUDE.md`) and `.newcode/instructions.md`, from the root of the git repository down to your folder;
+- your own `~/.config/newcode/AGENTS.md`, if you have one.
+
+Your `~/.claude/CLAUDE.md` is not read unless you ask for it in `~/.config/newcode/config.json`. It is then used when you have no `~/.config/newcode/AGENTS.md`. A project can't turn this on.
+
+```json
+{ "readClaudeMd": true }
+```
+
 ## Agent Modes
 
 newcode supports two agent modes:

@@ -56,6 +56,7 @@ describe("discoverProjectContext instructions", () => {
     const context = await discoverProjectContext({
       workspaceRoot: join(repo, "packages/app"),
       homeDir: home,
+      readClaudeMd: true,
       now: fixedNow,
     });
 
@@ -79,15 +80,18 @@ describe("discoverProjectContext instructions", () => {
     ]);
   });
 
-  test("falls back to ~/.claude/CLAUDE.md for Claude Code users", async () => {
+  test("reads ~/.claude/CLAUDE.md only when the user says so", async () => {
     await put(join(home, ".claude/CLAUDE.md"), "claude user rules");
+    const options = { workspaceRoot: repo, homeDir: home };
 
-    const context = await discoverProjectContext({
-      workspaceRoot: repo,
-      homeDir: home,
+    const byDefault = await discoverProjectContext(options);
+    const allowed = await discoverProjectContext({
+      ...options,
+      readClaudeMd: true,
     });
 
-    expect(context.instructions).toEqual([
+    expect(byDefault.instructions).toEqual([]);
+    expect(allowed.instructions).toEqual([
       {
         path: "~/.claude/CLAUDE.md",
         scope: "user",
@@ -103,6 +107,7 @@ describe("discoverProjectContext instructions", () => {
     const context = await discoverProjectContext({
       workspaceRoot: repo,
       homeDir: null,
+      readClaudeMd: true,
     });
 
     expect(context.instructions).toEqual([]);
