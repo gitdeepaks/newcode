@@ -108,7 +108,7 @@
     "packages/payments": {
       "name": "@newcode/payments",
       "dependencies": {
-        "@polar-sh/sdk": "latest",
+        "@polar-sh/sdk": "^0.48.1",
         "zod": "^4.4.3",
       },
       "devDependencies": {
