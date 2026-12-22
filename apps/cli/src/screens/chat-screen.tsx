@@ -8,7 +8,9 @@ import {
 } from "newcode-ai";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
+import { ChatFooter, chatFooterHeight } from "../components/chat/chat-footer";
 import { ChatTranscript } from "../components/chat/chat-transcript";
+import { todosToShow } from "../components/chat/todo-panel";
 import { ContextMeter } from "../components/context-meter";
 import { PromptTextArea } from "../components/prompt-text-area";
 import { useBalanceNotice } from "../hooks/use-balance-notice";
@@ -25,11 +27,6 @@ import { chatLocationStateSchema } from "../routes/state";
 
 const MAX_CONTENT_WIDTH = 120;
 const HORIZONTAL_PADDING = 4;
-const COMPOSER_HEIGHT = 6;
-const COMPOSER_VERTICAL_PADDING = 1;
-const CHAT_COMPOSER_GAP = 1;
-const SANDBOX_WARNING_HEIGHT = 2;
-const COMPOSER_SHELL_HEIGHT = COMPOSER_HEIGHT + COMPOSER_VERTICAL_PADDING * 2;
 
 export function ChatScreen() {
   const { id: sessionId } = useParams<{ id: string }>();
@@ -171,12 +168,13 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     Math.min(MAX_CONTENT_WIDTH, width - HORIZONTAL_PADDING),
   );
   // Without a sandbox, every Session starts with a warning (ADR-0017).
-  const sandboxWarning = hasSent ? null : noSandboxWarning;
-  const notice = lowBalance ?? sandboxWarning;
-  const gapHeight =
-    notice !== null && notice === sandboxWarning
-      ? SANDBOX_WARNING_HEIGHT
-      : CHAT_COMPOSER_GAP;
+  const notice =
+    lowBalance !== null
+      ? { text: lowBalance, wraps: false }
+      : !hasSent && noSandboxWarning !== null
+        ? { text: noSandboxWarning, wraps: true }
+        : null;
+  const shownTodos = todosToShow(messages, turnOpen);
   const busy = undo.undoing
     ? "Undoing..."
     : session.runningCheck !== null
@@ -196,7 +194,10 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     >
       <ChatTranscript
         width={width}
-        height={Math.max(1, height - COMPOSER_SHELL_HEIGHT - gapHeight)}
+        height={Math.max(
+          1,
+          height - chatFooterHeight({ todos: shownTodos, notice }),
+        )}
         contentWidth={contentWidth}
         messages={messages}
         mode={mode}
@@ -208,36 +209,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         busy={busy}
         onSelectMessage={selectMessage}
       />
-
-      <box
-        height={gapHeight}
-        flexShrink={0}
-        flexDirection="row"
-        justifyContent="center"
-        backgroundColor={theme.bg}
-      >
-        {notice === null ? null : (
-          <box width={contentWidth}>
-            <text
-              fg={theme.warn}
-              wrapMode={notice === lowBalance ? "none" : "word"}
-            >
-              {notice}
-            </text>
-          </box>
-        )}
-      </box>
-
-      <box
+      <ChatFooter
         width={width}
-        height={COMPOSER_SHELL_HEIGHT}
-        flexDirection="row"
-        justifyContent="center"
-        paddingX={2}
-        paddingY={COMPOSER_VERTICAL_PADDING}
-        backgroundColor={theme.bg}
-        overflow="visible"
-        flexShrink={0}
+        contentWidth={contentWidth}
+        todos={shownTodos}
+        notice={notice}
       >
         <PromptTextArea
           width={contentWidth}
@@ -258,7 +234,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           }
           onCommand={handleChatCommand}
         />
-      </box>
+      </ChatFooter>
     </box>
   );
 }

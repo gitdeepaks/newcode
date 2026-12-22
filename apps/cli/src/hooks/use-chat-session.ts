@@ -24,6 +24,7 @@ import { sandbox } from "../lib/sandbox";
 import { backgroundCommands, diagnostics } from "../lib/tool-services";
 import { turnEnd } from "../lib/turn-end";
 import { workspaceRoot } from "../lib/workspace-root";
+import { useAskUser } from "./use-ask-user";
 import { useCompactSession } from "./use-compact-session";
 import { useFileReads } from "./use-file-reads";
 import { usePermissions } from "./use-permissions";
@@ -86,6 +87,7 @@ export function useChatSession({
   );
   const permissions = usePermissions(sessionId);
   const reads = useFileReads(sessionId);
+  const askUser = useAskUser();
 
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
@@ -104,6 +106,7 @@ export function useChatSession({
         permissions,
         background: backgroundCommands,
         diagnostics,
+        askUser,
         watchCall: runningTools.watch,
         getPassEnv: configService.getPassEnv,
         getAddToolOutput: () => {
@@ -112,7 +115,7 @@ export function useChatSession({
           return fn;
         },
       }),
-    [mode, reads, checkpoints, permissions],
+    [mode, reads, checkpoints, permissions, askUser],
   );
 
   const {

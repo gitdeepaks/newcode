@@ -1,9 +1,11 @@
 import { z } from "zod";
 import {
   APPLY_PATCH_DESCRIPTION,
+  describeAnswer,
   describeDiagnostics,
   describeEdit,
   describePatch,
+  describeTodos,
   describeWrite,
 } from "./model-output";
 
@@ -500,6 +502,73 @@ export const bashOutputOutput = z.object({
 export type BashOutputInput = z.infer<typeof bashOutputInput>;
 export type BashOutputOutput = z.infer<typeof bashOutputOutput>;
 
+// todo_write -----------------------------------------------------------------
+
+export const todoStatus = z.enum(["pending", "in_progress", "done"]);
+
+export const todoItem = z.object({
+  content: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("The step, in a few words: what will be true once it is done."),
+  status: todoStatus,
+});
+
+export const todoWriteInput = z.object({
+  todos: z
+    .array(todoItem)
+    .max(30)
+    .describe(
+      "The whole list, in order. It replaces the last one: leave nothing out.",
+    ),
+});
+
+export const todoWriteOutput = z.object({
+  total: z.number().int().min(0),
+  done: z.number().int().min(0),
+  /** The step in progress; the first, if the model marked several. */
+  inProgress: z.string().nullable(),
+});
+
+export type TodoItem = z.infer<typeof todoItem>;
+export type TodoWriteInput = z.infer<typeof todoWriteInput>;
+export type TodoWriteOutput = z.infer<typeof todoWriteOutput>;
+
+// question -------------------------------------------------------------------
+
+export const questionInput = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .describe("One question, as you would ask it in a sentence."),
+  options: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1).describe("The answer, in a few words."),
+        description: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe("What choosing it means, in one line."),
+      }),
+    )
+    .min(2)
+    .max(5)
+    .describe("2 to 5 answers. Put the one you recommend first."),
+});
+
+export const questionOutput = z.object({
+  answer: z.string(),
+  /** Whether the user wrote the answer instead of choosing an option. */
+  custom: z.boolean(),
+});
+
+export type QuestionInput = z.infer<typeof questionInput>;
+export type QuestionOutput = z.infer<typeof questionOutput>;
+
 export const toolSpecs = {
   read_file: {
     description:
@@ -594,6 +663,20 @@ export const toolSpecs = {
       "Read what a command started with bash's `runInBackground` has printed since the last read, and whether it still runs; or stop it.",
     inputSchema: bashOutputInput,
     outputSchema: bashOutputOutput,
+  },
+  todo_write: {
+    description:
+      "Keep a task list the user sees above the prompt. Use it for work of 3 or more steps, or when the user asks for several things: write the list before you start, mark a step in_progress just before you work on it, and done as soon as it is finished. Send the whole list each time; it replaces the last one. Keep one step in_progress at a time. Skip it for a quick change.",
+    inputSchema: todoWriteInput,
+    outputSchema: todoWriteOutput,
+    toModelOutput: describeTodos,
+  },
+  question: {
+    description:
+      "Ask the user a multiple-choice question, and wait for the answer. Use it when the request can mean different things and a wrong guess would waste work: which approach, which behaviour, which of several files. The user can also write an answer of their own. Don't ask what reading the code can tell you, and don't ask whether to go on: go on.",
+    inputSchema: questionInput,
+    outputSchema: questionOutput,
+    toModelOutput: describeAnswer,
   },
   bash: {
     description:

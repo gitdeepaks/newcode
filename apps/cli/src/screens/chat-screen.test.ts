@@ -1372,3 +1372,106 @@ test.skipIf(process.platform !== "darwin")(
   },
   30_000,
 );
+
+const PLAN = [
+  { content: "Read the routes", status: "done" },
+  { content: "Add the fork route", status: "in_progress" },
+  { content: "Test it", status: "pending" },
+];
+
+test("todo_write shows the task list over the composer as it ticks through", async () => {
+  const { output, chatRequests } = await runSession({
+    prompt: "Add a fork route",
+    replies: [
+      calls(toolCall("call_1", "todo_write", { todos: PLAN })),
+      // Held back, so the screen can be seen with the first list.
+      async () => {
+        await Bun.sleep(1_000);
+        return calls(
+          toolCall("call_2", "todo_write", {
+            todos: PLAN.map((todo) => ({ ...todo, status: "done" })),
+          }),
+        );
+      },
+      says("All done"),
+    ],
+    steps: [{ until: "▸ Add the fork route" }, { until: "All done" }],
+  });
+
+  const [first = "", last = ""] = output.split("▸ Add the fork route");
+  expect(first).toContain("Tasks  1 of 3 done");
+  expect(last).toContain("○ Test it");
+  expect(toolOutputsById(chatRequests)).toMatchObject({
+    call_1: { total: 3, done: 1, inProgress: "Add the fork route" },
+    call_2: { total: 3, done: 3, inProgress: null },
+  });
+}, 30_000);
+
+const DATABASE_QUESTION = {
+  question: "Which database should the sessions use?",
+  options: [
+    { label: "Postgres", description: "what the server runs on" },
+    { label: "SQLite", description: "a file, for local mode" },
+  ],
+};
+
+test("question shows its options, and the one chosen goes back to the model", async () => {
+  const { output, chatRequests } = await runSession({
+    prompt: "Store the sessions",
+    replies: [
+      calls(toolCall("call_1", "question", DATABASE_QUESTION)),
+      says("Going with SQLite"),
+    ],
+    steps: [
+      {
+        until: "Which database should the sessions use?",
+        keys: ["down", "down", "enter"],
+      },
+      { until: "Going with SQLite" },
+    ],
+  });
+
+  expect(output).toContain("1. Postgres  what the server runs on");
+  expect(output).toContain("3. Something else");
+  expect(toolOutputsById(chatRequests).call_1).toEqual({
+    answer: "SQLite",
+    custom: false,
+  });
+}, 30_000);
+
+test("an answer of one's own goes back as written, and Esc is no answer", async () => {
+  const written = await runSession({
+    prompt: "Store the sessions",
+    replies: [
+      calls(toolCall("call_1", "question", DATABASE_QUESTION)),
+      says("Going with files"),
+    ],
+    steps: [
+      {
+        until: "Which database should the sessions use?",
+        keys: ["up", "enter"],
+      },
+      { until: "Your answer", input: "JSON files for now" },
+      { until: "Going with files" },
+    ],
+  });
+  expect(toolOutputsById(written.chatRequests).call_1).toEqual({
+    answer: "JSON files for now",
+    custom: true,
+  });
+
+  const closed = await runSession({
+    prompt: "Store the sessions",
+    replies: [
+      calls(toolCall("call_1", "question", DATABASE_QUESTION)),
+      says("I'll pick Postgres"),
+    ],
+    steps: [
+      { until: "Which database should the sessions use?", keys: ["escape"] },
+      { until: "I'll pick Postgres" },
+    ],
+  });
+  expect(toolOutputsById(closed.chatRequests).call_1).toEqual(
+    expect.stringContaining("closed the question without answering"),
+  );
+}, 60_000);
