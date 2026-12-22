@@ -89,7 +89,17 @@ function calls(...toolCalls: UIMessageChunk[]): UIMessageChunk[] {
 type Step = {
   until: string;
   input?: string;
-  keys?: ("up" | "down" | "right" | "enter" | "escape" | "delete" | "ctrl+o")[];
+  keys?: (
+    | "up"
+    | "down"
+    | "right"
+    | "enter"
+    | "escape"
+    | "delete"
+    | "ctrl+o"
+    | "ctrl+d"
+    | "hold ctrl+d"
+  )[];
   quit?: boolean;
   crash?: boolean;
 };
@@ -105,19 +115,22 @@ async function runSession({
   steps,
   args = [],
   env = {},
+  sessions = [],
 }: {
   replies: (UIMessageChunk[] | Response | (() => Promise<UIMessageChunk[]>))[];
   prompt: string | null;
   steps: Step[];
   args?: string[];
   env?: Record<string, string>;
+  /** What /sessions lists, newest first. */
+  sessions?: { id: string; title: string }[];
 }): Promise<{
   output: string;
   exitCode: number;
   chatRequests: string[];
   storedChecks: { messageId: string; checks: unknown }[];
   startedSessions: number;
-  /** Requests to name, rename or fork a session, as "METHOD path body". */
+  /** Requests to name, rename, delete or fork a session, as "METHOD path body". */
   sessionRequests: string[];
 }> {
   const chatRequests: string[] = [];
@@ -129,12 +142,20 @@ async function runSession({
     );
     return Response.json(reply, { status });
   }
+  let listed = sessions;
   let startedSessions = 0;
   const storedChecks: { messageId: string; checks: unknown }[] = [];
   const server = Bun.serve({
     port: 0,
     routes: {
       "/sessions": {
+        GET: () =>
+          Response.json({
+            sessions: listed.map((session) => ({
+              ...session,
+              updatedAt: new Date().toISOString(),
+            })),
+          }),
         POST: () => {
           startedSessions += 1;
           return Response.json({ id: "test-session" }, { status: 201 });
@@ -143,6 +164,10 @@ async function runSession({
       "/sessions/:id/messages": () => Response.json({ messages: [] }),
       "/sessions/:id": {
         PATCH: (request) => logged(request, { title: "renamed" }),
+        DELETE: (request) => {
+          listed = listed.filter(({ id }) => id !== request.params.id);
+          return logged(request, { deleted: true });
+        },
       },
       "/sessions/:id/title": {
         POST: (request) => logged(request, { title: "Named" }),
@@ -1535,6 +1560,65 @@ test("/fork copies up to the message picked, and opens the copy", async () => {
   // The copy is open: this test's server has no history for it.
   const end = output.slice(output.lastIndexOf("Forked into a new session"));
   expect(end).not.toContain("First answer");
+}, 30_000);
+
+const THREE_SESSIONS = [
+  { id: "s1", title: "First one" },
+  { id: "s2", title: "Second one" },
+  { id: "s3", title: "Third one" },
+];
+
+test("in /sessions, ctrl+d twice deletes the session highlighted, and no other", async () => {
+  const { output, sessionRequests } = await runSession({
+    prompt: null,
+    replies: [],
+    sessions: THREE_SESSIONS,
+    steps: [
+      { until: "Press Enter to open chat", input: "/sessions" },
+      { until: "Third one", keys: ["down", "ctrl+d"] },
+      { until: 'ctrl+d again deletes "Second one"', keys: ["ctrl+d"] },
+      { until: "Session deleted" },
+    ],
+  });
+
+  expect(output).toContain("Session deleted");
+  expect(sessionRequests).toEqual(["DELETE /sessions/s2"]);
+}, 30_000);
+
+test("in /sessions, holding ctrl+d deletes nothing", async () => {
+  const { sessionRequests } = await runSession({
+    prompt: null,
+    replies: [],
+    sessions: THREE_SESSIONS,
+    steps: [
+      { until: "Press Enter to open chat", input: "/sessions" },
+      { until: "Third one", keys: ["hold ctrl+d"] },
+      { until: "Third one" },
+    ],
+  });
+
+  expect(sessionRequests).toEqual([]);
+}, 30_000);
+
+test("/export heads the Markdown with the session's title", async () => {
+  await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed it")],
+    sessions: [
+      { id: "other", title: "Another one" },
+      { id: "test-session", title: "Login loop" },
+    ],
+    steps: [
+      { until: "Fixed it", input: "/export" },
+      { until: "Session exported" },
+    ],
+  });
+
+  const markdown = await Bun.file(
+    join(workspace, "newcode-session-test-session.md"),
+  ).text();
+  expect(markdown).toStartWith("# Login loop\n");
+  expect(markdown).toContain("## You\n\nFix the login redirect");
 }, 30_000);
 
 test("/export saves the session as Markdown in the folder, and /export json as JSON", async () => {

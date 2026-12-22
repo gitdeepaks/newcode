@@ -8,7 +8,7 @@ import { TextInputDialog } from "../components/text-input-dialog";
 import { toast } from "../components/toast";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { exportSession } from "../lib/session-export";
-import { forkSession, renameSession } from "../lib/sessions";
+import { fetchSessionTitle, forkSession, renameSession } from "../lib/sessions";
 import { workspaceRoot } from "../lib/workspace-root";
 import type { ChatLocationState } from "../routes/state";
 
@@ -103,6 +103,7 @@ export function useSessionCommands({
     try {
       const path = await exportSession(messages, {
         sessionId,
+        title: format === "md" ? await fetchSessionTitle(sessionId) : null,
         format: format === "json" ? "json" : "markdown",
         folder: workspaceRoot,
       });

@@ -1,11 +1,15 @@
 import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
-import { createElement, useEffect, useState } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import { client } from "../lib/client";
+import { createDeleteKey } from "../lib/delete-key";
 import { deleteSession, renameSession } from "../lib/sessions";
 import { useTheme } from "../lib/theme";
 import { useDialog } from "./dialog";
 import { SearchListDialog } from "./search-list-dialog";
 import { TextInputDialog } from "./text-input-dialog";
+
+/** As much of a title as the warning has room for in 80 columns. */
+const MAX_WARNING_TITLE_CHARS = 36;
 
 type SessionOption = {
   id: string;
@@ -36,6 +40,15 @@ export function SessionDialog({
   const [loading, setLoading] = useState(true);
   /** The session a first Ctrl+D picked: a second one deletes it. */
   const [deleting, setDeleting] = useState<string | null>(null);
+  const removeRef = useRef(remove);
+  removeRef.current = remove;
+  const [deleteKey] = useState(() =>
+    createDeleteKey({
+      remove: (id) => removeRef.current(id),
+      onArmedChange: setDeleting,
+    }),
+  );
+  useEffect(() => () => deleteKey.dispose(), [deleteKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,7 +91,6 @@ export function SessionDialog({
   }, []);
 
   async function remove(id: string) {
-    setDeleting(null);
     if (!(await deleteSession(id))) {
       return;
     }
@@ -106,6 +118,8 @@ export function SessionDialog({
     });
   }
 
+  const deletingLabel = sessionOptions.find(({ id }) => id === deleting)?.label;
+
   return (
     <SearchListDialog
       title="Sessions"
@@ -117,7 +131,7 @@ export function SessionDialog({
       placeholder="Search"
       emptyMessage={loading ? "Loading sessions..." : "No sessions found"}
       footer={
-        deleting === null ? (
+        deletingLabel === undefined ? (
           <text>
             <strong>delete</strong>
             <span fg={theme.textMuted}> ctrl+d </span>
@@ -126,23 +140,17 @@ export function SessionDialog({
           </text>
         ) : (
           <text fg={theme.warn}>
-            ctrl+d again deletes it and its history; this can't be undone
+            {`ctrl+d again deletes "${shorten(deletingLabel)}" for good`}
           </text>
         )
       }
-      onActiveOptionChange={({ id }) =>
-        setDeleting((armed) => (armed === id ? armed : null))
-      }
+      onActiveOptionChange={({ id }) => deleteKey.moveTo(id)}
       onOptionKey={(key, option) => {
         if (!key.ctrl) {
           return false;
         }
         if (key.name === "d") {
-          if (deleting === option.id) {
-            void remove(option.id);
-          } else {
-            setDeleting(option.id);
-          }
+          deleteKey.press(option.id, { repeated: key.repeated === true });
           return true;
         }
         if (key.name === "r") {
@@ -154,6 +162,13 @@ export function SessionDialog({
       onOptionSelect={(option) => onSessionSelect?.(option.id)}
     />
   );
+}
+
+function shorten(title: string): string {
+  const line = title.replace(/\s+/g, " ").trim();
+  return line.length > MAX_WARNING_TITLE_CHARS
+    ? `${line.slice(0, MAX_WARNING_TITLE_CHARS - 1)}…`
+    : line;
 }
 
 function formatSessionGroup(date: Date) {

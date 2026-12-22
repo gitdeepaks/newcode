@@ -1,6 +1,9 @@
 import { toast } from "../components/toast";
 import { client } from "./client";
 
+/** An export without the title is better than one that waits for it. */
+const TITLE_TIMEOUT_MS = 3_000;
+
 /** Gives a session a name of the user's own. Says how it went. */
 export async function renameSession(
   id: string,
@@ -16,6 +19,25 @@ export async function renameSession(
     }
     return res;
   });
+}
+
+/**
+ * What a session is called in /sessions. Null if the server can't say, or
+ * has no title for it.
+ */
+export async function fetchSessionTitle(id: string): Promise<string | null> {
+  try {
+    const res = await client.sessions.$get(undefined, {
+      init: { signal: AbortSignal.timeout(TITLE_TIMEOUT_MS) },
+    });
+    if (!res.ok) {
+      return null;
+    }
+    const { sessions } = await res.json();
+    return sessions.find((session) => session.id === id)?.title ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Deletes a session and its history. Says how it went. */

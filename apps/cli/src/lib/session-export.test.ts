@@ -44,6 +44,7 @@ const MESSAGES: CodingAgentUIMessage[] = [
 
 const AT = {
   sessionId: "session-1",
+  title: null,
   exportedAt: new Date("2026-12-22T09:00:00Z"),
 };
 
@@ -67,14 +68,26 @@ Fixed: the redirect now checks the session.
 `);
 });
 
+test("the title heads the Markdown, or else the first prompt", () => {
+  const heading = (title: string | null) =>
+    sessionMarkdown(MESSAGES, { ...AT, title }).split("\n")[0];
+
+  expect(heading("Login loop")).toBe("# Login loop");
+  expect(heading("Login loop\nand more")).toBe("# Login loop");
+  expect(heading("  ")).toBe("# Fix the login redirect");
+  expect(heading(null)).toBe("# Fix the login redirect");
+});
+
 test("an export goes in the folder, and another of the same session replaces it", async () => {
   const path = await exportSession(MESSAGES, {
     sessionId: "session-1",
+    title: null,
     format: "json",
     folder,
   });
   await exportSession(MESSAGES.slice(0, 1), {
     sessionId: "session-1",
+    title: null,
     format: "json",
     folder,
   });

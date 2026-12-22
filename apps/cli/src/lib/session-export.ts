@@ -14,19 +14,27 @@ export type ExportFormat = "markdown" | "json";
  */
 export function sessionMarkdown(
   messages: readonly CodingAgentUIMessage[],
-  { sessionId, exportedAt }: { sessionId: string; exportedAt: Date },
+  {
+    sessionId,
+    title,
+    exportedAt,
+  }: { sessionId: string; title: string | null; exportedAt: Date },
 ): string {
   const firstPrompt = messages
     .find(({ role }) => role === "user")
-    ?.parts.find((part) => part.type === "text")
-    ?.text.trim()
-    .split("\n")[0];
+    ?.parts.find((part) => part.type === "text")?.text;
+  const heading =
+    firstLine(title) || firstLine(firstPrompt) || "newcode session";
   const sections = [
-    `# ${firstPrompt === undefined || firstPrompt === "" ? "newcode session" : firstPrompt}`,
+    `# ${heading}`,
     `Exported from newcode on ${exportedAt.toISOString().slice(0, 10)}. Session \`${sessionId}\`.`,
     ...messages.map(messageMarkdown),
   ];
   return `${sections.join("\n\n")}\n`;
+}
+
+function firstLine(text: string | null | undefined): string {
+  return text?.trim().split("\n")[0]?.trim() ?? "";
 }
 
 function messageMarkdown(message: CodingAgentUIMessage): string {
@@ -98,11 +106,18 @@ export async function exportSession(
   messages: readonly CodingAgentUIMessage[],
   {
     sessionId,
+    title,
     format,
     folder,
-  }: { sessionId: string; format: ExportFormat; folder: string },
+  }: {
+    sessionId: string;
+    /** The Markdown's heading; without one, it is the first prompt. */
+    title: string | null;
+    format: ExportFormat;
+    folder: string;
+  },
 ): Promise<string> {
-  const options = { sessionId, exportedAt: new Date() };
+  const options = { sessionId, title, exportedAt: new Date() };
   const path = join(
     folder,
     `newcode-session-${sessionId.slice(0, 12)}.${format === "json" ? "json" : "md"}`,
