@@ -6,6 +6,7 @@ import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
 import { chatErrorStatus } from "../lib/chat-stream";
 import { forkSession, MAX_TITLE_CHARS } from "../lib/fork-session";
+import { deleteSession, liveSession, writeIfLive } from "../lib/live-session";
 import { fromDbMode } from "../lib/mode-mapping";
 import { withReplyLabels } from "../lib/reply-labels";
 import {
@@ -41,7 +42,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
 
     const sessions = await prisma.session.findMany({
       // Opening a chat makes a session, also if nothing is ever sent in it.
-      where: { userId, messages: { some: {} } },
+      where: { userId, deletedAt: null, messages: { some: {} } },
       orderBy: { updatedAt: "desc" },
       select: { id: true, updatedAt: true, ...SESSION_TITLE_SELECT },
     });
@@ -68,7 +69,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
       const { id } = c.req.valid("param");
       const { title } = c.req.valid("json");
       const { count } = await prisma.session.updateMany({
-        where: { id, userId: c.get("userId") },
+        where: liveSession(id, c.get("userId")),
         data: { title },
       });
       if (count === 0) {
@@ -79,11 +80,8 @@ export const sessionRoutes = new Hono<AuthVariables>()
   )
   .delete("/:id", zValidator("param", sessionParamSchema), async (c) => {
     const { id } = c.req.valid("param");
-    // Its messages, turns and usage go with it; its forks stay.
-    const { count } = await prisma.session.deleteMany({
-      where: { id, userId: c.get("userId") },
-    });
-    if (count === 0) {
+    // Its messages go; its turns and usage stay to be charged, and its forks.
+    if (!(await deleteSession(id, c.get("userId")))) {
       return c.json({ error: "Session not found" }, 404);
     }
     return c.json({ deleted: true }, 200);
@@ -126,7 +124,9 @@ export const sessionRoutes = new Hono<AuthVariables>()
     const { id } = c.req.valid("param");
     const userId = c.get("userId");
 
-    const session = await prisma.session.findFirst({ where: { id, userId } });
+    const session = await prisma.session.findFirst({
+      where: liveSession(id, userId),
+    });
     if (!session) {
       return c.json({ error: "Session not found" }, 404);
     }
@@ -169,7 +169,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
         where: {
           id: messageId,
           role: MessageRole.assistant,
-          session: { id, userId: c.get("userId") },
+          session: liveSession(id, c.get("userId")),
         },
         select: { payload: true },
       });
@@ -177,25 +177,30 @@ export const sessionRoutes = new Hono<AuthVariables>()
       if (!payload.success) {
         return c.json({ error: "Reply not found" }, 404);
       }
-      await prisma.message.update({
-        where: { id: messageId },
-        data: {
-          payload: toJsonPayload({
-            ...payload.data,
-            parts: [
-              ...payload.data.parts,
-              { type: "data-checks", data: c.req.valid("json") },
-            ],
-          }),
-        },
-      });
+      const stored = await writeIfLive(id, (db) =>
+        db.message.update({
+          where: { id: messageId },
+          data: {
+            payload: toJsonPayload({
+              ...payload.data,
+              parts: [
+                ...payload.data.parts,
+                { type: "data-checks", data: c.req.valid("json") },
+              ],
+            }),
+          },
+        }),
+      );
+      if (stored === null) {
+        return c.json({ error: "Reply not found" }, 404);
+      }
       return c.json({ stored: true }, 200);
     },
   )
   .get("/:id/budget", zValidator("param", sessionParamSchema), async (c) => {
     const { id } = c.req.valid("param");
     const session = await prisma.session.findFirst({
-      where: { id, userId: c.get("userId") },
+      where: liveSession(id, c.get("userId")),
       select: { budgetCredits: true },
     });
     if (!session) {
@@ -217,7 +222,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
       const { id } = c.req.valid("param");
       const { budgetCredits } = c.req.valid("json");
       const { count } = await prisma.session.updateMany({
-        where: { id, userId: c.get("userId") },
+        where: liveSession(id, c.get("userId")),
         data: { budgetCredits },
       });
       if (count === 0) {

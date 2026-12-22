@@ -334,7 +334,7 @@ const NOTHING = new Prisma.Decimal(0);
  * Charges turns that never got to their end: the CLI quit or was stopped
  * while a tool ran, or Polar was down. Called when a new turn starts, which
  * ends any other in its session. Other sessions may be open elsewhere, so
- * theirs are left alone until they go quiet.
+ * theirs are left alone until they go quiet, or are deleted.
  */
 async function chargeEarlierTurns(
   { id: sessionId, userId }: BilledSession,
@@ -348,8 +348,19 @@ async function chargeEarlierTurns(
       OR: [
         { sessionId },
         { updatedAt: { lt: new Date(Date.now() - ABANDONED_AFTER_MS) } },
+        // A deleted session takes no more turns.
+        { session: { deletedAt: { not: null } } },
       ],
     },
+    select: { id: true },
+  });
+  await Promise.all(turns.map(({ id }) => chargeTurn(id)));
+}
+
+/** Charges each of a session's turns for what Polar doesn't know yet. */
+export async function chargeSessionTurns(sessionId: string): Promise<void> {
+  const turns = await prisma.turn.findMany({
+    where: { sessionId, usage: { some: { reportedAt: null } } },
     select: { id: true },
   });
   await Promise.all(turns.map(({ id }) => chargeTurn(id)));

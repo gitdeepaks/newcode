@@ -22,6 +22,7 @@ import {
   toModelHistory,
 } from "newcode-ai/server";
 import { createSessionTally, recordSideUsage } from "./billing";
+import { lockIfLive } from "./live-session";
 import { fromDbMode } from "./mode-mapping";
 import { locateCompaction, type StoredCompaction } from "./stored-compaction";
 
@@ -147,6 +148,11 @@ export async function compactStoredSession({
     },
   };
   await prisma.$transaction(async (db) => {
+    // A session deleted meanwhile still pays for its summary, but keeps none.
+    if (!(await lockIfLive(db, session.id))) {
+      await recordSideUsage(db, session.id, "compaction", result);
+      return;
+    }
     await db.message.create({
       data: {
         id,

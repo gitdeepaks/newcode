@@ -39,10 +39,14 @@ export async function recentUsage(userId: string): Promise<UsageReport> {
   ]);
   const sessions = await prisma.session.findMany({
     where: { id: { in: bySession.map(({ sessionId }) => sessionId) } },
-    select: { id: true, ...SESSION_TITLE_SELECT },
+    select: { id: true, deletedAt: true, ...SESSION_TITLE_SELECT },
   });
+  // What a deleted session cost is still the user's, so it stays here.
   const titles = new Map(
-    sessions.map((session) => [session.id, sessionTitle(session)]),
+    sessions.map((session) => [
+      session.id,
+      session.deletedAt === null ? sessionTitle(session) : "Deleted session",
+    ]),
   );
 
   const models = byModel.map(({ model, _sum }) => ({

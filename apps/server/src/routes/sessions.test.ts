@@ -255,7 +255,7 @@ test("a fork needs one of the user's own messages, in their own session", async 
   expect(await prisma.session.count()).toBe(1);
 });
 
-test("a session is renamed, and deleted with its messages, by its own user only", async () => {
+test("a session is renamed, and its messages deleted, by its own user only", async () => {
   await sessionWithHistory();
   const { id: forkId } = await forkOf();
 
@@ -292,10 +292,13 @@ test("a session is renamed, and deleted with its messages, by its own user only"
   expect(await prisma.message.count({ where: { sessionId: "parent" } })).toBe(
     0,
   );
-  // Its fork stays, with no parent to point at.
+  // The row stays, for the usage it may still owe; its fork stays too.
+  expect(
+    await prisma.session.findUniqueOrThrow({ where: { id: "parent" } }),
+  ).toMatchObject({ deletedAt: expect.any(Date) });
   expect(
     await prisma.session.findUniqueOrThrow({ where: { id: forkId } }),
-  ).toMatchObject({ parentId: null });
+  ).toMatchObject({ parentId: "parent", deletedAt: null });
 });
 
 const titleSchema = z.object({ title: z.string().nullable() });

@@ -12,6 +12,7 @@ import {
 } from "newcode-ai/server";
 import { z } from "zod";
 import { admitSideCall, type Refusal, recordSideUsage } from "./billing";
+import { liveSession } from "./live-session";
 
 const messagePreviewPayloadSchema = z.object({
   parts: z.array(
@@ -89,7 +90,7 @@ export async function writeSessionTitle({
   abortSignal: AbortSignal;
 }): Promise<TitleResult> {
   const session = await prisma.session.findFirst({
-    where: { id: sessionId, userId },
+    where: liveSession(sessionId, userId),
     select: { id: true, userId: true, budgetCredits: true, title: true },
   });
   if (session === null) {
@@ -136,7 +137,11 @@ export async function writeSessionTitle({
       });
       if (title !== "") {
         await db.session.updateMany({
-          where: { id: sessionId, OR: [{ title: null }, { title: "Session" }] },
+          where: {
+            id: sessionId,
+            deletedAt: null,
+            OR: [{ title: null }, { title: "Session" }],
+          },
           data: { title },
         });
       }

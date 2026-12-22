@@ -64,6 +64,7 @@ import {
   compactStoredSession,
   loadSessionHistory,
 } from "../lib/compaction";
+import { liveSession, writeIfLive } from "../lib/live-session";
 import { toDbMode } from "../lib/mode-mapping";
 import { reportedContextTokens } from "../lib/stored-compaction";
 import { createUsageMeter } from "../lib/usage-meter";
@@ -119,7 +120,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       }
 
       const session = await prisma.session.findFirst({
-        where: { id: sessionId, userId },
+        where: liveSession(sessionId, userId),
       });
       if (!session) {
         return c.json({ error: "Session not found" }, 404);
@@ -181,18 +182,24 @@ export const chatRoutes = new Hono<AuthVariables>()
       // Persist only the user message — the rest is prior history already
       // written on previous turns. Upsert keyed by UIMessage.id so a client
       // retry stays idempotent.
-      const storedMessage = await prisma.message.upsert({
-        where: { id: turnId },
-        create: {
-          id: turnId,
-          sessionId: session.id,
-          role: MessageRole.user,
-          mode: toDbMode(mode),
-          payload: toJsonPayload(userMessage),
-        },
-        update: {},
-        select: { sessionId: true, createdAt: true },
-      });
+      const stored = await writeIfLive(session.id, (db) =>
+        db.message.upsert({
+          where: { id: turnId },
+          create: {
+            id: turnId,
+            sessionId: session.id,
+            role: MessageRole.user,
+            mode: toDbMode(mode),
+            payload: toJsonPayload(userMessage),
+          },
+          update: {},
+          select: { sessionId: true, createdAt: true },
+        }),
+      );
+      if (stored === null) {
+        return c.json({ error: "Session not found" }, 404);
+      }
+      const storedMessage = stored.value;
       if (storedMessage.sessionId !== session.id) {
         return c.json(
           {
@@ -300,24 +307,27 @@ export const chatRoutes = new Hono<AuthVariables>()
           // roundtrips; buildModelContext trims only what the model sees.
           // A turn aborted before its first chunk has no parts; storing it
           // would make the session's history fail validation on reload.
+          // Not into a session deleted meanwhile, whose usage still counts.
           if (!isEmptyMessage(responseMessage)) {
-            await prisma.message.upsert({
-              where: { id: responseMessage.id },
-              create: {
-                id: responseMessage.id,
-                sessionId: session.id,
-                role: MessageRole.assistant,
-                mode: toDbMode(mode),
-                model: modelId,
-                payload: toJsonPayload(responseMessage),
-                usage: usageMeter.messageUsage(),
-              },
-              update: {
-                model: modelId,
-                payload: toJsonPayload(responseMessage),
-                usage: usageMeter.messageUsage(),
-              },
-            });
+            await writeIfLive(session.id, (db) =>
+              db.message.upsert({
+                where: { id: responseMessage.id },
+                create: {
+                  id: responseMessage.id,
+                  sessionId: session.id,
+                  role: MessageRole.assistant,
+                  mode: toDbMode(mode),
+                  model: modelId,
+                  payload: toJsonPayload(responseMessage),
+                  usage: usageMeter.messageUsage(),
+                },
+                update: {
+                  model: modelId,
+                  payload: toJsonPayload(responseMessage),
+                  usage: usageMeter.messageUsage(),
+                },
+              }),
+            );
           }
           const turn = {
             id: turnId,
@@ -390,7 +400,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
-        where: { id: sessionId, userId },
+        where: liveSession(sessionId, userId),
       });
       if (!session) {
         return c.json({ error: "Session not found" }, 404);
@@ -461,7 +471,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
-        where: { id: sessionId, userId },
+        where: liveSession(sessionId, userId),
       });
       if (!session) {
         return c.json({ error: "Session not found" }, 404);

@@ -20,7 +20,11 @@ model Session {
   /// Credits the session may spend before it refuses new turns. Null: no cap.
   budgetCredits Int?
 
-  /// The session this one was forked from; null if it wasn't, or is deleted.
+  /// When the user deleted it: its messages are gone, and it is not found
+  /// for them, but its turns and usage stay until they are charged.
+  deletedAt DateTime?
+
+  /// The session this one was forked from, which may since be deleted.
   parentId String?
   parent   Session?  @relation("SessionForks", fields: [parentId], references: [id], onDelete: SetNull)
   forks    Session[] @relation("SessionForks")
