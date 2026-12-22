@@ -5,6 +5,7 @@ import { checksSchema, isEmptyMessage } from "newcode-ai";
 import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
 import { fromDbMode } from "../lib/mode-mapping";
+import { withReplyLabels } from "../lib/reply-labels";
 import { SESSION_TITLE_SELECT, sessionTitle } from "../lib/session-title";
 import type { AuthVariables } from "../middleware/auth";
 
@@ -67,15 +68,18 @@ export const sessionRoutes = new Hono<AuthVariables>()
     // Older rows can hold an empty message from a turn cancelled before its
     // first chunk; filter here, not in the CLI, so every returned field stays
     // aligned by index.
+    const stored = records
+      .filter((m) => !isEmptyMessage(m.payload))
+      .map((m) => ({ ...m, mode: fromDbMode(m.mode) }));
+    const payloads = withReplyLabels(stored);
     return c.json({
-      messages: records
-        .filter((m) => !isEmptyMessage(m.payload))
-        .map((m) => ({
-          mode: fromDbMode(m.mode),
-          model: m.model,
-          createdAt: m.createdAt.toISOString(),
-          payload: m.payload,
-        })),
+      messages: stored.map((m, index) => ({
+        payload: payloads[index],
+        // For CLIs before v0.6.0, which keep these beside the messages.
+        mode: m.mode,
+        model: m.model,
+        createdAt: m.createdAt.toISOString(),
+      })),
     });
   })
   // What checking a turn came to. The CLI learns it after the reply is stored,

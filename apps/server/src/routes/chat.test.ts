@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
 import type { Checks, CodingModelId, Mode } from "newcode-ai";
+import { validateCodingAgentMessages } from "newcode-ai/client";
 import {
   cutOffToolCall,
   refusedRequest,
@@ -753,4 +754,22 @@ test("the session list leaves out sessions nobody wrote in", async () => {
 
   expect(ids).toContain("used");
   expect(ids).not.toContain("empty");
+});
+
+test("a reply is stored with its mode, model and duration, and loads as the CLI reads it", async () => {
+  replies = [says(100, 10)];
+  await readReply(await chat([user("u1")], { mode: "plan" }));
+
+  const { messages } = z
+    .object({ messages: z.array(z.object({ payload: z.unknown() })) })
+    .parse(await (await app.request(`/sessions/${sessionId}/messages`)).json());
+  const [, reply] = await validateCodingAgentMessages(
+    messages.map(({ payload }) => payload),
+  );
+
+  expect(reply?.metadata).toMatchObject({
+    mode: "plan",
+    modelId: "claude-sonnet-5-5",
+    durationMs: expect.any(Number),
+  });
 });

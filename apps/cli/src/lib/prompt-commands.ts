@@ -78,22 +78,6 @@ const promptCommands = definePromptCommands([
     name: "/theme",
     description: "Change active theme",
   },
-  {
-    name: "/info",
-    description: "Show info toast",
-  },
-  {
-    name: "/success",
-    description: "Show success toast",
-  },
-  {
-    name: "/warning",
-    description: "Show warning toast",
-  },
-  {
-    name: "/error",
-    description: "Show error toast",
-  },
 ]);
 
 export type PromptCommandName = (typeof promptCommands)[number]["name"];

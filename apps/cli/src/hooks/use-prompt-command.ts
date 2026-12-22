@@ -213,29 +213,6 @@ export function usePromptCommand(sessionId: string | null = null) {
           content: createElement(UsageDialog),
         });
         return;
-      case "/info":
-        toast.info("Heads up", {
-          description:
-            "This is an informational message. Nothing failed and no action is required.",
-        });
-        return;
-      case "/success":
-        toast.success("Action completed", {
-          description: "The requested action finished successfully.",
-        });
-        return;
-      case "/warning":
-        toast.warning("Action completed with a warning", {
-          description:
-            "The main action finished, but one related cleanup step needs attention.",
-        });
-        return;
-      case "/error":
-        toast.error("Action failed", {
-          description:
-            "The action could not finish because a required dependency returned an error.",
-        });
-        return;
     }
   };
 }

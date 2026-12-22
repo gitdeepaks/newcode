@@ -191,7 +191,7 @@ export const chatRoutes = new Hono<AuthVariables>()
           payload: toJsonPayload(userMessage),
         },
         update: {},
-        select: { sessionId: true },
+        select: { sessionId: true, createdAt: true },
       });
       if (storedMessage.sessionId !== session.id) {
         return c.json(
@@ -279,8 +279,22 @@ export const chatRoutes = new Hono<AuthVariables>()
         sendReasoning: true,
         generateMessageId: generateId,
         // After each model call, so a turn stopped midway keeps the count
-        // of the calls that finished.
-        messageMetadata: ({ part }) => usageMeter.track(part),
+        // of the calls that finished. The labels go along, so the CLI keeps
+        // no record of its own of who wrote a reply, or how long it took.
+        messageMetadata: ({ part }) => {
+          const metadata = usageMeter.track(part);
+          return metadata === undefined
+            ? undefined
+            : {
+                ...metadata,
+                mode,
+                modelId,
+                durationMs: Math.max(
+                  0,
+                  Date.now() - storedMessage.createdAt.getTime(),
+                ),
+              };
+        },
         onFinish: async ({ responseMessage, isAborted, finishReason }) => {
           // Preserve the original UI messages for id reuse on automatic tool
           // roundtrips; buildModelContext trims only what the model sees.

@@ -15,8 +15,13 @@ test("parses /init", () => {
 test("suggests /init for /in", () => {
   expect(getPromptCommandSuggestions("/in").map((c) => c.name)).toEqual([
     "/init",
-    "/info",
   ]);
+});
+
+test("the toast commands for testing aren't offered (C11)", () => {
+  for (const name of ["/info", "/success", "/warning", "/error"]) {
+    expect(parsePromptCommand(name)).toBeNull();
+  }
 });
 
 test("suggests /compact for /co", () => {
