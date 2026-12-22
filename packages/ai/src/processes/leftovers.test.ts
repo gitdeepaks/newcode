@@ -60,7 +60,11 @@ async function startCli(command: string, then = "") {
   });
 }
 
-const recordFiles = () => readdir(records).catch(() => []);
+/** The finished ones: a CLI writes `<pid>.json.new` first, then renames it. */
+async function recordFiles(): Promise<string[]> {
+  const names = await readdir(records).catch(() => []);
+  return names.filter((name) => name.endsWith(".json"));
+}
 
 test("the next start stops what a killed CLI left running, children too", async () => {
   const cli = await startCli(`sleep ${seconds} & sleep ${seconds}; true`);
