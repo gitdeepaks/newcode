@@ -117,8 +117,18 @@ async function runSession({
   chatRequests: string[];
   storedChecks: { messageId: string; checks: unknown }[];
   startedSessions: number;
+  /** Requests to name, rename or fork a session, as "METHOD path body". */
+  sessionRequests: string[];
 }> {
   const chatRequests: string[] = [];
+  const sessionRequests: string[] = [];
+  async function logged(request: Request, reply: object, status = 200) {
+    const body = await request.text();
+    sessionRequests.push(
+      `${request.method} ${new URL(request.url).pathname}${body === "" ? "" : ` ${body}`}`,
+    );
+    return Response.json(reply, { status });
+  }
   let startedSessions = 0;
   const storedChecks: { messageId: string; checks: unknown }[] = [];
   const server = Bun.serve({
@@ -131,6 +141,15 @@ async function runSession({
         },
       },
       "/sessions/:id/messages": () => Response.json({ messages: [] }),
+      "/sessions/:id": {
+        PATCH: (request) => logged(request, { title: "renamed" }),
+      },
+      "/sessions/:id/title": {
+        POST: (request) => logged(request, { title: "Named" }),
+      },
+      "/sessions/:id/fork": {
+        POST: (request) => logged(request, { id: "forked-session" }, 201),
+      },
       "/sessions/:id/budget": {
         PUT: async (request) =>
           Response.json({ ...(await request.json()), spentCredits: 5 }),
@@ -194,6 +213,7 @@ async function runSession({
       chatRequests,
       storedChecks,
       startedSessions,
+      sessionRequests,
     };
   } finally {
     await server.stop(true);
@@ -1475,3 +1495,67 @@ test("an answer of one's own goes back as written, and Esc is no answer", async 
     expect.stringContaining("closed the question without answering"),
   );
 }, 60_000);
+
+test("the first turn has the session named, and /rename names it as the user says", async () => {
+  const { sessionRequests } = await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed"), says("Again", "second reply")],
+    steps: [
+      { until: "Fixed", input: "/rename Login redirect" },
+      { until: "Session renamed", input: "Once more" },
+      { until: "Again" },
+    ],
+  });
+
+  // Once: the second turn doesn't ask again.
+  expect(sessionRequests).toEqual([
+    "POST /sessions/test-session/title",
+    'PATCH /sessions/test-session {"title":"Login redirect"}',
+  ]);
+}, 30_000);
+
+test("/fork copies up to the message picked, and opens the copy", async () => {
+  const { output, sessionRequests, chatRequests } = await runSession({
+    prompt: "First question",
+    replies: [says("First answer"), says("Second answer", "second reply")],
+    steps: [
+      { until: "First answer", input: "Second question" },
+      { until: "Second answer", input: "/fork" },
+      // Newest first: down picks the first message.
+      { until: "Fork from a message", keys: ["down", "enter"] },
+      { until: "Forked into a new session" },
+    ],
+  });
+
+  const [, request = ""] = sessionRequests;
+  const { messages } = JSON.parse(chatRequests[0] ?? "null");
+  expect(request).toBe(
+    `POST /sessions/test-session/fork {"upToMessageId":"${messages[0].id}"}`,
+  );
+  // The copy is open: this test's server has no history for it.
+  const end = output.slice(output.lastIndexOf("Forked into a new session"));
+  expect(end).not.toContain("First answer");
+}, 30_000);
+
+test("/export saves the session as Markdown in the folder, and /export json as JSON", async () => {
+  await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed it")],
+    steps: [
+      { until: "Fixed it", input: "/export" },
+      { until: "Session exported", input: "/export json" },
+      { until: ".json" },
+    ],
+  });
+
+  const markdown = await Bun.file(
+    join(workspace, "newcode-session-test-session.md"),
+  ).text();
+  expect(markdown).toContain("# Fix the login redirect");
+  expect(markdown).toContain("## You\n\nFix the login redirect");
+  expect(markdown).toContain("Fixed it");
+  const json = await Bun.file(
+    join(workspace, "newcode-session-test-session.json"),
+  ).json();
+  expect(json.messages).toHaveLength(2);
+}, 30_000);

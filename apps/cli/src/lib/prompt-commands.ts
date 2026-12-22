@@ -23,6 +23,18 @@ const promptCommands = definePromptCommands([
     description: "Open sessions",
   },
   {
+    name: "/rename",
+    description: "Rename this session",
+  },
+  {
+    name: "/fork",
+    description: "Copy this session into a new one",
+  },
+  {
+    name: "/export",
+    description: "Save this session as Markdown (or json)",
+  },
+  {
     name: "/model",
     description: "Change active model",
   },

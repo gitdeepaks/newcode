@@ -21,6 +21,7 @@ import { configService } from "../lib/config";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
 import { sandbox } from "../lib/sandbox";
+import { nameSession } from "../lib/sessions";
 import { backgroundCommands, diagnostics } from "../lib/tool-services";
 import { turnEnd } from "../lib/turn-end";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -56,6 +57,7 @@ export function useChatSession({
   const lastToastedErrorRef = useRef<Error | null>(null);
   const announcedCompactionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
+  const namedRef = useRef(false);
 
   const transport = useMemo(() => {
     // Discovered once per session: the system prompt, and so the prompt
@@ -173,6 +175,14 @@ export function useChatSession({
     if (end === "stopped") {
       // The user can go on at once, also while a tool is still finishing.
       setTurnOpen(false);
+    }
+    // After the first turn, the cheap model names the session.
+    if (
+      !namedRef.current &&
+      messages.filter(({ role }) => role === "user").length === 1
+    ) {
+      namedRef.current = true;
+      void nameSession(sessionId);
     }
     try {
       const checks = await checkTurn(messages, end);

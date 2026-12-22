@@ -81,7 +81,10 @@ The server gives the agent only the tools of the selected mode.
 | `/diff` | Show what the last turn changed. |
 | `/permissions` | See and take back what you allowed. |
 | `/new` | Start a new session. |
-| `/sessions` | Browse previous sessions. |
+| `/sessions` | Browse previous sessions: ctrl+r renames one, ctrl+d twice deletes it. |
+| `/rename` | Rename this session: `/rename Login fix`. |
+| `/fork` | Copy this session, up to a message you pick, into a new one. |
+| `/export` | Save this session as Markdown in the project folder, or `/export json`. |
 | `/compact` | Summarize older history to free up context. |
 | `/model` | Pick a model. |
 | `/theme` | Pick a theme. |

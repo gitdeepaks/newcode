@@ -229,6 +229,60 @@ export async function generateRecommendedNextPrompt({
   };
 }
 
+const SESSION_TITLE_SYSTEM =
+  "Name this coding session from the user's first request and the start of the reply to it. Return only the name: at most 6 words, sentence case, no quotes and no full stop.";
+/** The longest title, in tokens, with room to spare. */
+export const TITLE_REPLY_TOKENS = 60;
+/** What of the prompt and the reply a title is written from. */
+const TITLE_SOURCE_CHARS = 2_000;
+
+/**
+ * A session's title, by the cheap model that writes suggestions. Empty if
+ * the model gave none that fits.
+ */
+export async function generateSessionTitle({
+  prompt,
+  reply,
+  abortSignal,
+}: {
+  prompt: string;
+  reply: string;
+  abortSignal: AbortSignal;
+}): Promise<{ title: string; usage: TokenUsage }> {
+  const result = await generateText({
+    model: createCodingLanguageModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
+    system: SESSION_TITLE_SYSTEM,
+    prompt: `<request>\n${prompt.slice(0, TITLE_SOURCE_CHARS)}\n</request>\n<reply>\n${reply.slice(0, TITLE_SOURCE_CHARS)}\n</reply>`,
+    maxOutputTokens: TITLE_REPLY_TOKENS,
+    maxRetries: 0,
+    abortSignal,
+    providerOptions: openaiReasoning("none"),
+  });
+
+  return {
+    title: toSessionTitle(result),
+    usage: toTokenUsage(result.usage, suggestionModel),
+  };
+}
+
+/** The title to keep of what the model wrote: one short line, or none. */
+export function toSessionTitle({
+  text,
+  finishReason,
+}: {
+  text: string;
+  finishReason: FinishReason;
+}): string {
+  const title = text
+    .trim()
+    .split("\n")[0]
+    ?.replace(/^["'`]+|["'`.]+$/g, "")
+    .trim();
+  return finishReason === "stop" && title !== undefined && title.length <= 80
+    ? title
+    : "";
+}
+
 /**
  * The placeholder text to show for a generated suggestion. A suggestion cut
  * off by the token limit is half a sentence, so it is dropped rather than shown.

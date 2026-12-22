@@ -712,7 +712,17 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 10: Tasks, questions and sessions (C11 C12)
+### Day 10: Tasks, questions and sessions (C11 C12) ✅ Built
+
+> **Status: built (2026-12-22)** on `feat/day-10-tasks-sessions`; not merged or released yet.
+>
+> - Items 1 to 4 delivered: `todo_write` with a task list above the composer, the `question` tool with a dialog, sessions named by the cheap model after the first turn (metered as a new `title` usage kind), `/rename`, `/fork` (`Session.parentId`), `/export` and `/export json`, and rename and delete in `/sessions`. The debug toast commands are gone (C11).
+> - C12: `chat-screen.tsx` is down from 993 lines to under 250. Its session logic moved into `useChatSession()`, suggestions into `useRecommendedPrompt()`, the revert dialogs into `useUndo`, and the transcript, task list and composer into their own components. The server stamps each reply's mode, model and duration in its metadata, and fills them in on load for older replies.
+> - Differs from the plan: the title has a route of its own (`POST /sessions/:id/title`), which the CLI calls after the first turn, the way it asks for suggestions, so no model call happens out of a chat request's sight. A fork copies up to the reply to the message picked; turns and usage stay with the original. `/export` writes `newcode-session-<id>.md` in the project folder.
+> - Without a CLI to ask (the evals), `question` tells the model to decide and say what it assumed.
+> - The new tools and rules cost about 650 tokens of the base prompt, by their size; `BASE_PROMPT_TOKENS` is raised to 6,500.
+> - A migration adds `Session.parentId` and the `title` usage kind: run `bun run db:deploy` before the server goes out, and deploy the server before the CLI.
+> - Acceptance ("refactor X across 5 files" shows the list ticking through) is not yet run against a real model; the real app shows it in `chat-screen.test.ts`.
 
 **Goal:** a visible plan for multi-step work, and session management on par with opencode.
 

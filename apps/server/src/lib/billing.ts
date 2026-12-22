@@ -27,7 +27,7 @@ import { getPaymentsService } from "./payments";
 /** A turn silent for this long isn't coming back, so it is charged. */
 const ABANDONED_AFTER_MS = 60 * 60_000;
 
-type Refusal = Extract<
+export type Refusal = Extract<
   ChatError,
   { kind: "insufficient_credits" | "budget_exceeded" }
 >;
@@ -86,7 +86,7 @@ export async function admitTurn(
   return refusal === null ? admission : { ok: false, refusal };
 }
 
-/** The check for spending that isn't a turn: `/compact` and suggestions. */
+/** The check for spending that isn't a turn: `/compact`, suggestions, titles. */
 export async function admitSideCall(
   session: BilledSession,
   call: PlannedCall,
@@ -181,13 +181,14 @@ export async function createSessionTally(
 type CallUsage = { modelId: CodingModelId; usage: TokenUsage };
 
 /**
- * Records a compaction or a suggestion. The session's next reply pays for
- * it, so it never makes a charge of its own, nor one for a turn that failed.
+ * Records a compaction, a suggestion or a title. The session's next reply
+ * pays for it, so it never makes a charge of its own, nor one for a turn
+ * that failed.
  */
 export async function recordSideUsage(
   db: Prisma.TransactionClient,
   sessionId: string,
-  kind: "compaction" | "suggestion",
+  kind: "compaction" | "suggestion" | "title",
   call: CallUsage,
 ): Promise<void> {
   await addRecord(db, sessionId, { ...call, kind: UsageKind[kind] });

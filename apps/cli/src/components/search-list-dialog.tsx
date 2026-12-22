@@ -1,4 +1,8 @@
-import type { InputRenderable, ScrollBoxRenderable } from "@opentui/core";
+import type {
+  InputRenderable,
+  KeyEvent,
+  ScrollBoxRenderable,
+} from "@opentui/core";
 import {
   Fragment,
   type ReactNode,
@@ -33,6 +37,8 @@ type SearchListDialogProps<TId extends string = string> = {
   emptyMessage?: string;
   onActiveOptionChange?: (option: SearchListDialogOption<TId>) => void;
   onOptionSelect?: (option: SearchListDialogOption<TId>) => void;
+  /** Another key pressed on the active option. True if it was handled. */
+  onOptionKey?: (key: KeyEvent, option: SearchListDialogOption<TId>) => boolean;
 };
 
 export function SearchListDialog<TId extends string = string>({
@@ -49,6 +55,7 @@ export function SearchListDialog<TId extends string = string>({
   emptyMessage = "No options found",
   onActiveOptionChange,
   onOptionSelect,
+  onOptionKey,
 }: SearchListDialogProps<TId>) {
   const theme = useTheme();
   const inputRef = useRef<InputRenderable>(null);
@@ -119,9 +126,10 @@ export function SearchListDialog<TId extends string = string>({
           return true;
         }
 
-        return false;
+        const option = visibleOptions[activeOptionIndex];
+        return option !== undefined && onOptionKey?.(key, option) === true;
       }) satisfies TuiLayerKeyHandler,
-      [activeOptionIndex, onOptionSelect, visibleOptions],
+      [activeOptionIndex, onOptionSelect, onOptionKey, visibleOptions],
     ),
   });
 

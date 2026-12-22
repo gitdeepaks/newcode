@@ -154,6 +154,9 @@ export function usePromptCommand(sessionId: string | null = null) {
       case "/revert":
       case "/diff":
       case "/budget":
+      case "/rename":
+      case "/fork":
+      case "/export":
         // The chat screen handles these itself; elsewhere there is no session.
         toast.info("No open session", {
           description: `Run ${command.name} inside a session.`,
@@ -169,6 +172,11 @@ export function usePromptCommand(sessionId: string | null = null) {
         openDialog({
           title: "Sessions",
           content: createElement(SessionDialog, {
+            openSessionId: sessionId,
+            onOpenSessionDeleted: () => {
+              closeDialog();
+              navigate("/", { replace: true });
+            },
             onSessionSelect: (id: string) => {
               const state: ChatLocationState = {
                 prompt: "",

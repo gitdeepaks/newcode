@@ -20,6 +20,11 @@ model Session {
   /// Credits the session may spend before it refuses new turns. Null: no cap.
   budgetCredits Int?
 
+  /// The session this one was forked from; null if it wasn't, or is deleted.
+  parentId String?
+  parent   Session?  @relation("SessionForks", fields: [parentId], references: [id], onDelete: SetNull)
+  forks    Session[] @relation("SessionForks")
+
   messages Message[]
   events   SessionEvent[]
   turns    Turn[]
@@ -127,6 +132,7 @@ enum UsageKind {
   reply
   compaction
   suggestion
+  title
 }
 
 enum SessionEventKind {

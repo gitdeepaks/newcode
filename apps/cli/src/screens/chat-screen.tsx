@@ -17,6 +17,7 @@ import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useChatSession } from "../hooks/use-chat-session";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useRecommendedPrompt } from "../hooks/use-recommended-prompt";
+import { useSessionCommands } from "../hooks/use-session-commands";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
@@ -67,6 +68,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     modelId,
   });
 
+  const runSessionCommand = useSessionCommands({ sessionId, messages, mode });
+
   function submit(text: string) {
     suggestions.expect();
     setHasSent(true);
@@ -99,7 +102,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       case "/revert":
         return undo.pickRevert(messages);
       default:
-        return handleCommand(command);
+        return runSessionCommand(command) || handleCommand(command);
     }
   }
 

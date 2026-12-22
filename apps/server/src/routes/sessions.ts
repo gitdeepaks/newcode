@@ -4,9 +4,15 @@ import { Hono } from "hono";
 import { checksSchema, isEmptyMessage } from "newcode-ai";
 import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
+import { chatErrorStatus } from "../lib/chat-stream";
+import { forkSession, MAX_TITLE_CHARS } from "../lib/fork-session";
 import { fromDbMode } from "../lib/mode-mapping";
 import { withReplyLabels } from "../lib/reply-labels";
-import { SESSION_TITLE_SELECT, sessionTitle } from "../lib/session-title";
+import {
+  SESSION_TITLE_SELECT,
+  sessionTitle,
+  writeSessionTitle,
+} from "../lib/session-title";
 import type { AuthVariables } from "../middleware/auth";
 
 /** Fits the database's integer column, with room to spare. */
@@ -17,6 +23,13 @@ const messageParamSchema = sessionParamSchema.extend({
   messageId: z.string().min(1),
 });
 const storedPartsSchema = z.looseObject({ parts: z.array(z.unknown()) });
+const renameRequestSchema = z.object({
+  title: z.string().trim().min(1).max(MAX_TITLE_CHARS),
+});
+const forkRequestSchema = z.object({
+  /** One of the user's messages: the copy ends with the reply to it. */
+  upToMessageId: z.string().min(1).optional(),
+});
 const budgetRequestSchema = z.object({
   /** Null removes the budget. */
   budgetCredits: z.number().int().positive().max(MAX_BUDGET_CREDITS).nullable(),
@@ -46,6 +59,68 @@ export const sessionRoutes = new Hono<AuthVariables>()
 
     const session = await prisma.session.create({ data: { userId } });
     return c.json({ id: session.id }, 201);
+  })
+  .patch(
+    "/:id",
+    zValidator("param", sessionParamSchema),
+    zValidator("json", renameRequestSchema),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const { title } = c.req.valid("json");
+      const { count } = await prisma.session.updateMany({
+        where: { id, userId: c.get("userId") },
+        data: { title },
+      });
+      if (count === 0) {
+        return c.json({ error: "Session not found" }, 404);
+      }
+      return c.json({ title }, 200);
+    },
+  )
+  .delete("/:id", zValidator("param", sessionParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
+    // Its messages, turns and usage go with it; its forks stay.
+    const { count } = await prisma.session.deleteMany({
+      where: { id, userId: c.get("userId") },
+    });
+    if (count === 0) {
+      return c.json({ error: "Session not found" }, 404);
+    }
+    return c.json({ deleted: true }, 200);
+  })
+  .post(
+    "/:id/fork",
+    zValidator("param", sessionParamSchema),
+    zValidator("json", forkRequestSchema),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const fork = await forkSession({
+        sessionId: id,
+        userId: c.get("userId"),
+        upToMessageId: c.req.valid("json").upToMessageId,
+      });
+      if (!fork.ok) {
+        return fork.reason === "session_not_found"
+          ? c.json({ error: "Session not found" }, 404)
+          : c.json({ error: "Message not found" }, 404);
+      }
+      return c.json({ id: fork.id }, 201);
+    },
+  )
+  // After the first turn: the CLI asks, and a session with a title keeps it.
+  .post("/:id/title", zValidator("param", sessionParamSchema), async (c) => {
+    const result = await writeSessionTitle({
+      sessionId: c.req.valid("param").id,
+      userId: c.get("userId"),
+      abortSignal: c.req.raw.signal,
+    });
+    if (result.ok) {
+      return c.json({ title: result.title }, 200);
+    }
+    if (result.reason === "session_not_found") {
+      return c.json({ error: "Session not found" }, 404);
+    }
+    return c.json(result.refusal, chatErrorStatus(result.refusal));
   })
   .get("/:id/messages", zValidator("param", sessionParamSchema), async (c) => {
     const { id } = c.req.valid("param");
