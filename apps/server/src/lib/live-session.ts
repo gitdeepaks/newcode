@@ -38,10 +38,10 @@ export function writeIfLive<T>(
 }
 
 /**
- * Deletes a session for its user: its messages go, and it is found no more.
- * Its turns and usage stay, as what they cost is the user's to pay: its open
- * turns are charged now, and any Polar misses, with the user's next turn.
- * False if the user has no such session.
+ * Deletes a session for its user: its messages and title go, and it is found
+ * no more. Its turns and usage stay, as what they cost is the user's to pay:
+ * its open turns are charged now, and any Polar misses, with the user's next
+ * turn. False if the user has no such session.
  */
 export async function deleteSession(
   id: string,
@@ -54,7 +54,8 @@ export async function deleteSession(
     }
     await db.session.update({
       where: { id },
-      data: { deletedAt: new Date() },
+      // The title was written from the conversation, so it goes too.
+      data: { deletedAt: new Date(), title: null },
     });
     await db.message.deleteMany({ where: { sessionId: id } });
     return true;

@@ -292,10 +292,11 @@ test("a session is renamed, and its messages deleted, by its own user only", asy
   expect(await prisma.message.count({ where: { sessionId: "parent" } })).toBe(
     0,
   );
-  // The row stays, for the usage it may still owe; its fork stays too.
+  // The row stays, for the usage it may still owe, but not its title, which
+  // came from the conversation. Its fork stays too.
   expect(
     await prisma.session.findUniqueOrThrow({ where: { id: "parent" } }),
-  ).toMatchObject({ deletedAt: expect.any(Date) });
+  ).toMatchObject({ deletedAt: expect.any(Date), title: null });
   expect(
     await prisma.session.findUniqueOrThrow({ where: { id: forkId } }),
   ).toMatchObject({ parentId: "parent", deletedAt: null });
