@@ -7,6 +7,12 @@ acting on it. More on what was built is in the Day 10 status in
 
 ## State
 
+**Update, 2026-12-23: released as `v0.6.0`**, by the steps below. Both
+migrations are applied to production, PR #62 is merged (`775b74d`), Railway runs
+that commit, and the installed CLI was tried against it. The Neon branch
+`before-v0.6.0` is the restore point; it doesn't delete itself. The rest of this
+section is from the day before.
+
 - PR #62 is approved, not merged. Nothing is deployed, and neither migration
   has been applied to the Neon database by this work.
 - **The root `.env` points to production's database** (`day-05.md`). Running
@@ -113,7 +119,15 @@ messages are gone. Don't drop `deletedAt`: it tells which sessions are deleted.
 7. **Production shares its database with development** (`day-05.md`, launch
    blocker 3). It is why this day's test needed a container.
 8. Still open from Day 9: its backlog.
+9. **A CLI test fails on a slow machine**, in a separate PR: "a turn that
+   changed nothing has no line" (`chat-screen.test.ts`) failed CI on `master`
+   after the merge (2026-12-23). `render-session.tsx` types 100 ms after the
+   reply's text appears. Under load the composer is still disabled then, so
+   `/undo` is lost. Under heavy CPU load it failed 6 of 6 times, without it it
+   passed 5 of 5. The helper should wait until the composer accepts input
+   before typing, and the test should pass under CPU load.
 
 ## Next
 
-The release above, then §5.1 of `docs/next_level.md`.
+The release above is done. Next: the test helper (open item 9), then
+§5.1 of `docs/next_level.md`.

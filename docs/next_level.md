@@ -292,7 +292,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D7 🔥 ✅ core | Checkpoints    | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite (deferred)         | C7             |
 | D8 ✅   | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
 | D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
-| D10    | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
+| D10 ✅  | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
 | D11 🔥 | Subagents            | `task` tool with child sessions; parallel `explore`                                      | —              |
 | D12    | Agents and workflows | Markdown custom agents and commands; built-in grill/spec/tickets/tdd/review; verify gate | —              |
 | D13 🔥 | MCP and web          | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry                           | —              |
@@ -712,9 +712,9 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 10: Tasks, questions and sessions (C11 C12) ✅ Built
+### Day 10: Tasks, questions and sessions (C11 C12) ✅ Complete
 
-> **Status: built (2026-12-22)** on `feat/day-10-tasks-sessions`; not merged or released yet.
+> **Status: complete (2026-12-23).** Built 2026-12-22, merged to `master` in PR #62 (`775b74d`) and released in `v0.6.0` (2026-12-23). Details in `docs/handoffs/day-10.md`.
 >
 > - Items 1 to 4 delivered: `todo_write` with a task list above the composer, the `question` tool with a dialog, sessions named by the cheap model after the first turn (metered as a new `title` usage kind), `/rename`, `/fork` (`Session.parentId`), `/export` and `/export json`, and rename and delete in `/sessions`. The debug toast commands are gone (C11).
 > - C12: `chat-screen.tsx` is down from 993 lines to under 250. Its session logic moved into `useChatSession()`, suggestions into `useRecommendedPrompt()`, the revert dialogs into `useUndo`, and the transcript, task list and composer into their own components. The server stamps each reply's mode, model and duration in its metadata, and fills them in on load for older replies.
