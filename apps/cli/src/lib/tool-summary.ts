@@ -27,8 +27,11 @@ import {
   multiEditInput,
   parsePatch,
   pathsOfPatch,
+  questionInput,
+  questionOutput,
   readFileInput,
   readFileOutput,
+  todoWriteOutput,
   writeFileInput,
   writeFileOutput,
 } from "newcode-ai";
@@ -156,6 +159,15 @@ function formatToolAction(name: string, input: unknown) {
       return parsed.success
         ? `running ${truncateCommand(parsed.data.command)}`
         : "running command";
+    }
+    case "todo_write": {
+      return "updating the task list";
+    }
+    case "question": {
+      const parsed = questionInput.safeParse(input);
+      return parsed.success
+        ? `asking: ${truncateCommand(oneLine(parsed.data.question))}`
+        : "asking you";
     }
     default:
       return "running";
@@ -290,6 +302,17 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       const lines = text === "" ? 0 : text.trimEnd().split("\n").length;
       const ending = running ? "still running" : `exit ${exitCode}`;
       return `background command ${parsedInput.data.id}: ${lines} new ${lines === 1 ? "line" : "lines"}, ${ending}`;
+    }
+    case "todo_write": {
+      const parsedOutput = todoWriteOutput.safeParse(output);
+      if (!parsedOutput.success) return "task list updated";
+      const { done, total } = parsedOutput.data;
+      return `task list: ${done} of ${total} done`;
+    }
+    case "question": {
+      const parsedOutput = questionOutput.safeParse(output);
+      if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
+      return `${formatToolAction(name, input)} → ${truncateCommand(oneLine(parsedOutput.data.answer))}`;
     }
     default:
       return "done";

@@ -10,6 +10,7 @@ import {
 import { diagnostics } from "./diagnostics-tool";
 import { applyPatch, editFile, multiEdit } from "./edit-tools";
 import { gitCommit, gitPush } from "./git-tools";
+import { question } from "./question";
 import {
   deleteFile,
   gitDiff,
@@ -21,6 +22,7 @@ import {
   writeFile,
 } from "./runners";
 import { isToolName, toolSpecs } from "./specs";
+import { todoWrite } from "./todos";
 
 export const allCodingTools = {
   read_file: defineAiTool(toolSpecs.read_file),
@@ -38,6 +40,8 @@ export const allCodingTools = {
   git_push: defineAiTool(toolSpecs.git_push),
   diagnostics: defineAiTool(toolSpecs.diagnostics),
   bash_output: defineAiTool(toolSpecs.bash_output),
+  todo_write: defineAiTool(toolSpecs.todo_write),
+  question: defineAiTool(toolSpecs.question),
   bash: defineAiTool(toolSpecs.bash),
 } satisfies AiToolMap<typeof toolSpecs>;
 
@@ -57,6 +61,8 @@ export const allCodingToolHandlers = {
   git_push: defineToolHandler(toolSpecs.git_push, gitPush),
   diagnostics: defineToolHandler(toolSpecs.diagnostics, diagnostics),
   bash_output: defineToolHandler(toolSpecs.bash_output, bashOutput),
+  todo_write: defineToolHandler(toolSpecs.todo_write, todoWrite),
+  question: defineToolHandler(toolSpecs.question, question),
   bash: defineToolHandler(toolSpecs.bash, bash),
 } satisfies ToolHandlerMap<typeof toolSpecs>;
 

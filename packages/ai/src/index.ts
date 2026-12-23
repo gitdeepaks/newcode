@@ -92,6 +92,7 @@ export {
   modelOutputOf,
 } from "./tools/registry";
 export * from "./tools/specs";
+export { latestTodos } from "./tools/todos";
 export {
   addUsage,
   NO_USAGE,

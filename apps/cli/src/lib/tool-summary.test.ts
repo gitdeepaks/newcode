@@ -173,4 +173,34 @@ describe("formatToolSummary", () => {
       "[tool: bash_output] background command 1a2b: 0 new lines, exit 143",
     );
   });
+
+  test("todo_write says how far the list has come", () => {
+    expect(
+      formatToolSummary({
+        name: "todo_write",
+        state: "output-available",
+        input: { todos: [] },
+        output: { total: 4, done: 1, inProgress: "Add the route" },
+      }),
+    ).toBe("[tool: todo_write] task list: 1 of 4 done");
+  });
+
+  test("question shows what was asked, and the answer", () => {
+    const input = {
+      question: "Which database?",
+      options: [{ label: "Postgres" }, { label: "SQLite" }],
+    };
+
+    expect(
+      formatToolSummary({ name: "question", state: "input-available", input }),
+    ).toBe("[tool: question] asking: Which database?");
+    expect(
+      formatToolSummary({
+        name: "question",
+        state: "output-available",
+        input,
+        output: { answer: "SQLite", custom: false },
+      }),
+    ).toBe("[tool: question] asking: Which database? → SQLite");
+  });
 });

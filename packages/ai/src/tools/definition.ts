@@ -4,6 +4,7 @@ import type { Diagnostics } from "../diagnostics/diagnostics";
 import type { FileReads } from "../edits/file-reads";
 import type { Sandbox } from "../sandbox/sandbox";
 import type { BackgroundCommands } from "./background-commands";
+import type { AskUser } from "./question";
 
 export type ToolSpec<TInput = unknown, TOutput = unknown> = {
   description: string;
@@ -52,6 +53,8 @@ export type ToolOptions = ToolCallWatch & {
   background?: BackgroundCommands;
   /** Finds type errors. Without it, edits don't report any. */
   diagnostics?: Diagnostics;
+  /** Puts `question` to the user. Without it, the model decides itself. */
+  askUser?: AskUser;
 };
 
 export type ToolHandler<TSpec extends ToolSpec> = (

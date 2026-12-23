@@ -625,3 +625,23 @@ describe("commands in the background", () => {
     );
   });
 });
+
+test("todo_write and question change nothing, so are never asked about, even without a sandbox", () => {
+  const askEverything: PermissionRule[] = [
+    { tool: "bash", match: "*", effect: "ask" },
+    { tool: "edit_file", match: "*", effect: "ask" },
+  ];
+  for (const [tool, input] of [
+    ["todo_write", { todos: [{ content: "Read", status: "pending" }] }],
+    [
+      "question",
+      { question: "Which?", options: [{ label: "A" }, { label: "B" }] },
+    ],
+  ] as const) {
+    expect(
+      evaluatePermission(askEverything, place, tool, input, {
+        sandboxed: false,
+      }),
+    ).toEqual({ effect: "allow" });
+  }
+});

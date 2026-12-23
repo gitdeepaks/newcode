@@ -1,3 +1,5 @@
+import type { UIMessage } from "ai";
+import { formatDistanceToNow } from "date-fns";
 import type {
   CheckpointNotice,
   RedoResult,
@@ -7,6 +9,8 @@ import type {
 import { createElement, useCallback, useMemo, useState } from "react";
 import { useDialog } from "../components/dialog";
 import { DiffDialog } from "../components/diff-dialog";
+import { RevertDialog } from "../components/revert-dialog";
+import { SearchListDialog } from "../components/search-list-dialog";
 import { toast } from "../components/toast";
 import { UndoDialog } from "../components/undo-dialog";
 import { getCheckpoints } from "../lib/checkpoints";
@@ -160,16 +164,105 @@ export function useUndo(sessionId: string) {
     }
   }
 
+  /** "Revert to here": what can be undone from one of the user's messages. */
+  function openRevert(messages: readonly UIMessage[], messageId: string) {
+    const index = messages.findIndex(({ id }) => id === messageId);
+    const message = messages[index];
+    if (message === undefined) {
+      return;
+    }
+    const fromHere = messages
+      .slice(index)
+      .filter(({ role }) => role === "user")
+      .map(({ id }) => id);
+    const undoable = turns.filter(
+      (turn) =>
+        !turn.undone &&
+        turn.messageId !== null &&
+        fromHere.includes(turn.messageId),
+    );
+    const own = turns.find((turn) => turn.messageId === messageId);
+    if (undoable.length === 0 && own === undefined) {
+      toast.info("Nothing to undo from here", {
+        description:
+          "No turn from this message on changed files that aren't undone already.",
+      });
+      return;
+    }
+    openDialog({
+      title: "Revert to here",
+      content: createElement(RevertDialog, {
+        prompt: firstLine(message),
+        turns: undoable.length,
+        includesOwn: undoable.some((turn) => turn === own),
+        files: new Set(undoable.flatMap((turn) => turn.files)).size,
+        ownFiles: own === undefined ? 0 : own.files.length,
+        onRevert: () => {
+          closeDialog();
+          void undo(fromHere);
+        },
+        onShowDiff: () => {
+          closeDialog();
+          void showDiff(messageId);
+        },
+      }),
+    });
+  }
+
+  /** `/revert`: picks the message to go back to. */
+  function pickRevert(messages: readonly UIMessage[]) {
+    const options = turns
+      .flatMap(({ messageId, prompt, files, startedAt, undone }) =>
+        messageId === null || undone
+          ? []
+          : [
+              {
+                id: messageId,
+                label: prompt === "" ? "(no text)" : prompt,
+                description: `${files.length} ${files.length === 1 ? "file" : "files"}`,
+                metadata: formatDistanceToNow(startedAt, { addSuffix: true }),
+              },
+            ],
+      )
+      .reverse();
+    if (options.length === 0) {
+      toast.info("Nothing to revert", {
+        description:
+          "No turn in this session changed files that aren't undone already.",
+      });
+      return;
+    }
+    openDialog({
+      title: "Revert to a message",
+      content: createElement(SearchListDialog, {
+        title: "Revert to a message",
+        options,
+        placeholder: "Search your messages",
+        onOptionSelect: ({ id }: { id: string }) => {
+          closeDialog();
+          openRevert(messages, id);
+        },
+      }),
+    });
+  }
+
   return {
     checkpoints,
     undoing,
     turns,
     refreshTurns,
     undo: () => undo(),
-    revert: (messageIds: readonly string[]) => undo(messageIds),
     redo: () => redo(),
     showDiff,
+    openRevert,
+    pickRevert,
   };
+}
+
+/** How the user's message starts, to name it. */
+function firstLine(message: UIMessage): string {
+  const text = message.parts.find((part) => part.type === "text");
+  return text === undefined ? "" : (text.text.trim().split("\n")[0] ?? "");
 }
 
 function showNotice(notice: CheckpointNotice) {

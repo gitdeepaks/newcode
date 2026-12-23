@@ -154,6 +154,9 @@ export function usePromptCommand(sessionId: string | null = null) {
       case "/revert":
       case "/diff":
       case "/budget":
+      case "/rename":
+      case "/fork":
+      case "/export":
         // The chat screen handles these itself; elsewhere there is no session.
         toast.info("No open session", {
           description: `Run ${command.name} inside a session.`,
@@ -169,6 +172,11 @@ export function usePromptCommand(sessionId: string | null = null) {
         openDialog({
           title: "Sessions",
           content: createElement(SessionDialog, {
+            openSessionId: sessionId,
+            onOpenSessionDeleted: () => {
+              closeDialog();
+              navigate("/", { replace: true });
+            },
             onSessionSelect: (id: string) => {
               const state: ChatLocationState = {
                 prompt: "",
@@ -211,29 +219,6 @@ export function usePromptCommand(sessionId: string | null = null) {
         openDialog({
           title: "Usage",
           content: createElement(UsageDialog),
-        });
-        return;
-      case "/info":
-        toast.info("Heads up", {
-          description:
-            "This is an informational message. Nothing failed and no action is required.",
-        });
-        return;
-      case "/success":
-        toast.success("Action completed", {
-          description: "The requested action finished successfully.",
-        });
-        return;
-      case "/warning":
-        toast.warning("Action completed with a warning", {
-          description:
-            "The main action finished, but one related cleanup step needs attention.",
-        });
-        return;
-      case "/error":
-        toast.error("Action failed", {
-          description:
-            "The action could not finish because a required dependency returned an error.",
         });
         return;
     }

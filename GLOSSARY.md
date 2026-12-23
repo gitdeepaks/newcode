@@ -8,6 +8,14 @@ newcode is a terminal coding agent: the agent's reasoning runs on the newcode se
 A persisted conversation between one user and the agent, made of ordered **Messages**. A Session belongs to exactly one user.
 _Avoid_: chat, thread, conversation
 
+**Fork**:
+A **Session** made from a copy of another's **Messages**, up to the reply to one of the user's. It starts with nothing spent and its own `/undo` record; the original is unchanged.
+_Avoid_: branch, clone, duplicate
+
+**Task List**:
+The steps the agent keeps for multi-step work with `todo_write`, each pending, in progress or done. Each call replaces the whole list, and the CLI shows the latest above the composer.
+_Avoid_: todos, plan, checklist
+
 **Message**:
 One entry in a **Session**, made of ordered **Parts**: from the user, from the assistant, or a **Compaction**.
 _Avoid_: chat message, entry

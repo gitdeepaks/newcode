@@ -89,7 +89,17 @@ function calls(...toolCalls: UIMessageChunk[]): UIMessageChunk[] {
 type Step = {
   until: string;
   input?: string;
-  keys?: ("up" | "down" | "right" | "enter" | "escape" | "delete" | "ctrl+o")[];
+  keys?: (
+    | "up"
+    | "down"
+    | "right"
+    | "enter"
+    | "escape"
+    | "delete"
+    | "ctrl+o"
+    | "ctrl+d"
+    | "hold ctrl+d"
+  )[];
   quit?: boolean;
   crash?: boolean;
 };
@@ -105,32 +115,66 @@ async function runSession({
   steps,
   args = [],
   env = {},
+  sessions = [],
 }: {
   replies: (UIMessageChunk[] | Response | (() => Promise<UIMessageChunk[]>))[];
   prompt: string | null;
   steps: Step[];
   args?: string[];
   env?: Record<string, string>;
+  /** What /sessions lists, newest first. */
+  sessions?: { id: string; title: string }[];
 }): Promise<{
   output: string;
   exitCode: number;
   chatRequests: string[];
   storedChecks: { messageId: string; checks: unknown }[];
   startedSessions: number;
+  /** Requests to name, rename, delete or fork a session, as "METHOD path body". */
+  sessionRequests: string[];
 }> {
   const chatRequests: string[] = [];
+  const sessionRequests: string[] = [];
+  async function logged(request: Request, reply: object, status = 200) {
+    const body = await request.text();
+    sessionRequests.push(
+      `${request.method} ${new URL(request.url).pathname}${body === "" ? "" : ` ${body}`}`,
+    );
+    return Response.json(reply, { status });
+  }
+  let listed = sessions;
   let startedSessions = 0;
   const storedChecks: { messageId: string; checks: unknown }[] = [];
   const server = Bun.serve({
     port: 0,
     routes: {
       "/sessions": {
+        GET: () =>
+          Response.json({
+            sessions: listed.map((session) => ({
+              ...session,
+              updatedAt: new Date().toISOString(),
+            })),
+          }),
         POST: () => {
           startedSessions += 1;
           return Response.json({ id: "test-session" }, { status: 201 });
         },
       },
       "/sessions/:id/messages": () => Response.json({ messages: [] }),
+      "/sessions/:id": {
+        PATCH: (request) => logged(request, { title: "renamed" }),
+        DELETE: (request) => {
+          listed = listed.filter(({ id }) => id !== request.params.id);
+          return logged(request, { deleted: true });
+        },
+      },
+      "/sessions/:id/title": {
+        POST: (request) => logged(request, { title: "Named" }),
+      },
+      "/sessions/:id/fork": {
+        POST: (request) => logged(request, { id: "forked-session" }, 201),
+      },
       "/sessions/:id/budget": {
         PUT: async (request) =>
           Response.json({ ...(await request.json()), spentCredits: 5 }),
@@ -194,6 +238,7 @@ async function runSession({
       chatRequests,
       storedChecks,
       startedSessions,
+      sessionRequests,
     };
   } finally {
     await server.stop(true);
@@ -1372,3 +1417,229 @@ test.skipIf(process.platform !== "darwin")(
   },
   30_000,
 );
+
+const PLAN = [
+  { content: "Read the routes", status: "done" },
+  { content: "Add the fork route", status: "in_progress" },
+  { content: "Test it", status: "pending" },
+];
+
+test("todo_write shows the task list over the composer as it ticks through", async () => {
+  const { output, chatRequests } = await runSession({
+    prompt: "Add a fork route",
+    replies: [
+      calls(toolCall("call_1", "todo_write", { todos: PLAN })),
+      // Held back, so the screen can be seen with the first list.
+      async () => {
+        await Bun.sleep(1_000);
+        return calls(
+          toolCall("call_2", "todo_write", {
+            todos: PLAN.map((todo) => ({ ...todo, status: "done" })),
+          }),
+        );
+      },
+      says("All done"),
+    ],
+    steps: [{ until: "▸ Add the fork route" }, { until: "All done" }],
+  });
+
+  const [first = "", last = ""] = output.split("▸ Add the fork route");
+  expect(first).toContain("Tasks  1 of 3 done");
+  expect(last).toContain("○ Test it");
+  expect(toolOutputsById(chatRequests)).toMatchObject({
+    call_1: { total: 3, done: 1, inProgress: "Add the fork route" },
+    call_2: { total: 3, done: 3, inProgress: null },
+  });
+}, 30_000);
+
+const DATABASE_QUESTION = {
+  question: "Which database should the sessions use?",
+  options: [
+    { label: "Postgres", description: "what the server runs on" },
+    { label: "SQLite", description: "a file, for local mode" },
+  ],
+};
+
+test("question shows its options, and the one chosen goes back to the model", async () => {
+  const { output, chatRequests } = await runSession({
+    prompt: "Store the sessions",
+    replies: [
+      calls(toolCall("call_1", "question", DATABASE_QUESTION)),
+      says("Going with SQLite"),
+    ],
+    steps: [
+      {
+        until: "Which database should the sessions use?",
+        keys: ["down", "down", "enter"],
+      },
+      { until: "Going with SQLite" },
+    ],
+  });
+
+  expect(output).toContain("1. Postgres  what the server runs on");
+  expect(output).toContain("3. Something else");
+  expect(toolOutputsById(chatRequests).call_1).toEqual({
+    answer: "SQLite",
+    custom: false,
+  });
+}, 30_000);
+
+test("an answer of one's own goes back as written, and Esc is no answer", async () => {
+  const written = await runSession({
+    prompt: "Store the sessions",
+    replies: [
+      calls(toolCall("call_1", "question", DATABASE_QUESTION)),
+      says("Going with files"),
+    ],
+    steps: [
+      {
+        until: "Which database should the sessions use?",
+        keys: ["up", "enter"],
+      },
+      { until: "Your answer", input: "JSON files for now" },
+      { until: "Going with files" },
+    ],
+  });
+  expect(toolOutputsById(written.chatRequests).call_1).toEqual({
+    answer: "JSON files for now",
+    custom: true,
+  });
+
+  const closed = await runSession({
+    prompt: "Store the sessions",
+    replies: [
+      calls(toolCall("call_1", "question", DATABASE_QUESTION)),
+      says("I'll pick Postgres"),
+    ],
+    steps: [
+      { until: "Which database should the sessions use?", keys: ["escape"] },
+      { until: "I'll pick Postgres" },
+    ],
+  });
+  expect(toolOutputsById(closed.chatRequests).call_1).toEqual(
+    expect.stringContaining("closed the question without answering"),
+  );
+}, 60_000);
+
+test("the first turn has the session named, and /rename names it as the user says", async () => {
+  const { sessionRequests } = await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed"), says("Again", "second reply")],
+    steps: [
+      { until: "Fixed", input: "/rename Login redirect" },
+      { until: "Session renamed", input: "Once more" },
+      { until: "Again" },
+    ],
+  });
+
+  // Once: the second turn doesn't ask again.
+  expect(sessionRequests).toEqual([
+    "POST /sessions/test-session/title",
+    'PATCH /sessions/test-session {"title":"Login redirect"}',
+  ]);
+}, 30_000);
+
+test("/fork copies up to the message picked, and opens the copy", async () => {
+  const { output, sessionRequests, chatRequests } = await runSession({
+    prompt: "First question",
+    replies: [says("First answer"), says("Second answer", "second reply")],
+    steps: [
+      { until: "First answer", input: "Second question" },
+      { until: "Second answer", input: "/fork" },
+      // Newest first: down picks the first message.
+      { until: "Fork from a message", keys: ["down", "enter"] },
+      { until: "Forked into a new session" },
+    ],
+  });
+
+  const [, request = ""] = sessionRequests;
+  const { messages } = JSON.parse(chatRequests[0] ?? "null");
+  expect(request).toBe(
+    `POST /sessions/test-session/fork {"upToMessageId":"${messages[0].id}"}`,
+  );
+  // The copy is open: this test's server has no history for it.
+  const end = output.slice(output.lastIndexOf("Forked into a new session"));
+  expect(end).not.toContain("First answer");
+}, 30_000);
+
+const THREE_SESSIONS = [
+  { id: "s1", title: "First one" },
+  { id: "s2", title: "Second one" },
+  { id: "s3", title: "Third one" },
+];
+
+test("in /sessions, ctrl+d twice deletes the session highlighted, and no other", async () => {
+  const { output, sessionRequests } = await runSession({
+    prompt: null,
+    replies: [],
+    sessions: THREE_SESSIONS,
+    steps: [
+      { until: "Press Enter to open chat", input: "/sessions" },
+      { until: "Third one", keys: ["down", "ctrl+d"] },
+      { until: 'ctrl+d again deletes "Second one"', keys: ["ctrl+d"] },
+      { until: "Session deleted" },
+    ],
+  });
+
+  expect(output).toContain("Session deleted");
+  expect(sessionRequests).toEqual(["DELETE /sessions/s2"]);
+}, 30_000);
+
+test("in /sessions, holding ctrl+d deletes nothing", async () => {
+  const { sessionRequests } = await runSession({
+    prompt: null,
+    replies: [],
+    sessions: THREE_SESSIONS,
+    steps: [
+      { until: "Press Enter to open chat", input: "/sessions" },
+      { until: "Third one", keys: ["hold ctrl+d"] },
+      { until: "Third one" },
+    ],
+  });
+
+  expect(sessionRequests).toEqual([]);
+}, 30_000);
+
+test("/export heads the Markdown with the session's title", async () => {
+  await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed it")],
+    sessions: [
+      { id: "other", title: "Another one" },
+      { id: "test-session", title: "Login loop" },
+    ],
+    steps: [
+      { until: "Fixed it", input: "/export" },
+      { until: "Session exported" },
+    ],
+  });
+
+  const markdown = await Bun.file(
+    join(workspace, "newcode-session-test-session.md"),
+  ).text();
+  expect(markdown).toStartWith("# Login loop\n");
+  expect(markdown).toContain("## You\n\nFix the login redirect");
+}, 30_000);
+
+test("/export saves the session as Markdown in the folder, and /export json as JSON", async () => {
+  await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed it")],
+    steps: [
+      { until: "Fixed it", input: "/export" },
+      { until: "Session exported", input: "/export json" },
+      { until: ".json" },
+    ],
+  });
+
+  const markdown = await Bun.file(
+    join(workspace, "newcode-session-test-session.md"),
+  ).text();
+  expect(markdown).toContain("# Fix the login redirect");
+  expect(markdown).toContain("## You\n\nFix the login redirect");
+  expect(markdown).toContain("Fixed it");
+  const json = await Bun.file(
+    join(workspace, "newcode-session-test-session.json"),
+  ).json();
+  expect(json.messages).toHaveLength(2);
+}, 30_000);

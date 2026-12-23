@@ -26,6 +26,8 @@ const keySchema = z.enum([
   "escape",
   "delete",
   "ctrl+o",
+  "ctrl+d",
+  "hold ctrl+d",
 ]);
 const { prompt, steps } = z
   .object({
@@ -80,6 +82,9 @@ async function waitFor(text: string): Promise<boolean> {
 async function press(key: z.infer<typeof keySchema>) {
   // A lone escape is only known for one after a moment without more input.
   await act(() => Bun.sleep(100));
+  if (key === "hold ctrl+d") {
+    return holdCtrlD();
+  }
   act(() => {
     switch (key) {
       case "up":
@@ -95,9 +100,23 @@ async function press(key: z.infer<typeof keySchema>) {
         return screen.mockInput.pressBackspace();
       case "ctrl+o":
         return screen.mockInput.pressKey("o", { ctrl: true });
+      case "ctrl+d":
+        return screen.mockInput.pressKey("d", { ctrl: true });
     }
   });
   await act(() => Bun.sleep(100));
+}
+
+/** As a terminal sends a held key: once, and after a wait again and again. */
+async function holdCtrlD() {
+  act(() => screen.mockInput.pressKey("d", { ctrl: true }));
+  await act(() => Bun.sleep(400));
+  for (let count = 0; count < 25; count += 1) {
+    act(() => screen.mockInput.pressKey("d", { ctrl: true }));
+    await act(() => Bun.sleep(40));
+  }
+  // Longer than a delete would wait.
+  await act(() => Bun.sleep(400));
 }
 
 for (const { until, input, keys = [], quit = false, crash } of steps) {

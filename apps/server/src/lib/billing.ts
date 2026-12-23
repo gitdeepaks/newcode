@@ -27,7 +27,7 @@ import { getPaymentsService } from "./payments";
 /** A turn silent for this long isn't coming back, so it is charged. */
 const ABANDONED_AFTER_MS = 60 * 60_000;
 
-type Refusal = Extract<
+export type Refusal = Extract<
   ChatError,
   { kind: "insufficient_credits" | "budget_exceeded" }
 >;
@@ -86,7 +86,7 @@ export async function admitTurn(
   return refusal === null ? admission : { ok: false, refusal };
 }
 
-/** The check for spending that isn't a turn: `/compact` and suggestions. */
+/** The check for spending that isn't a turn: `/compact`, suggestions, titles. */
 export async function admitSideCall(
   session: BilledSession,
   call: PlannedCall,
@@ -181,13 +181,14 @@ export async function createSessionTally(
 type CallUsage = { modelId: CodingModelId; usage: TokenUsage };
 
 /**
- * Records a compaction or a suggestion. The session's next reply pays for
- * it, so it never makes a charge of its own, nor one for a turn that failed.
+ * Records a compaction, a suggestion or a title. The session's next reply
+ * pays for it, so it never makes a charge of its own, nor one for a turn
+ * that failed.
  */
 export async function recordSideUsage(
   db: Prisma.TransactionClient,
   sessionId: string,
-  kind: "compaction" | "suggestion",
+  kind: "compaction" | "suggestion" | "title",
   call: CallUsage,
 ): Promise<void> {
   await addRecord(db, sessionId, { ...call, kind: UsageKind[kind] });
@@ -333,7 +334,7 @@ const NOTHING = new Prisma.Decimal(0);
  * Charges turns that never got to their end: the CLI quit or was stopped
  * while a tool ran, or Polar was down. Called when a new turn starts, which
  * ends any other in its session. Other sessions may be open elsewhere, so
- * theirs are left alone until they go quiet.
+ * theirs are left alone until they go quiet, or are deleted.
  */
 async function chargeEarlierTurns(
   { id: sessionId, userId }: BilledSession,
@@ -347,8 +348,19 @@ async function chargeEarlierTurns(
       OR: [
         { sessionId },
         { updatedAt: { lt: new Date(Date.now() - ABANDONED_AFTER_MS) } },
+        // A deleted session takes no more turns.
+        { session: { deletedAt: { not: null } } },
       ],
     },
+    select: { id: true },
+  });
+  await Promise.all(turns.map(({ id }) => chargeTurn(id)));
+}
+
+/** Charges each of a session's turns for what Polar doesn't know yet. */
+export async function chargeSessionTurns(sessionId: string): Promise<void> {
+  const turns = await prisma.turn.findMany({
+    where: { sessionId, usage: { some: { reportedAt: null } } },
     select: { id: true },
   });
   await Promise.all(turns.map(({ id }) => chargeTurn(id)));

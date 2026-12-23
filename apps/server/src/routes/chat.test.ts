@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
 import type { Checks, CodingModelId, Mode } from "newcode-ai";
+import { validateCodingAgentMessages } from "newcode-ai/client";
 import {
   cutOffToolCall,
   refusedRequest,
@@ -324,12 +325,12 @@ test("starting a turn takes credits for a short reply, and says so", async () =>
 
 test("the balance sets how long a reply can get", async () => {
   // 10 credits buy $0.10 of Sonnet. Less about $0.01 for what is sent, the
-  // rest pays for just over 8,500 tokens.
+  // rest pays for just over 8,350 tokens.
   polar.setGranted(10);
   replies = [says(1_000, 10)];
   await readReply(await chat([user("u1")]));
-  expect(lastRequest.max_tokens).toBeGreaterThanOrEqual(8_500);
-  expect(lastRequest.max_tokens).toBeLessThan(8_600);
+  expect(lastRequest.max_tokens).toBeGreaterThanOrEqual(8_350);
+  expect(lastRequest.max_tokens).toBeLessThan(8_450);
 
   polar.setGranted(1_000);
   replies = [says(1_000, 10)];
@@ -753,4 +754,225 @@ test("the session list leaves out sessions nobody wrote in", async () => {
 
   expect(ids).toContain("used");
   expect(ids).not.toContain("empty");
+});
+
+test("a reply is stored with its mode, model and duration, and loads as the CLI reads it", async () => {
+  replies = [says(100, 10)];
+  await readReply(await chat([user("u1")], { mode: "plan" }));
+
+  const { messages } = z
+    .object({ messages: z.array(z.object({ payload: z.unknown() })) })
+    .parse(await (await app.request(`/sessions/${sessionId}/messages`)).json());
+  const [, reply] = await validateCodingAgentMessages(
+    messages.map(({ payload }) => payload),
+  );
+
+  expect(reply?.metadata).toMatchObject({
+    mode: "plan",
+    modelId: "claude-sonnet-5-5",
+    durationMs: expect.any(Number),
+  });
+});
+
+// Deleting a session -------------------------------------------------------
+
+/** `reply`, its body held back until `gate` opens. */
+function heldBack(reply: Reply, gate: Promise<void>): Reply {
+  return (init) => {
+    const res = reply(init);
+    const body = res.body;
+    if (body === null) {
+      return res;
+    }
+    return new Response(
+      new ReadableStream({
+        async start(controller) {
+          await gate;
+          const reader = body.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+              break;
+            }
+            controller.enqueue(value);
+          }
+          controller.close();
+        },
+      }),
+      { status: res.status, headers: res.headers },
+    );
+  };
+}
+
+function deleteSession(id = sessionId) {
+  return app.request(`/sessions/${id}`, { method: "DELETE" });
+}
+
+const ONE_DOLLAR = {
+  inputTokens: 100_000,
+  cachedInputTokens: 0,
+  cacheWriteTokens: 0,
+  outputTokens: 0,
+  reasoningTokens: 0,
+  costUsd: 1,
+};
+
+test("deleting a session leaves what it used and isn't charged yet to be spent", async () => {
+  const { creditBalance, recordReplyUsage, recordSideUsage } = await import(
+    "../lib/billing"
+  );
+  await recordReplyUsage(
+    { id: "u1", sessionId, mode: "build" },
+    "claude-sonnet-5-5",
+    [{ usage: ONE_DOLLAR, estimated: false }],
+  );
+  await prisma.$transaction((db) =>
+    recordSideUsage(db, sessionId, "title", {
+      modelId: "gpt-6-luna",
+      usage: ONE_DOLLAR,
+    }),
+  );
+  const before = (await creditBalance(USER)).spendableCredits;
+  expect(before).toBeLessThan(1_000);
+
+  expect((await deleteSession()).status).toBe(200);
+
+  expect((await creditBalance(USER)).spendableCredits).toBe(before);
+});
+
+test("a turn left open in a deleted session is charged, exactly once", async () => {
+  // The reply asked for a tool, and the CLI quit before sending its result.
+  replies = [readsFile(1, 10_000, 1_000)];
+  await readReply(await chat([user("u1")]));
+  expect(polar.events).toEqual([]);
+
+  expect((await deleteSession()).status).toBe(200);
+  // A turn in another session charges what earlier turns left.
+  const other = await prisma.session.create({ data: { userId: USER } });
+  replies = [says(1_000, 10)];
+  await readReply(
+    await post(`/chat/${other.id}`, {
+      messages: [user("u2")],
+      mode: "build",
+      modelId: "claude-sonnet-5-5",
+    }),
+  );
+
+  // $0.03 of Sonnet, sold for 3 credits.
+  expect(
+    polar.events.filter(({ metadata }) => metadata?.turnId === "u1"),
+  ).toEqual([expect.objectContaining({ credits: 3, eventId: "u1:0" })]);
+});
+
+test("a deleted session's turn that Polar missed is charged with the next turn anywhere, at once", async () => {
+  replies = [readsFile(1, 10_000, 1_000)];
+  await readReply(await chat([user("u1")]));
+  polar.setDown(true);
+  expect((await deleteSession()).status).toBe(200);
+  polar.setDown(false);
+  expect(polar.events).toEqual([]);
+
+  // Not an hour later: the deleted session can't go on.
+  const other = await prisma.session.create({ data: { userId: USER } });
+  replies = [says(1_000, 10)];
+  await readReply(
+    await post(`/chat/${other.id}`, {
+      messages: [user("u2")],
+      mode: "build",
+      modelId: "claude-sonnet-5-5",
+    }),
+  );
+
+  expect(polar.events.map(({ eventId }) => eventId)).toContain("u1:0");
+});
+
+test("a reply that ends after its session is deleted records its usage, but not itself", async () => {
+  let open = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  replies = [heldBack(says(10_000, 1_000), gate)];
+  const pending = chat([user("u1")]);
+  while (modelCalls === 0) {
+    await Bun.sleep(5);
+  }
+
+  expect((await deleteSession()).status).toBe(200);
+  open();
+  await readReply(await pending);
+
+  expect(await prisma.message.count({ where: { sessionId } })).toBe(0);
+  expect(
+    await prisma.usageRecord.count({ where: { sessionId, turnId: "u1" } }),
+  ).toBe(1);
+  expect(polar.events.map(({ eventId }) => eventId)).toEqual(["u1:0"]);
+});
+
+test("a deleted session is gone for its user: not listed, and every route says so", async () => {
+  replies = [says(1_000, 10)];
+  await readReply(await chat([user("u1")]));
+  expect((await deleteSession()).status).toBe(200);
+
+  const listed = z
+    .object({ sessions: z.array(z.object({ id: z.string() })) })
+    .parse(await (await app.request("/sessions")).json());
+  expect(listed.sessions.map(({ id }) => id)).not.toContain(sessionId);
+
+  const body = {
+    messages: [user("u2")],
+    mode: "build",
+    modelId: "claude-sonnet-5-5",
+  };
+  // One at a time: the test database serves one connection.
+  const requests = [
+    () => app.request(`/sessions/${sessionId}/messages`),
+    () => app.request(`/sessions/${sessionId}/budget`),
+    () =>
+      post(
+        `/sessions/${sessionId}/budget`,
+        { budgetCredits: 5 },
+        { method: "PUT" },
+      ),
+    () =>
+      post(`/sessions/${sessionId}`, { title: "Back" }, { method: "PATCH" }),
+    () => post(`/sessions/${sessionId}/fork`, {}),
+    () => post(`/sessions/${sessionId}/title`, {}),
+    () => post(`/chat/${sessionId}`, body),
+    () => post(`/chat/${sessionId}/placeholder`, body),
+    () => post(`/chat/${sessionId}/compact`, body),
+    () => deleteSession(),
+  ];
+  const statuses: number[] = [];
+  for (const send of requests) {
+    statuses.push((await send()).status);
+  }
+  expect(statuses).toEqual(requests.map(() => 404));
+  expect(modelCalls).toBe(1);
+});
+
+test("a fork of a deleted session goes on as before", async () => {
+  replies = [says(1_000, 10)];
+  await readReply(await chat([user("u1", "Fix the bug")]));
+  const { id: forkId } = z
+    .object({ id: z.string() })
+    .parse(await (await post(`/sessions/${sessionId}/fork`, {})).json());
+
+  expect((await deleteSession()).status).toBe(200);
+
+  const { messages } = z
+    .object({ messages: z.array(z.object({ payload: z.unknown() })) })
+    .parse(await (await app.request(`/sessions/${forkId}/messages`)).json());
+  expect(messages).toHaveLength(2);
+  const listed = z
+    .object({ sessions: z.array(z.object({ id: z.string() })) })
+    .parse(await (await app.request("/sessions")).json());
+  expect(listed.sessions.map(({ id }) => id)).toContain(forkId);
+  replies = [says(1_000, 10)];
+  await readReply(
+    await post(`/chat/${forkId}`, {
+      messages: [...messages.map(({ payload }) => payload), user("u2")],
+      mode: "build",
+      modelId: "claude-sonnet-5-5",
+    }),
+  );
 });

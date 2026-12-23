@@ -4,6 +4,8 @@ import type {
   EditFileOutput,
   FileChangeOutput,
   PatchedFile,
+  QuestionOutput,
+  TodoWriteOutput,
   WriteFileOutput,
 } from "./specs";
 
@@ -132,4 +134,21 @@ function diffText(change: FileChangeOutput): string {
   return change.diffTruncated
     ? `${change.diff}[diff cut short; read the file to see the rest]`
     : change.diff.trimEnd();
+}
+
+export function describeTodos({
+  total,
+  done,
+  inProgress,
+}: TodoWriteOutput): string {
+  const progress = `${done} of ${total} done`;
+  return inProgress === null
+    ? `Task list updated: ${progress}.`
+    : `Task list updated: ${progress}. In progress: ${inProgress}`;
+}
+
+export function describeAnswer({ answer, custom }: QuestionOutput): string {
+  return custom
+    ? `The user wrote instead of choosing: ${answer}`
+    : `The user chose: ${answer}`;
 }

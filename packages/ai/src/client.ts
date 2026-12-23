@@ -17,6 +17,7 @@ import type { CodingAgentUIMessage } from "./server";
 import type { BackgroundCommands } from "./tools/background-commands";
 import type { ToolCallWatch, ToolOutput } from "./tools/definition";
 import { withDiagnostics } from "./tools/diagnostics-tool";
+import type { AskUser } from "./tools/question";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
 import { isToolName, type ToolName, type toolSpecs } from "./tools/specs";
 
@@ -63,6 +64,7 @@ export {
 export { bash } from "./tools/bash";
 export type { ToolCallWatch } from "./tools/definition";
 export { applyPatch, editFile, multiEdit } from "./tools/edit-tools";
+export type { AskUser } from "./tools/question";
 export {
   deleteFile,
   gitDiff,
@@ -94,6 +96,7 @@ export function createRunTool({
   reads,
   background,
   diagnostics,
+  askUser,
   getPassEnv = () => [],
 }: {
   workspaceRoot: string;
@@ -109,6 +112,8 @@ export function createRunTool({
   background?: BackgroundCommands;
   /** Finds type errors. Whoever makes it closes it. */
   diagnostics?: Diagnostics;
+  /** Puts the agent's questions to the user. Without it, none are asked. */
+  askUser?: AskUser;
   /**
    * Variables of the user's environment that `bash` may see, by name. Read for
    * each command, so the user can add one without starting again.
@@ -153,6 +158,7 @@ export function createRunTool({
       reads,
       ...(background === undefined ? {} : { background }),
       ...(diagnostics === undefined ? {} : { diagnostics }),
+      ...(askUser === undefined ? {} : { askUser }),
     });
   }
 

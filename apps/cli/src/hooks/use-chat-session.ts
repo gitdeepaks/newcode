@@ -1,0 +1,346 @@
+import { useChat } from "@ai-sdk/react";
+import { type ChatAddToolOutputFunction, DefaultChatTransport } from "ai";
+import {
+  type CodingModelId,
+  describeChatError,
+  type Mode,
+  parseChatError,
+} from "newcode-ai";
+import {
+  createOnToolCall,
+  discoverProjectContext,
+  type TurnEnd,
+  validateCodingAgentMessages,
+} from "newcode-ai/client";
+import type { CodingAgentUIMessage } from "newcode-ai/server";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { toast } from "../components/toast";
+import { client, getAuthHeaders } from "../lib/client";
+import { configService } from "../lib/config";
+import { shouldContinueTurn } from "../lib/reply-cut-off";
+import { runningTools } from "../lib/running-tools";
+import { sandbox } from "../lib/sandbox";
+import { nameSession } from "../lib/sessions";
+import { backgroundCommands, diagnostics } from "../lib/tool-services";
+import { turnEnd } from "../lib/turn-end";
+import { workspaceRoot } from "../lib/workspace-root";
+import { useAskUser } from "./use-ask-user";
+import { useCompactSession } from "./use-compact-session";
+import { useFileReads } from "./use-file-reads";
+import { usePermissions } from "./use-permissions";
+import { useSessionBudget } from "./use-session-budget";
+import { areChecksAllowed, useTurnChecks } from "./use-turn-checks";
+import { useUndo } from "./use-undo";
+
+/**
+ * One chat session: its history, loaded from the server, the agent's turns
+ * with their tool calls and checks, and what can be done to them (stop,
+ * `/compact`, `/undo`, `/budget`). Each request is sent in the `mode` and
+ * `modelId` of the moment.
+ */
+export function useChatSession({
+  sessionId,
+  mode,
+  modelId,
+}: {
+  sessionId: string;
+  mode: Mode;
+  modelId: CodingModelId;
+}) {
+  const navigate = useNavigate();
+  const [hydrated, setHydrated] = useState(false);
+  /** From the user's message until the checks after the last reply are done. */
+  const [turnOpen, setTurnOpen] = useState(false);
+  const latestRef = useRef({ mode, modelId });
+  latestRef.current = { mode, modelId };
+  const lastToastedErrorRef = useRef<Error | null>(null);
+  const announcedCompactionIdRef = useRef<string | null>(null);
+  const messagesRef = useRef<CodingAgentUIMessage[]>([]);
+  const namedRef = useRef(false);
+
+  const transport = useMemo(() => {
+    // Discovered once per session: the system prompt, and so the prompt
+    // cache, stay the same across the session's requests.
+    const projectContext = discoverProjectContext({
+      workspaceRoot,
+      readClaudeMd: configService.readsClaudeMd(),
+    });
+    const runsChecks = areChecksAllowed();
+    return new DefaultChatTransport<CodingAgentUIMessage>({
+      api: client.chat[":sessionId"].$url({ param: { sessionId } }).toString(),
+      // `useChat` keeps one Chat instance for a stable id, so transport
+      // changes alone do not replace the underlying transport. Resolve the
+      // body lazily so each request sees the latest mode and model.
+      body: async () => ({
+        ...latestRef.current,
+        projectContext: await projectContext,
+        runsChecks,
+      }),
+      headers: getAuthHeaders,
+    });
+  }, [sessionId]);
+
+  const undo = useUndo(sessionId);
+  const { checkpoints, refreshTurns } = undo;
+  const { runningCheck, checkTurn, skipChecks, storeChecks } = useTurnChecks(
+    sessionId,
+    checkpoints,
+  );
+  const permissions = usePermissions(sessionId);
+  const reads = useFileReads(sessionId);
+  const askUser = useAskUser();
+
+  // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
+  // is returned by the same `useChat` we're configuring — so we wire them
+  // through a ref. The factory captures the ref's getter; the assignment
+  // below keeps the ref pointed at the latest `addToolOutput`.
+  const addToolOutputRef =
+    useRef<ChatAddToolOutputFunction<CodingAgentUIMessage> | null>(null);
+  const onToolCall = useMemo(
+    () =>
+      createOnToolCall<CodingAgentUIMessage>({
+        workspaceRoot,
+        mode,
+        sandbox,
+        reads,
+        checkpoints,
+        permissions,
+        background: backgroundCommands,
+        diagnostics,
+        askUser,
+        watchCall: runningTools.watch,
+        getPassEnv: configService.getPassEnv,
+        getAddToolOutput: () => {
+          const fn = addToolOutputRef.current;
+          if (!fn) throw new Error("addToolOutput not bound yet");
+          return fn;
+        },
+      }),
+    [mode, reads, checkpoints, permissions, askUser],
+  );
+
+  const {
+    messages,
+    sendMessage,
+    setMessages,
+    status,
+    error,
+    addToolOutput,
+    stop,
+  } = useChat<CodingAgentUIMessage>({
+    id: sessionId,
+    transport,
+    sendAutomaticallyWhen: shouldContinueTurn,
+    onToolCall,
+    onFinish: ({ message, messages, finishReason, isAbort, isError }) => {
+      const end = turnEnd({ message, isAbort, isError, finishReason });
+      if (end !== null) {
+        void endTurn(message.id, messages, end);
+      }
+      if (finishReason === "content-filter") {
+        toast.error("The model declined this request", {
+          description:
+            "The provider's safety filter stopped the reply. Rephrase your message, or switch models with /model.",
+          duration: 9000,
+        });
+      }
+      // A compaction the server made before this reply. One already in the
+      // conversation came from /compact or from a reload, so it isn't news.
+      const compactionId = message.metadata?.compactionId ?? null;
+      if (
+        compactionId === null ||
+        compactionId === announcedCompactionIdRef.current ||
+        messages.some(({ id }) => id === compactionId)
+      ) {
+        return;
+      }
+      announcedCompactionIdRef.current = compactionId;
+      toast.info("Older history summarized", {
+        description:
+          "This session was close to the model's context budget. Your history is unchanged.",
+        duration: 7000,
+      });
+    },
+  });
+  addToolOutputRef.current = addToolOutput;
+  messagesRef.current = messages;
+
+  /** Checks what the turn changed. A failure sends the model on. */
+  async function endTurn(
+    replyId: string,
+    messages: readonly CodingAgentUIMessage[],
+    end: TurnEnd,
+  ) {
+    if (end === "stopped") {
+      // The user can go on at once, also while a tool is still finishing.
+      setTurnOpen(false);
+    }
+    // After the first turn, the cheap model names the session.
+    if (
+      !namedRef.current &&
+      messages.filter(({ role }) => role === "user").length === 1
+    ) {
+      namedRef.current = true;
+      void nameSession(sessionId);
+    }
+    try {
+      const checks = await checkTurn(messages, end);
+      if (checks !== null) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === replyId
+              ? {
+                  ...message,
+                  parts: [
+                    ...message.parts,
+                    { type: "data-checks", data: checks },
+                  ],
+                }
+              : message,
+          ),
+        );
+        // After any other end, the server may still be storing the reply.
+        const stored =
+          end === "model" ? storeChecks(replyId, checks) : undefined;
+        if (checks.sentBack) {
+          // The server stores the reply again as it goes on.
+          await stored;
+          // With no message, this sends the conversation as it stands.
+          void sendMessage();
+          return;
+        }
+      }
+    } catch (error) {
+      toast.error("Could not check this turn's changes", {
+        description: error instanceof Error ? error.message : String(error),
+        duration: 9000,
+      });
+    }
+    if (end !== "stopped") {
+      setTurnOpen(false);
+    }
+  }
+
+  // Once a Turn is over, its changes show in the marks and in /revert.
+  useEffect(() => {
+    if (!turnOpen) {
+      void refreshTurns();
+    }
+  }, [turnOpen, refreshTurns]);
+
+  const { compacting, compact, cancelCompact } = useCompactSession({
+    sessionId,
+    onCompacted: (message) => setMessages((current) => [...current, message]),
+  });
+  const { runBudgetCommand, offerToRaiseBudget } = useSessionBudget(sessionId);
+
+  useEffect(() => {
+    let cancelled = false;
+    setHydrated(false);
+
+    async function hydrateMessages() {
+      const res = await client.sessions[":id"].messages.$get({
+        param: { id: sessionId },
+      });
+      if (cancelled) return;
+
+      if (res.status === 404) {
+        navigate("/", { replace: true });
+        return;
+      }
+      if (!res.ok) {
+        setHydrated(true);
+        return;
+      }
+
+      const data = await res.json();
+      if (cancelled) return;
+      // Hono RPC widens the message union over JSON, so we narrow back to
+      // `CodingAgentUIMessage[]` through the AI package's client helper.
+      const messages = await validateCodingAgentMessages(
+        data.messages.map((message) => message.payload),
+      );
+      if (cancelled) return;
+      setMessages(messages);
+      setHydrated(true);
+    }
+
+    void hydrateMessages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, navigate, setMessages]);
+
+  useEffect(() => {
+    if (!error || lastToastedErrorRef.current === error) {
+      return;
+    }
+
+    lastToastedErrorRef.current = error;
+    const chatError = parseChatError(error.message) ?? {
+      kind: "unknown",
+      message: error.message,
+    };
+    if (chatError.kind === "budget_exceeded") {
+      // Only a fix round is sent without a new message from the user.
+      const isFixRound = messagesRef.current.at(-1)?.role === "assistant";
+      offerToRaiseBudget({ ...chatError, isFixRound }, () => {
+        setTurnOpen(true);
+        // With no message, this sends the conversation as it stands: the
+        // refused message is still its last.
+        void sendMessage();
+      });
+      return;
+    }
+
+    const { title, description } = describeChatError(chatError);
+    toast.error(title, { description, duration: 9000 });
+  }, [error, offerToRaiseBudget, sendMessage]);
+
+  /** Sends the user's message, which opens a Turn. */
+  function submit(text: string) {
+    setTurnOpen(true);
+    // Named here, so its Turn can be found by it for "revert to here".
+    const messageId = crypto.randomUUID();
+    checkpoints.beginTurn(text, messageId);
+    const parts: CodingAgentUIMessage["parts"] = [{ type: "text", text }];
+    const undone = checkpoints.takeNote();
+    if (undone !== null) {
+      parts.unshift({ type: "data-undo", data: undone });
+    }
+    void sendMessage({ id: messageId, parts });
+  }
+
+  const isReplying = status === "submitted" || status === "streaming";
+  const isBusy = isReplying || turnOpen;
+
+  /** Stops the running tool, then the reply. */
+  function stopTurn() {
+    if (!isReplying) {
+      // A tool call never got its result.
+      setTurnOpen(false);
+    }
+    // The tool first: the stream ends only after its result.
+    runningTools.stop();
+    void stop();
+  }
+
+  return {
+    messages,
+    status,
+    hydrated,
+    turnOpen,
+    isBusy,
+    submit,
+    stopTurn,
+    runningCheck,
+    skipChecks,
+    compacting,
+    compact: () => compact({ messages, mode, modelId }),
+    cancelCompact,
+    runBudgetCommand,
+    undo,
+  };
+}

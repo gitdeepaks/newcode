@@ -1,4 +1,8 @@
-import type { InputRenderable, ScrollBoxRenderable } from "@opentui/core";
+import type {
+  InputRenderable,
+  KeyEvent,
+  ScrollBoxRenderable,
+} from "@opentui/core";
 import {
   Fragment,
   type ReactNode,
@@ -33,6 +37,8 @@ type SearchListDialogProps<TId extends string = string> = {
   emptyMessage?: string;
   onActiveOptionChange?: (option: SearchListDialogOption<TId>) => void;
   onOptionSelect?: (option: SearchListDialogOption<TId>) => void;
+  /** Another key pressed on the active option. True if it was handled. */
+  onOptionKey?: (key: KeyEvent, option: SearchListDialogOption<TId>) => boolean;
 };
 
 export function SearchListDialog<TId extends string = string>({
@@ -49,6 +55,7 @@ export function SearchListDialog<TId extends string = string>({
   emptyMessage = "No options found",
   onActiveOptionChange,
   onOptionSelect,
+  onOptionKey,
 }: SearchListDialogProps<TId>) {
   const theme = useTheme();
   const inputRef = useRef<InputRenderable>(null);
@@ -67,6 +74,11 @@ export function SearchListDialog<TId extends string = string>({
 
   const updateSearch = (value?: string) => {
     const query = value ?? inputRef.current?.value ?? "";
+    // The field also reports keys that change nothing, like a delete at its
+    // end. Those must not move the highlight.
+    if (query === queryRef.current) {
+      return;
+    }
 
     queryRef.current = query;
     visibleOptionsRef.current = filterOptions(options, query);
@@ -89,40 +101,50 @@ export function SearchListDialog<TId extends string = string>({
     onActiveOptionChange?.(option);
   }, [activeOptionIndex, onActiveOptionChange, visibleOptions]);
 
+  const handleKey = useCallback(
+    ((key) => {
+      if (visibleOptions.length === 0) {
+        return false;
+      }
+
+      if (key.name === "up") {
+        setActiveIndex((index) =>
+          index === 0 ? visibleOptions.length - 1 : index - 1,
+        );
+        return true;
+      }
+
+      if (key.name === "down") {
+        setActiveIndex((index) => (index + 1) % visibleOptions.length);
+        return true;
+      }
+
+      if (key.name === "return" || key.name === "enter") {
+        const option = visibleOptions[activeOptionIndex];
+
+        if (option) {
+          onOptionSelect?.(option);
+        }
+
+        return true;
+      }
+
+      const option = visibleOptions[activeOptionIndex];
+      return option !== undefined && onOptionKey?.(key, option) === true;
+    }) satisfies TuiLayerKeyHandler,
+    [activeOptionIndex, onOptionSelect, onOptionKey, visibleOptions],
+  );
+
   const { isFocused } = useTuiLayer({
     takesFocus: true,
-    onKey: useCallback(
-      ((key) => {
-        if (visibleOptions.length === 0) {
-          return false;
-        }
-
-        if (key.name === "up") {
-          setActiveIndex((index) =>
-            index === 0 ? visibleOptions.length - 1 : index - 1,
-          );
-          return true;
-        }
-
-        if (key.name === "down") {
-          setActiveIndex((index) => (index + 1) % visibleOptions.length);
-          return true;
-        }
-
-        if (key.name === "return" || key.name === "enter") {
-          const option = visibleOptions[activeOptionIndex];
-
-          if (option) {
-            onOptionSelect?.(option);
-          }
-
-          return true;
-        }
-
-        return false;
-      }) satisfies TuiLayerKeyHandler,
-      [activeOptionIndex, onOptionSelect, visibleOptions],
-    ),
+    onKey: (key) => {
+      const handled = handleKey(key);
+      if (handled) {
+        // Or the search field acts on it too: ctrl+d deletes there as well.
+        key.preventDefault();
+      }
+      return handled;
+    },
   });
 
   return (

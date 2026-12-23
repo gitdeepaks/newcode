@@ -6,6 +6,7 @@ import {
   createCodingAgent,
   getCodingProviderOptions,
   toRecommendedNextPrompt,
+  toSessionTitle,
 } from "./server";
 import { anthropicMessage, scriptedFetch } from "./testing/fake-provider";
 
@@ -170,6 +171,26 @@ describe("toRecommendedNextPrompt", () => {
         text: "Provide the exact TypeScript type signature of add, plus",
         finishReason: "length",
       }),
+    ).toBe("");
+  });
+});
+
+describe("toSessionTitle", () => {
+  test("keeps one short line, without quotes or a full stop", () => {
+    expect(
+      toSessionTitle({
+        text: '"Fix the login redirect."\nBecause it loops.',
+        finishReason: "stop",
+      }),
+    ).toBe("Fix the login redirect");
+  });
+
+  test("drops a title cut off, or too long to be one", () => {
+    expect(
+      toSessionTitle({ text: "Fix the login", finishReason: "length" }),
+    ).toBe("");
+    expect(
+      toSessionTitle({ text: "word ".repeat(30), finishReason: "stop" }),
     ).toBe("");
   });
 });

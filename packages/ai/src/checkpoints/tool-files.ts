@@ -25,6 +25,8 @@ const CHANGES = {
   bash: "anything",
   // What a command left running changes isn't recorded (ADR-0019).
   bash_output: "nothing",
+  todo_write: "nothing",
+  question: "nothing",
 } satisfies Record<
   ToolName,
   "nothing" | "its file" | "the files of its patch" | "anything"

@@ -123,6 +123,14 @@ const POLICY_RULES: readonly PolicyRule[] = [
     requires: ["bash"],
   },
   {
+    text: "For work of 3 or more steps, keep the task list with todo_write: write it before you start, and update it as each step starts and ends.",
+    requires: ["todo_write"],
+  },
+  {
+    text: "If a request can be read in ways that lead to different work, ask with question rather than guess. If it has one sensible reading, go ahead.",
+    requires: ["question"],
+  },
+  {
     text: "Use paths relative to the workspace; paths outside it are rejected.",
     requires: [],
   },

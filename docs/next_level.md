@@ -319,7 +319,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
    - a Windows test;
-   - internal items: credit reservation, the low-balance warning and `GIT_DIR` detection (`day-05.md`, backlog 2, 3 and 5); removing `db:push`, and `~` on the context meter's estimate (`day-04.md`, backlog 2 and 3); a session is created by its first message, not by opening a chat, so the session list doesn't have to hide empty ones (2026-12-15).
+   - internal items: credit reservation, the low-balance warning and `GIT_DIR` detection (`day-05.md`, backlog 2, 3 and 5); removing `db:push`, and `~` on the context meter's estimate (`day-04.md`, backlog 2 and 3); a session is created by its first message, not by opening a chat, so the session list doesn't have to hide empty ones (2026-12-15); a reopened session is scrolled too far, with up to half a screen of blank rows under the last reply, also on `master` before Day 10 (2026-12-22).
 
 **Skill map by day** (on top of the daily ritual in §4.1 D)
 
@@ -712,7 +712,20 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 10: Tasks, questions and sessions (C11 C12)
+### Day 10: Tasks, questions and sessions (C11 C12) ✅ Built
+
+> **Status: built (2026-12-22)** on `feat/day-10-tasks-sessions`; not merged or released yet.
+>
+> - Items 1 to 4 delivered: `todo_write` with a task list above the composer, the `question` tool with a dialog, sessions named by the cheap model after the first turn (metered as a new `title` usage kind), `/rename`, `/fork` (`Session.parentId`), `/export` and `/export json`, and rename and delete in `/sessions`. The debug toast commands are gone (C11).
+> - C12: `chat-screen.tsx` is down from 993 lines to under 250. Its session logic moved into `useChatSession()`, suggestions into `useRecommendedPrompt()`, the revert dialogs into `useUndo`, and the transcript, task list and composer into their own components. The server stamps each reply's mode, model and duration in its metadata, and fills them in on load for older replies.
+> - Differs from the plan: the title has a route of its own (`POST /sessions/:id/title`), which the CLI calls after the first turn, the way it asks for suggestions, so no model call happens out of a chat request's sight. A fork copies up to the reply to the message picked; turns and usage stay with the original. `/export` writes `newcode-session-<id>.md` in the project folder.
+> - Without a CLI to ask (the evals), `question` tells the model to decide and say what it assumed.
+> - The new tools and rules cost about 650 tokens of the base prompt, by their size; `BASE_PROMPT_TOKENS` is raised to 6,500.
+> - Deleting a session is a soft delete (`Session.deletedAt`), found in review of PR #62: a hard delete took Turn and UsageRecord rows with it, so usage Polar hadn't been told of was never charged and the user got those credits back. Now the messages go and the session is not found for its user (404 on every route, not listed), but its turns and usage stay: the delete charges its open turns, and one Polar missed is charged with the user's next turn in any session, without the usual hour's wait. A reply or summary that ends after the delete records its usage but stores no message; the delete and each message write lock the session's row, so neither can slip past the other. `/usage` keeps a deleted session's credits, as "Deleted session". Its forks go on.
+> - Two migrations: `Session.parentId` and the `title` usage kind, then `Session.deletedAt`. Run `bun run db:deploy` before the server goes out, and deploy the server before the CLI.
+> - Still open, from before: side usage (a title, a suggestion, a compaction) waits for the session's next reply to pay for it, so in a session that never has one, deleted or not, it counts against the balance but is never sent to Polar.
+> - Tested by hand in a real terminal (2026-12-22, a throwaway Postgres 17). It found that Ctrl+D in `/sessions` moved the highlight to the first session, because the search field also acts on that key, so more presses could delete the wrong one. Fixed: the field no longer gets keys the list handled, the warning names the session, and the second press deletes only once no other follows it for a quarter of a second, so holding the key deletes nothing (most terminals can't tell a held key from presses). `/export` now heads the Markdown with the session's title.
+> - Acceptance ("refactor X across 5 files" shows the list ticking through) is only partly met: models may skip the task list on quick jobs. Asked to rename a function across 5 files, Sonnet 5.5 did it with one `grep` and one `sed`, correctly, for $0.024 and without a list; an earlier eval run did the same. Told to keep a list, GPT-6 Luna did, and it ticked through from 0 to 4 of 4. The prompt stays as it is.
 
 **Goal:** a visible plan for multi-step work, and session management on par with opencode.
 

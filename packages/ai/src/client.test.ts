@@ -908,3 +908,64 @@ describe("input handling", () => {
     expect(await readWorkspaceFile("a.ts")).toBe("x");
   });
 });
+
+describe("todo_write and question", () => {
+  test("todo_write counts the list for the model and changes no file", async () => {
+    const output = await planMode()("todo_write", {
+      todos: [
+        { content: "Read the routes", status: "done" },
+        { content: "Add the fork route", status: "in_progress" },
+        { content: "Test it", status: "pending" },
+      ],
+    });
+
+    expect(output).toEqual({
+      total: 3,
+      done: 1,
+      inProgress: "Add the fork route",
+    });
+    expect(await readdir(workspace)).toEqual([]);
+  });
+
+  test("question asks the user, and passes their answer on", async () => {
+    const asked: unknown[] = [];
+    const runTool = createRunTool({
+      workspaceRoot: workspace,
+      mode: "plan",
+      sandbox: { isOn: false, reason: "tests" },
+      reads,
+      askUser: async (question) => {
+        asked.push(question);
+        return { answer: "Postgres", custom: false };
+      },
+    });
+    const input = {
+      question: "Which database?",
+      options: [{ label: "Postgres" }, { label: "SQLite" }],
+    };
+
+    expect(await runTool("question", input)).toEqual({
+      answer: "Postgres",
+      custom: false,
+    });
+    expect(asked).toEqual([input]);
+  });
+
+  test("with no one to ask, question tells the model to decide", async () => {
+    await expect(
+      buildMode()("question", {
+        question: "Which database?",
+        options: [{ label: "Postgres" }, { label: "SQLite" }],
+      }),
+    ).rejects.toThrow("Decide yourself");
+  });
+
+  test("a question needs at least two options", async () => {
+    await expect(
+      buildMode()("question", {
+        question: "Which database?",
+        options: [{ label: "Postgres" }],
+      }),
+    ).rejects.toBeInstanceOf(ZodError);
+  });
+});

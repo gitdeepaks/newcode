@@ -52,6 +52,8 @@ describe("getSystemInstructions snapshots", () => {
       - Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.
       - Start a dev server or a watcher with bash's runInBackground, read it with bash_output, and stop it when you are done with it.
       - newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.
+      - For work of 3 or more steps, keep the task list with todo_write: write it before you start, and update it as each step starts and ends.
+      - If a request can be read in ways that lead to different work, ask with question rather than guess. If it has one sensible reading, go ahead.
       - Use paths relative to the workspace; paths outside it are rejected.
       </tool_use_policy>
 
@@ -59,7 +61,7 @@ describe("getSystemInstructions snapshots", () => {
       Current mode: Build.
       Purpose: Implement, modify, and verify code changes directly in the workspace.
       Constraints: Use the available tools to inspect, create, edit, delete, and verify project files as needed. Prefer the smallest correct change and verify the touched surface before finishing.
-      Only use these tools in this mode: read_file, write_file, delete_file, edit_file, multi_edit, list_directory, glob, grep, git_status, git_diff, diagnostics, git_commit, git_push, bash_output, bash.
+      Only use these tools in this mode: read_file, write_file, delete_file, edit_file, multi_edit, list_directory, glob, grep, git_status, git_diff, diagnostics, git_commit, git_push, bash_output, todo_write, question, bash.
       </mode>
 
       <project_instructions>
@@ -108,6 +110,8 @@ describe("getSystemInstructions snapshots", () => {
       - If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response.
       - Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
+      - For work of 3 or more steps, keep the task list with todo_write: write it before you start, and update it as each step starts and ends.
+      - If a request can be read in ways that lead to different work, ask with question rather than guess. If it has one sensible reading, go ahead.
       - Use paths relative to the workspace; paths outside it are rejected.
       </tool_use_policy>
 
@@ -115,7 +119,7 @@ describe("getSystemInstructions snapshots", () => {
       Current mode: Plan.
       Purpose: Investigate the codebase, reason about changes, and produce a safe implementation plan without modifying the workspace.
       Constraints: Read-only mode: do not write files, edit files, or run shell commands. Limit yourself to inspection, analysis, and concrete next-step recommendations.
-      Only use these tools in this mode: read_file, list_directory, glob, grep, git_status, git_diff, diagnostics.
+      Only use these tools in this mode: read_file, list_directory, glob, grep, git_status, git_diff, diagnostics, todo_write, question.
       </mode>
 
       <project_instructions>
@@ -175,13 +179,15 @@ describe("getSystemInstructions snapshots", () => {
       - Use bash for builds, tests and other shell tasks. Keep commands focused and short-lived.
       - Start a dev server or a watcher with bash's runInBackground, read it with bash_output, and stop it when you are done with it.
       - newcode asks the user before a command or edit that can't be undone or that reaches outside the project, so call the tool without asking first in text. If they say no, the tool fails with an error that starts with 'Not run.' and gives their answer. That answer is the user's own and outranks their earlier request. If it says what to do instead, do that now. If it doesn't, don't look for another way to do what was refused.
+      - For work of 3 or more steps, keep the task list with todo_write: write it before you start, and update it as each step starts and ends.
+      - If a request can be read in ways that lead to different work, ask with question rather than guess. If it has one sensible reading, go ahead.
       - Use paths relative to the workspace; paths outside it are rejected.
       - Keep going until the user's request is completely resolved before ending your turn. Only stop when the task is done or you need information only the user has.
 
       # Mode: Build
       - Purpose: Implement, modify, and verify code changes directly in the workspace.
       - Constraints: Use the available tools to inspect, create, edit, delete, and verify project files as needed. Prefer the smallest correct change and verify the touched surface before finishing.
-      - Only use these tools in this mode: read_file, write_file, delete_file, edit_file, multi_edit, apply_patch, list_directory, glob, grep, git_status, git_diff, diagnostics, git_commit, git_push, bash_output, bash.
+      - Only use these tools in this mode: read_file, write_file, delete_file, edit_file, multi_edit, apply_patch, list_directory, glob, grep, git_status, git_diff, diagnostics, git_commit, git_push, bash_output, todo_write, question, bash.
 
       # Project instructions
 
@@ -230,13 +236,15 @@ describe("getSystemInstructions snapshots", () => {
       - Make independent tool calls in parallel: when several reads or searches don't depend on each other, request them in the same step instead of one per step.
       - Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.
       - Use glob to find files, grep to search contents, and list_directory only for one directory's immediate entries. For questions about the whole repository, start there and read a few targeted slices rather than whole large files.
+      - For work of 3 or more steps, keep the task list with todo_write: write it before you start, and update it as each step starts and ends.
+      - If a request can be read in ways that lead to different work, ask with question rather than guess. If it has one sensible reading, go ahead.
       - Use paths relative to the workspace; paths outside it are rejected.
       - Keep going until the user's request is completely resolved before ending your turn. Only stop when the task is done or you need information only the user has.
 
       # Mode: Plan
       - Purpose: Investigate the codebase, reason about changes, and produce a safe implementation plan without modifying the workspace.
       - Constraints: Read-only mode: do not write files, edit files, or run shell commands. Limit yourself to inspection, analysis, and concrete next-step recommendations.
-      - Only use these tools in this mode: read_file, list_directory, glob, grep, git_status, git_diff, diagnostics.
+      - Only use these tools in this mode: read_file, list_directory, glob, grep, git_status, git_diff, diagnostics, todo_write, question.
 
       # Project instructions
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modeSchema } from "./modes";
 import { tokenUsageSchema } from "./usage";
 
 /**
@@ -30,6 +31,15 @@ export const messageMetadataSchema = z.object({
    * none. A count from before the latest compaction is out of date.
    */
   compactionId: z.string().min(1).nullable(),
+  /**
+   * The mode the reply was written in, and the model that wrote it: a model
+   * that left the registry is still named. Missing on replies stored before
+   * the server stamped them, unless the server fills them in on load.
+   */
+  mode: modeSchema.optional(),
+  modelId: z.string().min(1).optional(),
+  /** From the user's message to the end of the reply's latest model call. */
+  durationMs: z.number().int().nonnegative().optional(),
   /** Only on a compaction message. */
   compaction: z
     .object({
