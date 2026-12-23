@@ -38,7 +38,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.5.0/install.sh | NEWCODE_VERSION=v0.5.0 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.6.0/install.sh | NEWCODE_VERSION=v0.6.0 sh
 ```
 
 ## Getting Started
@@ -348,7 +348,7 @@ To publish a release:
 2. Deploy the server first, and check that it runs that commit. An older server can reject what a newer CLI sends.
 3. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
 4. Fill in:
-   - the tag, like `v0.5.0`
+   - the tag, like `v0.6.0`
    - the deployed API URL, like `https://api.example.com`
    - the Clerk Frontend API URL (`CLERK_FRONTEND_API`) and OAuth client id (`CLERK_OAUTH_CLIENT_ID`) of the instance that the deployed server uses. They end up in the CLI, so they aren't secrets. Never enter the Clerk secret key.
    - the redirect URI, which is right as it is unless you changed it in Clerk
