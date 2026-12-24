@@ -976,3 +976,44 @@ test("a fork of a deleted session goes on as before", async () => {
     }),
   );
 });
+
+const storedMessagesSchema = z.object({
+  messages: z.array(z.object({ payload: z.unknown() })),
+});
+
+test("a session closed during a tool call opens again, and goes on", async () => {
+  replies = [
+    () =>
+      streamedReply(
+        {
+          tool: "write_file",
+          toolCallId: "call_1",
+          input: { path: "a.ts", content: "x" },
+        },
+        { input: 1_000, output: 10 },
+      ),
+    says(1_000, 10),
+  ];
+  await readReply(await chat([user("u1")]));
+
+  // The CLI was closed before it sent the result, and opens the session.
+  const opened = storedMessagesSchema.parse(
+    await (await app.request(`/sessions/${sessionId}/messages`)).json(),
+  );
+  const messages = opened.messages.map(({ payload }) => payload);
+  expect(partsOf(messages[1]).parts.at(-1)).toMatchObject({
+    type: "tool-write_file",
+    state: "output-error",
+    errorText: expect.stringContaining("No result was recorded."),
+  });
+  await validateCodingAgentMessages(messages);
+
+  await readReply(
+    await post(`/chat/${sessionId}`, {
+      messages: [...messages, user("u2", "Go on")],
+      mode: "build",
+      modelId: "claude-sonnet-5-5",
+    }),
+  );
+  expect(lastRequest.messages).toContain("No result was recorded.");
+});

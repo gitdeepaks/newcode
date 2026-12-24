@@ -268,3 +268,44 @@ test("the model isn't told about checks that didn't run", async () => {
 
   expect(messages).toHaveLength(1);
 });
+
+test("a tool call that never got its result says that it may have run", async () => {
+  const { messages } = await toModelHistory([
+    userMessage("u1", "Change it"),
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        { type: "step-start" },
+        readFilePart("one"),
+        {
+          type: "tool-edit_file",
+          toolCallId: "edit",
+          state: "input-available",
+          input: { path: "a.ts", oldString: "a", newString: "b" },
+        },
+      ],
+    },
+    userMessage("u2", "Go on"),
+  ]);
+
+  expect(messages.map(({ role }) => role)).toEqual([
+    "user",
+    "assistant",
+    "tool",
+    "user",
+  ]);
+  expect(messages[2]).toMatchObject({
+    content: [
+      { toolCallId: "one" },
+      {
+        toolCallId: "edit",
+        output: {
+          type: "error-text",
+          value:
+            "No result was recorded. It may have run partly or completely. Check the current state before repeating it.",
+        },
+      },
+    ],
+  });
+});

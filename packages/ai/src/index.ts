@@ -24,6 +24,7 @@ export {
 } from "./checks/result";
 export { type ChecksRule, checksRuleSchema } from "./checks/rule";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
+export { withCallsAnswered } from "./context/unanswered-calls";
 export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
 export { trimDiff } from "./edits/file-diff";
 export {

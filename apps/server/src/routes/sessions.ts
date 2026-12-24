@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { MessageRole, prisma, toJsonPayload } from "@newcode/db";
 import { Hono } from "hono";
-import { checksSchema, isEmptyMessage } from "newcode-ai";
+import { checksSchema, isEmptyMessage, withCallsAnswered } from "newcode-ai";
 import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
 import { chatErrorStatus } from "../lib/chat-stream";
@@ -146,7 +146,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
     const stored = records
       .filter((m) => !isEmptyMessage(m.payload))
       .map((m) => ({ ...m, mode: fromDbMode(m.mode) }));
-    const payloads = withReplyLabels(stored);
+    const payloads = withReplyLabels(stored).map(withCallsAnswered);
     return c.json({
       messages: stored.map((m, index) => ({
         payload: payloads[index],
