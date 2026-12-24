@@ -24,10 +24,19 @@ model Session {
   /// for them, but its turns and usage stay until they are charged.
   deletedAt DateTime?
 
-  /// The session this one was forked from, which may since be deleted.
+  /// The session this one was forked from, which may since be deleted. With
+  /// `agent`, the session whose subagent works in this one (ADR-0002).
   parentId String?
-  parent   Session?  @relation("SessionForks", fields: [parentId], references: [id], onDelete: SetNull)
-  forks    Session[] @relation("SessionForks")
+  parent   Session?  @relation("SessionParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children Session[] @relation("SessionParent")
+
+  /// Set on a child session only, once, when it is made: the subagent that
+  /// works in it, the model it runs on, and the parent's turn that pays for
+  /// it. The database allows all three with a parent, or none
+  /// (`Session_child_check`).
+  agent        String?
+  agentModel   String?
+  parentTurnId String?
 
   messages Message[]
   events   SessionEvent[]
@@ -35,6 +44,8 @@ model Session {
   usage    UsageRecord[]
 
   @@index([userId, updatedAt(sort: Desc)])
+  @@index([parentId])
+  @@index([parentTurnId])
 }
 
 model Message {
