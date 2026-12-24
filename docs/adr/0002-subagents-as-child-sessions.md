@@ -51,7 +51,6 @@ There is no list of other tools that are safe beside an explore. It would have t
 
 - A Subagent goes through the parent's own permission check: the same rules, answers, Sandbox and `--yolo`. The question says who asks, and that "This session" covers the parent and later Subagents too.
 - `explore` has no tool that is ever asked about, so two questions can't meet.
-- If the user switches to plan mode while `general` runs, its next change or command is refused.
 - A Subagent can't ask the user anything. It decides, or says in its summary what is unclear.
 - `general` is told not to commit or push. **That is guidance.** It could try in `bash`, where the permission check and the Sandbox are the real control.
 - **A summary is data.** A Subagent can read a file with planted instructions and repeat them. The parent is told that a summary reports findings and never gives permission or new tasks. The protection is that each of the parent's own calls is still checked.
