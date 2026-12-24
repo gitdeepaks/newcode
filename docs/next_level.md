@@ -293,7 +293,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D8 ✅   | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
 | D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10 ✅  | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
-| D11 🔥 | Subagents            | `task` tool with child sessions; parallel `explore`                                      | —              |
+| D11 🔥 | Subagents            | `task` tool with child sessions; parallel `explore`, `general` alone                     | —              |
 | D12    | Agents and workflows | Markdown custom agents and commands; built-in grill/spec/tickets/tdd/review; verify gate | —              |
 | D13 🔥 | MCP and web          | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry                           | —              |
 | D14 🔥 | Local mode           | BYOK plus `DirectChatTransport` plus SQLite `SessionStore`                               | —              |
@@ -746,20 +746,33 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ### Day 11: Subagents 🔥
 
+> **Status: designed 2026-12-24, not built.** The decisions are in `docs/adr/0002-subagents-as-child-sessions.md`, which wins over this section. What changed from the first plan, and why:
+>
+> - "Permissions and billing are reused with no special path" was wrong. Permissions are decided in the CLI, and a budget covers one session, so both need work.
+> - `Session.parentId` already means a fork (Day 10), so `Session.agent` tells a child session from one.
+> - Only `explore` runs in parallel. `general` can change files, so it runs alone.
+> - The AI SDK waits for each tool call, so running in parallel needs a scheduler of our own.
+> - "Parent context under 10k tokens" can't be met here: the base prompt and this repository's `AGENTS.md` come to about that before any work. The new number is what three explores add.
+
 **Goal:** parallel, context-isolated work for big codebases.
 
 **Must ship**
 
-1. ADR-0002: subagents are **child sessions** (`Session.parentId`, `Session.agent`). They run through the same `/chat` route, so permissions, billing and persistence are reused with no special path.
-2. A `task` tool (`{ agent, description, prompt }`). The CLI starts a child `Chat` with its own transport, runs its tool loop locally, and returns only the final summary to the parent as the tool result.
-3. A built-in `explore` subagent (read-only tools, cheap fast model, "return file paths plus findings"), plus `general`.
-4. Several `task` calls in one step run in parallel; the TUI shows a nested progress card per subagent and lets you open the child session.
+1. **Child sessions** through the same `/chat` route: `Session.agent`, the model and the parent's turn, saved at creation. One turn each, read-only for the user, deleted with the parent.
+2. **A `task` tool** (`{ agent, description, prompt }`). The CLI runs the child's tool loop and returns its final text, how it ended, and for `general` the files changed while it ran.
+3. **Two built-in subagents**: `explore` (six read-only tools, the provider's cheap model, returns file paths and findings) and `general` (the parent's model, build tools without `task`, `question`, `todo_write`, `git_commit` and `git_push`; not in plan mode).
+4. **A scheduler**: neighbouring explores run together, up to 3; every other call is a barrier.
+5. **Billing on the parent's turn**: credits and budget checked before each child request, with a small overdraft accepted.
+6. **A progress card** for each subagent, and a way to open its session to read it.
+7. **A fix that this needs**: a reopened session with an unanswered tool call can be continued.
 
-**Seams and tests:** a `runSubagent(chatFactory, input)` orchestrator with a fake transport; a parallelism test (three tasks resolve concurrently); permission inheritance (a child can't exceed the parent's policy).
+**Not today:** `general` in parallel, stopping one subagent, following up with one, agents from Markdown files (Day 12), credit reservations (§5.1, item 7: one design for every turn).
 
-**Acceptance:** "find every place we parse auth tokens" spawns three explores and returns one merged answer, with the parent context under 10k tokens.
+**Seams and tests:** the scheduler; `runSubagent` with a fake transport; creating and running a child through the server's routes on the test database; the real CLI screen against a scripted server.
 
-**Commits:** `feat(db): child sessions`, `feat(ai): task tool and explore agent`, `feat(cli): subagent progress cards`.
+**Acceptance:** "find every place we parse auth tokens" starts three explores that overlap in time and returns one merged answer. Together they add less than 8,500 tokens to the parent, calls and results included, however much they read (measured: 8,139 with every result at its 8,000-character limit).
+
+**Commits:** `fix(ai)` for unanswered tool calls, `feat(db): child sessions`, `feat(ai)` for the tool, the scheduler and the runner, `feat(server)` for creating, running and billing children, `feat(cli): subagent progress cards`.
 
 ---
 
@@ -934,7 +947,7 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 | ADR  | Question                         | Recommendation                                                                 |
 | ---- | -------------------------------- | ------------------------------------------------------------------------------ |
 | 0001 | Keep cloud brain / local hands?  | **Yes**, and add local mode (D14) rather than abandon it                       |
-| 0002 | How are subagents modelled?      | Child sessions through the same `/chat` route                                  |
+| 0002 | How are subagents modelled?      | Child sessions through the same `/chat` route (decided: `docs/adr/0002-*`)     |
 | 0003 | How do MCP tools cross the wire? | The CLI sends JSON schemas; the server registers `dynamicTool` without execute |
 | 0004 | Local persistence                | `bun:sqlite` behind a `SessionStore` contract                                  |
 | 0005 | Billing unit                     | Measured cost in credits, charged once per turn (decided: `docs/adr/0005-*`)   |

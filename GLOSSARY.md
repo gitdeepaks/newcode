@@ -10,7 +10,15 @@ _Avoid_: chat, thread, conversation
 
 **Fork**:
 A **Session** made from a copy of another's **Messages**, up to the reply to one of the user's. It starts with nothing spent and its own `/undo` record; the original is unchanged.
-_Avoid_: branch, clone, duplicate
+_Avoid_: branch, clone, duplicate, child session
+
+**Subagent**:
+An agent that the agent hands a piece of work to, with a prompt of its own and fewer **Tools**: `explore` only reads, `general` can also change the **Workspace**. It sees the **Project Context** but not the conversation, and only its final text and how it ended come back.
+_Avoid_: worker, background agent, task (that is the **Tool**)
+
+**Child Session**:
+The **Session** a **Subagent** works in, with a single prompt and no more. It belongs to the **Turn** that started it, can only be read by the user, and is deleted with its parent. Not a **Fork**, which is the user's own Session.
+_Avoid_: sub-session, nested session
 
 **Task List**:
 The steps the agent keeps for multi-step work with `todo_write`, each pending, in progress or done. Each call replaces the whole list, and the CLI shows the latest above the composer.
@@ -25,7 +33,7 @@ A typed piece of a **Message**: text, reasoning, or a **Tool Call** with its res
 _Avoid_: chunk, block
 
 **Turn**:
-Everything from one user **Message** until the agent stops and waits for the user again. A Turn spans one or more **Steps**.
+Everything from one user **Message** until the agent stops and waits for the user again. A Turn spans one or more **Steps**, and includes the work of the **Subagents** it starts.
 _Avoid_: request, generation, completion
 
 **Step**:
@@ -125,9 +133,9 @@ A reply ended by a limit before the model finished it: the user's balance, or th
 _Avoid_: truncation, interruption (that is the user pressing Esc)
 
 **Budget**:
-The most **Credits** a **Session** may spend before it refuses new **Turns**. Set by the user with `/budget`; there is none by default.
+The most **Credits** a **Session** may spend, its **Child Sessions** included, before it refuses new **Turns**. Set by the user with `/budget`; there is none by default.
 _Avoid_: limit, quota, **Context Budget** (that one counts tokens)
 
 **Usage Record**:
-The tokens and provider cost of one request's model calls: a reply, a **Compaction** or a next-prompt suggestion. A **Turn**'s Credits come from the sum of its Usage Records.
+The tokens and provider cost of one request's model calls: a reply, a **Compaction**, a title or a next-prompt suggestion. A **Subagent**'s count toward the **Turn** that started it. A **Turn**'s Credits come from the sum of its Usage Records.
 _Avoid_: usage event (that is what Polar receives, one per **Turn**)
