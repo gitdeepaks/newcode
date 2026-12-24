@@ -122,10 +122,16 @@ async function runSession({
   env = {},
   sessions = [],
   children = [],
+  stored = {},
 }: {
   replies: ScriptedReply[];
   /** The replies to each subagent, in the order they are created. */
   children?: ScriptedReply[][];
+  /** Sessions the server has: their messages, and whose subagent they are. */
+  stored?: Record<
+    string,
+    { messages: object[]; subagent?: { agent: string; parentId: string } }
+  >;
   prompt: string | null;
   steps: Step[];
   args?: string[];
@@ -175,7 +181,17 @@ async function runSession({
           return Response.json({ id: "test-session" }, { status: 201 });
         },
       },
-      "/sessions/:id/messages": () => Response.json({ messages: [] }),
+      "/sessions/:id/messages": (request) => {
+        const { id } = request.params;
+        const session = stored[id];
+        if (session === undefined && id !== "test-session") {
+          return new Response("Not found", { status: 404 });
+        }
+        return Response.json({
+          messages: (session?.messages ?? []).map((payload) => ({ payload })),
+          subagent: session?.subagent ?? null,
+        });
+      },
       "/sessions/:id": {
         PATCH: (request) => logged(request, { title: "renamed" }),
         DELETE: (request) => {
@@ -1765,9 +1781,8 @@ test("Esc stops every subagent and asks for nothing more; a new message then wor
       [silent],
     ],
     steps: [
-      // All three are at work: the first is in its second request.
-      { until: "explore: Third" },
-      { until: "Third", keys: ["escape"] },
+      // The first card, once its subagent is in its second request.
+      { until: "1 tool call · thinking", keys: ["escape"] },
       { until: "Send a message", input: "Something else" },
       { until: "On to the next", input: "And now?" },
       { until: "Still here" },
@@ -1837,4 +1852,129 @@ test("general says it asks; the checks run once, after the parent, on its change
     },
   });
   expect(await Bun.file(join(workspace, "checks.log")).text()).toBe("ran\n");
+}, 30_000);
+
+const said = (id: string, role: string, ...parts: object[]) => ({
+  id,
+  role,
+  parts,
+});
+const textPart = (text: string) => ({ type: "text", text });
+const endedTask = (sessionId: string, description: string) => ({
+  type: "tool-task",
+  toolCallId: `call_${sessionId}`,
+  state: "output-available",
+  input: { agent: "explore", description, prompt: "Look" },
+  output: {
+    agent: "explore",
+    outcome: "completed",
+    text: "Found",
+    cut: false,
+    sessionId,
+  },
+});
+
+test("/subagents opens one to read only, and Esc goes back to its parent", async () => {
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "",
+    replies: [says("Welcome back", "next reply")],
+    stored: {
+      "test-session": {
+        messages: [
+          said("u1", "user", textPart("Look into it")),
+          said(
+            "r1",
+            "assistant",
+            { type: "step-start" },
+            endedTask("child", "Find the login"),
+            endedTask("gone", "Find the logout"),
+            { type: "step-start" },
+            textPart("Both are found"),
+          ),
+        ],
+      },
+      child: {
+        messages: [
+          said("c1", "user", textPart("The whole brief")),
+          said("c2", "assistant", textPart("Login is in a.ts")),
+        ],
+        subagent: { agent: "explore", parentId: "test-session" },
+      },
+    },
+    steps: [
+      { until: "Both are found", input: "/subagents" },
+      // The latest is first; its session was deleted.
+      { until: "Search subagents", keys: ["enter"] },
+      { until: "Could not open this subagent", input: "/subagents" },
+      { until: "Search subagents", keys: ["down", "enter"] },
+      { until: "to read only", keys: ["escape"] },
+      { until: "Both are found", input: "Go on" },
+      { until: "Welcome back" },
+    ],
+  });
+
+  expect(output).toContain("click or /subagents to see its work");
+  expect(exitCode).toBe(0);
+  const child = output.slice(
+    output.indexOf("The whole brief"),
+    output.indexOf("to read only") + 500,
+  );
+  expect(child).toContain("Login is in a.ts");
+  expect(child).not.toContain("Send a message");
+  // Going there and back sent nothing.
+  expect(chatRequests).toHaveLength(1);
+  expect(lastTurnId(chatRequests[0])).not.toBe("u1");
+}, 30_000);
+
+test("a session whose calls never got a result opens, and goes on", async () => {
+  // As the server gives them: with an answer that says what is known.
+  const errorText =
+    "No result was recorded. It may have run partly or completely. Check the current state before repeating it.";
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "",
+    replies: [says("Going on", "next reply")],
+    stored: {
+      "test-session": {
+        messages: [
+          said("u1", "user", textPart("Look into it")),
+          said(
+            "r1",
+            "assistant",
+            { type: "step-start" },
+            {
+              type: "tool-task",
+              toolCallId: "call_1",
+              state: "output-error",
+              input: {
+                agent: "explore",
+                description: "Find the login",
+                prompt: "Look",
+              },
+              errorText,
+            },
+            {
+              type: "tool-write_file",
+              toolCallId: "call_2",
+              state: "output-error",
+              input: { path: "a.ts", content: "x" },
+              errorText,
+            },
+          ),
+        ],
+      },
+    },
+    steps: [
+      { until: "Find the login failed", input: "/subagents" },
+      { until: "No subagents to open", input: "Go on" },
+      { until: "Going on" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(output).toContain("writing a.ts failed");
+  expect(chatRequests).toHaveLength(1);
+  expect(toolOutputsById(chatRequests)).toEqual({
+    call_1: errorText,
+    call_2: errorText,
+  });
 }, 30_000);

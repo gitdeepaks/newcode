@@ -5,6 +5,7 @@ import {
   describeChatError,
   type Mode,
   parseChatError,
+  type SubagentName,
 } from "newcode-ai";
 import {
   createCallSchedule,
@@ -52,6 +53,11 @@ export function useChatSession({
 }) {
   const navigate = useNavigate();
   const [hydrated, setHydrated] = useState(false);
+  /** Set if this is a subagent's session, which is only to read. */
+  const [subagent, setSubagent] = useState<{
+    agent: SubagentName;
+    parentId: string;
+  } | null>(null);
   /** From the user's message until the checks after the last reply are done. */
   const [turnOpen, setTurnOpen] = useState(false);
   const latestRef = useRef({ mode, modelId });
@@ -297,6 +303,8 @@ export function useChatSession({
       );
       if (cancelled) return;
       setMessages(messages);
+      // Servers from before subagents don't say.
+      setSubagent(data.subagent ?? null);
       setHydrated(true);
     }
 
@@ -370,6 +378,7 @@ export function useChatSession({
     messages,
     status,
     hydrated,
+    subagent,
     turnOpen,
     isBusy,
     submit,

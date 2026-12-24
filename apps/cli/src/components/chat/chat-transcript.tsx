@@ -36,8 +36,8 @@ export function ChatTranscript({
   diffsExpanded: boolean;
   /** What is under way, if anything, said under the last message. */
   busy: string | null;
-  /** A click on one of the user's messages. */
-  onSelectMessage: (messageId: string) => void;
+  /** A click on one of the user's messages; null if it does nothing. */
+  onSelectMessage: ((messageId: string) => void) | null;
 }) {
   const theme = useTheme();
   const scrollboxStyle = useMemo(
@@ -89,7 +89,7 @@ export function ChatTranscript({
                   (turn) => turn.undone && turn.messageId === message.id,
                 )}
                 onSelect={
-                  message.role === "user"
+                  message.role === "user" && onSelectMessage !== null
                     ? () => onSelectMessage(message.id)
                     : undefined
                 }

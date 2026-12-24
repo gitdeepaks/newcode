@@ -157,6 +157,7 @@ export function usePromptCommand(sessionId: string | null = null) {
       case "/rename":
       case "/fork":
       case "/export":
+      case "/subagents":
         // The chat screen handles these itself; elsewhere there is no session.
         toast.info("No open session", {
           description: `Run ${command.name} inside a session.`,

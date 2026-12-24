@@ -30,6 +30,7 @@ import { describeCutOff, unfinishedToolCall } from "../../lib/reply-cut-off";
 import { runningTools } from "../../lib/running-tools";
 import { useTheme } from "../../lib/theme";
 import { formatToolSummary } from "../../lib/tool-summary";
+import { SubagentCard } from "./subagent-card";
 import { ToolDiffs } from "./tool-diff";
 
 type AnyUIMessagePart = UIMessage["parts"][number];
@@ -415,6 +416,7 @@ function ToolPart({
             })}
           />
           <LiveOutput toolCallId={part.toolCallId} />
+          {name === "task" ? <SubagentCard part={part} /> : null}
         </box>
       );
     case "output-available":
@@ -435,6 +437,7 @@ function ToolPart({
             />
           ) : null}
           <ToolDiffs part={part} expanded={diffsExpanded} />
+          {name === "task" ? <SubagentCard part={part} /> : null}
         </box>
       );
     case "output-error":

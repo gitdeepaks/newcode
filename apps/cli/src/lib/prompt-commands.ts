@@ -59,6 +59,10 @@ const promptCommands = definePromptCommands([
     description: "Show the last turn's file changes",
   },
   {
+    name: "/subagents",
+    description: "See what a subagent did",
+  },
+  {
     name: "/permissions",
     description: "See and take back what you allowed",
   },
