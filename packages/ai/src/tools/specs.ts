@@ -734,7 +734,7 @@ export const toolSpecs = {
   },
   task: {
     description:
-      "Give a self-contained piece of work to a subagent. It works in a session of its own, so this conversation gets only its report. `explore` reads and searches, fast and cheap: use it to find or understand something across many files. `general` can also edit files and run commands: use it, in build mode only, for a separate piece of work whose details you don't need here. A subagent sees the project's instructions but nothing of this conversation, so make `prompt` a complete brief. Explores called next to each other in one step run at the same time. Any other call waits until they are done, so put it before them.",
+      "Give a self-contained piece of work to a subagent. It works in a session of its own, so this conversation gets only its report. `explore` reads and searches, fast and cheap: use it first when the answer is spread over files you don't know yet, and not for a single fact that one search finds. `general` can also edit files and run commands: use it, in build mode only, for a separate piece of work whose details you don't need here. A subagent sees the project's instructions but nothing of this conversation, so make `prompt` a complete brief. Explores called next to each other in one step run at the same time. Any other call waits until they are done, so put it before them.",
     inputSchema: taskInput,
     outputSchema: taskOutput,
     toModelOutput: describeTask,
