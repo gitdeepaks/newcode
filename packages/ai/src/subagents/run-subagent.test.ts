@@ -260,3 +260,20 @@ test("a long report loses its end, and unfinished text its start", async () => {
   expect(unfinished.text).toHaveLength(8_000);
   expect(unfinished.text).toEndWith("END");
 });
+
+test("a call keeps what its provider said about it", async () => {
+  const providerMetadata = { openai: { itemId: "fc_1" } };
+  const { requests } = await run([
+    replies([{ ...call("c1", "glob", { pattern: "*" }), providerMetadata }]),
+    replies(text("Done")),
+  ]);
+
+  // OpenAI has to get the call back under the id it gave it.
+  expect(requests[1]?.at(-1)?.parts).toContainEqual(
+    expect.objectContaining({
+      toolCallId: "c1",
+      state: "output-available",
+      callProviderMetadata: providerMetadata,
+    }),
+  );
+});

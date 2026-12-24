@@ -27,10 +27,13 @@ export function SubagentCard({
   const progress = useSyncExternalStore(subagentRuns.subscribe, () =>
     subagentRuns.of(part.toolCallId),
   );
+  const hasResult = useSyncExternalStore(subagentRuns.subscribe, () =>
+    subagentRuns.hasResult(part.toolCallId),
+  );
   if (part.state === "input-available") {
     return (
       <text fg={theme.textMuted} wrapMode="none" paddingLeft={2}>
-        {describeProgress(progress)}
+        {hasResult ? "its report is ready" : describeProgress(progress)}
       </text>
     );
   }

@@ -24,7 +24,7 @@ test("tells the screen of many updates once, and forgets one that ended", async 
   expect(runs.of("call_1")?.sessionId).toBe("latest");
   expect(runs.of("call_2")?.sessionId).toBe("other");
 
-  runs.end("call_1");
+  runs.end("call_1", null);
   await Bun.sleep(150);
   expect(runs.of("call_1")).toBeUndefined();
   expect(draws).toBe(2);

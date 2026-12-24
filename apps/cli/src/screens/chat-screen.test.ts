@@ -123,6 +123,7 @@ async function runSession({
   sessions = [],
   children = [],
   stored = {},
+  storesChecksAfterMs = 0,
 }: {
   replies: ScriptedReply[];
   /** The replies to each subagent, in the order they are created. */
@@ -132,6 +133,8 @@ async function runSession({
     string,
     { messages: object[]; subagent?: { agent: string; parentId: string } }
   >;
+  /** How long the server takes to store what the checks found. */
+  storesChecksAfterMs?: number;
   prompt: string | null;
   steps: Step[];
   args?: string[];
@@ -224,6 +227,7 @@ async function runSession({
             messageId: request.params.messageId,
             checks: await request.json(),
           });
+          await Bun.sleep(storesChecksAfterMs);
           return Response.json({ stored: true });
         },
       },
@@ -1907,7 +1911,8 @@ test("/subagents opens one to read only, and Esc goes back to its parent", async
       { until: "Search subagents", keys: ["enter"] },
       { until: "Could not open this subagent", input: "/subagents" },
       { until: "Search subagents", keys: ["down", "enter"] },
-      { until: "to read only", keys: ["escape"] },
+      // The reply is drawn a frame after what is around it.
+      { until: "Login is in a.ts", keys: ["escape"] },
       { until: "Both are found", input: "Go on" },
       { until: "Welcome back" },
     ],
@@ -1919,7 +1924,7 @@ test("/subagents opens one to read only, and Esc goes back to its parent", async
     output.indexOf("The whole brief"),
     output.indexOf("to read only") + 500,
   );
-  expect(child).toContain("Login is in a.ts");
+  expect(child).toContain("to read only");
   expect(child).not.toContain("Send a message");
   // Going there and back sent nothing.
   expect(chatRequests).toHaveLength(1);
@@ -1977,4 +1982,119 @@ test("a session whose calls never got a result opens, and goes on", async () => 
     call_1: errorText,
     call_2: errorText,
   });
+}, 30_000);
+
+test("looking at a stopped subagent keeps the results of the others", async () => {
+  const silent = () => new Promise<UIMessageChunk[]>(() => {});
+  let asked = false;
+  const looks = () => calls(toolCall("glob", "glob", { pattern: "*" }));
+  const { exitCode, chatRequests } = await runSession({
+    prompt: "Look into it",
+    replies: [
+      async () => {
+        asked = true;
+        return calls(
+          taskCall("call_1", "explore", "First"),
+          taskCall("call_2", "explore", "Second"),
+        );
+      },
+      says("On to the next", "second reply"),
+    ],
+    children: [
+      [looks(), silent],
+      [looks(), silent],
+    ],
+    stored: {
+      "child-0": {
+        messages: [said("c1", "user", textPart("The first brief"))],
+        subagent: { agent: "explore", parentId: "test-session" },
+      },
+      "child-1": {
+        messages: [said("c1", "user", textPart("The second brief"))],
+        subagent: { agent: "explore", parentId: "test-session" },
+      },
+      // The server has the calls, but no result: that comes with the next
+      // request.
+      get "test-session"() {
+        const reply = said(
+          "r1",
+          "assistant",
+          { type: "step-start" },
+          ...["call_1", "call_2"].map((toolCallId) => ({
+            type: "tool-task",
+            toolCallId,
+            state: "output-error",
+            input: { agent: "explore", description: "Job", prompt: "Look" },
+            errorText: "No result was recorded.",
+          })),
+        );
+        const messages = [said("u1", "user", textPart("Look into it")), reply];
+        return { messages: asked ? messages : [] };
+      },
+    },
+    steps: [
+      { until: "1 tool call · thinking", keys: ["escape"] },
+      { until: "stopped by you", input: "/subagents" },
+      { until: "Search subagents", keys: ["enter"] },
+      { until: "to read only", keys: ["escape"] },
+      { until: "explore: Job → stopped by you", input: "Go on" },
+      { until: "On to the next" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(toolOutputsById(chatRequests)).toMatchObject({
+    call_1: { outcome: "stopped" },
+    call_2: { outcome: "stopped" },
+  });
+}, 30_000);
+
+test("a subagent that is done says so while the edit after it waits for another", async () => {
+  const slow = async () => {
+    await Bun.sleep(1_500);
+    return says("Second report");
+  };
+  const { output, exitCode } = await runSession({
+    prompt: "Look, then write",
+    replies: [
+      calls(
+        taskCall("call_1", "explore", "First"),
+        taskCall("call_2", "explore", "Second"),
+        toolCall("write", "write_file", { path: "b.ts", content: "" }),
+      ),
+      says("All of it is done"),
+    ],
+    children: [[says("First report")], [slow]],
+    steps: [{ until: "its report is ready" }, { until: "All of it is done" }],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(output).toContain("its report is ready");
+}, 30_000);
+
+test("Esc right after a check failed sends no fix round", async () => {
+  await answerBefore(allowed(await projectWithTest()));
+  const { chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(bashCall("call_1", "echo 1 > status")),
+      says("All done"),
+      // Slow, so that the checks are stored before it ends.
+      async () => {
+        await Bun.sleep(2_000);
+        return says("Next answer", "next reply");
+      },
+      says("A fix nobody wanted", "third reply"),
+    ],
+    storesChecksAfterMs: 1_000,
+    steps: [
+      { until: "bun run test failed", keys: ["escape"] },
+      { until: "Send a message", input: "Something else" },
+      { until: "Next answer" },
+    ],
+  });
+
+  // Two of the turn, and the user's next message.
+  expect(chatRequests).toHaveLength(3);
+  expect(chatRequests[2]).toContain("Something else");
 }, 30_000);

@@ -211,7 +211,7 @@ export function openCheckpoints({
   const skippedRepos = new Set<string>();
   let turn: Turn | null = null;
   /** By Turn: what its tools named, for when a snapshot can't tell. */
-  const unrecorded = new Map<
+  const unrecordedByTurn = new Map<
     string,
     { files: string[]; anything: boolean }[]
   >();
@@ -460,7 +460,10 @@ export function openCheckpoints({
     turnId: string,
     target: { files: string[]; anything: boolean },
   ) {
-    unrecorded.set(turnId, [...(unrecorded.get(turnId) ?? []), target]);
+    unrecordedByTurn.set(turnId, [
+      ...(unrecordedByTurn.get(turnId) ?? []),
+      target,
+    ]);
   }
 
   /** What there is on record for a Turn, counted. */
@@ -469,7 +472,7 @@ export function openCheckpoints({
     return {
       calls: entry?.calls ?? [],
       uncovered: entry?.uncovered ?? [],
-      unseen: unrecorded.get(turnId) ?? [],
+      unrecorded: unrecordedByTurn.get(turnId) ?? [],
     };
   }
 
@@ -477,17 +480,17 @@ export function openCheckpoints({
   function filesIn({
     calls,
     uncovered,
-    unseen,
+    unrecorded,
   }: ReturnType<typeof recordedOf>) {
     return {
       files: [
         ...new Set([
           ...changedFiles(calls),
           ...uncovered,
-          ...unseen.flatMap(({ files }) => files),
+          ...unrecorded.flatMap(({ files }) => files),
         ]),
       ].sort(),
-      mayHaveMissed: unseen.some(({ anything }) => anything),
+      mayHaveMissed: unrecorded.some(({ anything }) => anything),
     };
   }
 
@@ -1024,11 +1027,11 @@ export function openCheckpoints({
       const { id: turnId } = currentTurn();
       return enqueue(async () => {
         const recorded = recordedOf(turnId);
-        const { calls, uncovered, unseen } = recorded;
+        const { calls, uncovered, unrecorded } = recorded;
         return {
           turnId,
           ...filesIn(recorded),
-          version: calls.length + uncovered.length + unseen.length,
+          version: calls.length + uncovered.length + unrecorded.length,
         };
       });
     },
@@ -1044,20 +1047,20 @@ export function openCheckpoints({
       const { id: turnId } = currentTurn();
       // What is still being recorded belongs to before.
       const start = enqueue(async () => recordedOf(turnId)).then(
-        ({ calls, uncovered, unseen }) => ({
+        ({ calls, uncovered, unrecorded }) => ({
           calls: calls.length,
           uncovered: uncovered.length,
-          unseen: unseen.length,
+          unrecorded: unrecorded.length,
         }),
       );
       return async () => {
         const from = await start;
         return enqueue(async () => {
-          const { calls, uncovered, unseen } = recordedOf(turnId);
+          const { calls, uncovered, unrecorded } = recordedOf(turnId);
           return filesIn({
             calls: calls.slice(from.calls),
             uncovered: uncovered.slice(from.uncovered),
-            unseen: unseen.slice(from.unseen),
+            unrecorded: unrecorded.slice(from.unrecorded),
           });
         });
       };

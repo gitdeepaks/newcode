@@ -6,7 +6,7 @@ import { createFileReads } from "../edits/file-reads";
 import { type CodingModelId, getCodingModel } from "../models";
 import { getModeConfig, type Mode } from "../modes";
 import { createBackgroundCommands } from "../tools/background-commands";
-import { createGuardedRunTool } from "../tools/run-tool";
+import { createGuardedRunTool, STOPPED_BEFORE_RUN } from "../tools/run-tool";
 import type { TaskInput } from "../tools/specs";
 import type { RunTask } from "../tools/task";
 import {
@@ -36,27 +36,19 @@ export function createTaskRunner({
   onProgress = () => {},
   checkpoints,
   ...toolOptions
-}: Omit<
+}: Pick<
   Parameters<typeof createGuardedRunTool>[0],
-  | "mode"
-  | "tools"
-  | "reads"
-  | "background"
-  | "askUser"
-  | "runTask"
-  | "askedBy"
-  | "checkpoints"
+  "workspaceRoot" | "sandbox" | "permissions" | "diagnostics" | "getPassEnv"
 > & {
   /** The parent's, so its turn has what its subagents changed. */
   checkpoints: Pick<Checkpoints, "record" | "watchChanges">;
   /** Read again for each call: the user can change either meanwhile. */
   getParent: () => { mode: Mode; modelId: CodingModelId };
   /** Makes the child session on the server. Throws with why it couldn't. */
-  startSession: (child: {
-    agent: SubagentName;
-    mode: Mode;
-    modelId: CodingModelId;
-  }) => Promise<string>;
+  startSession: (
+    child: { agent: SubagentName; mode: Mode; modelId: CodingModelId },
+    signal: AbortSignal | undefined,
+  ) => Promise<string>;
   transportTo: (sessionId: string) => ChatTransport<UIMessage>;
   onProgress?: (
     toolCallId: string | undefined,
@@ -66,7 +58,11 @@ export function createTaskRunner({
   return async function runTask(task, { signal, toolCallId }) {
     const { agent, prompt } = task;
     const parent = getParent();
-    const sessionId = await startSession({ agent, ...parent });
+    const sessionId = await startSession({ agent, ...parent }, signal).catch(
+      (error: unknown) => {
+        throw signal?.aborted === true ? new Error(STOPPED_BEFORE_RUN) : error;
+      },
+    );
     const background = createBackgroundCommands();
     const tools = subagentTools(
       agent,

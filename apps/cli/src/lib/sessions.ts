@@ -86,11 +86,12 @@ export async function startSubagent(
     mode: Mode;
     modelId: CodingModelId;
   },
+  signal: AbortSignal | undefined,
 ): Promise<string> {
-  const res = await client.sessions[":id"].subagents.$post({
-    param: { id: parentId },
-    json: child,
-  });
+  const res = await client.sessions[":id"].subagents.$post(
+    { param: { id: parentId }, json: child },
+    { init: signal === undefined ? {} : { signal } },
+  );
   switch (res.status) {
     case 201:
       return (await res.json()).id;

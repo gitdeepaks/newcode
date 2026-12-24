@@ -366,3 +366,25 @@ test("it names 50 files and counts the rest", async () => {
   expect(output.files?.paths).toHaveLength(50);
   expect(output.files?.total).toBe(60);
 }, 20_000);
+
+test("stopping it while its session is being made doesn't wait for the server", async () => {
+  const stop = new AbortController();
+  const run = createTaskRunner({
+    ...shared(),
+    getParent: () => ({ mode, modelId: "claude-sonnet-5-5" }),
+    // As fetch does: never answers, and fails once it is aborted.
+    startSession: (_child, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      }),
+    transportTo: () => scriptedChat([]).transport,
+  });
+
+  const running = run(
+    { agent: "explore", description: "d", prompt: "p" },
+    { signal: stop.signal },
+  );
+  stop.abort();
+
+  await expect(running).rejects.toThrow("Not run. The user stopped the turn.");
+});

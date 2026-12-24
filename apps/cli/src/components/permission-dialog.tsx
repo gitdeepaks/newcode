@@ -22,11 +22,14 @@ const CHOICES = [
   { allow: "no", label: "No", meaning: "and say what to do instead" },
 ] as const;
 
-/** For a subagent's question: the answer isn't only about that one. */
-const SESSION_COVERS_ALL =
-  "don't ask any agent about this until newcode closes";
-
 type Choice = (typeof CHOICES)[number];
+
+/** A subagent's question is answered for the other agents too. */
+function meaningOf(choice: Choice, askedBy: PermissionRequest["askedBy"]) {
+  return choice.allow === "session" && askedBy !== null
+    ? "don't ask any agent about this until newcode closes"
+    : choice.meaning;
+}
 
 const MAX_WIDTH = 84;
 
@@ -255,7 +258,7 @@ export function PermissionDialog({
                 </span>
                 <strong>{choice.label}</strong>
                 <span fg={theme.textSecondary}>
-                  {`  ${choice.allow === "session" && askedBy !== null ? SESSION_COVERS_ALL : choice.meaning}`}
+                  {`  ${meaningOf(choice, askedBy)}`}
                 </span>
               </text>
             ))}

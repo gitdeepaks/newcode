@@ -120,6 +120,8 @@ async function request({
       controller.enqueue(chunk);
     },
   });
+  // Read through a function: TypeScript takes the variable for null, since it
+  // is only set in the callback above.
   const finished = () => finish;
   try {
     const stream = await transport.sendMessages({
@@ -224,17 +226,10 @@ async function answerCall(
       parts.push(part);
       continue;
     }
-    const { type, title, input } = part;
-    const call = {
-      toolCallId,
-      input,
-      ...(title === undefined ? {} : { title }),
-      ...(type === "dynamic-tool"
-        ? { type, toolName: part.toolName }
-        : { type }),
-    };
+    // With what the provider said about the call: OpenAI wants its id back.
+    const { approval: _, ...call } = part;
     try {
-      const output = await runTool(getToolName(part), input, { signal });
+      const output = await runTool(getToolName(part), part.input, { signal });
       parts.push({ ...call, state: "output-available", output });
     } catch (error) {
       parts.push({

@@ -69,12 +69,14 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     compacting,
     undo,
   } = session;
+  // Also if its messages couldn't be loaded, and so it doesn't say.
+  const isReadOnly = subagent !== null || routeState.openedFrom !== undefined;
   const suggestions = useRecommendedPrompt({
     sessionId,
     messages,
     ready:
       hydrated &&
-      subagent === null &&
+      !isReadOnly &&
       status === "ready" &&
       !turnOpen &&
       !shouldContinueTurn({ messages }),
@@ -92,14 +94,14 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   /** From a subagent's session, back to where it was opened. */
   function goBack() {
-    if (subagent === null) {
+    // A fork's cards open the original's subagents, so it may not be the
+    // parent.
+    const from = routeState.openedFrom ?? subagent?.parentId;
+    if (from === undefined) {
       navigate("/");
       return;
     }
     const state: ChatLocationState = { prompt: "", mode };
-    // A fork's cards open the original's subagents, so it may not be the
-    // parent.
-    const from = routeState.openedFrom ?? subagent.parentId;
     navigate(`/sessions/${from}`, { state });
   }
 
@@ -141,18 +143,20 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     }
   }
 
+  /** A click that ends a selection of text is for copying. */
+  function isSelectingText(): boolean {
+    return (renderer.getSelection()?.getSelectedText() ?? "") !== "";
+  }
+
   function selectMessage(messageId: string) {
-    // A click that ends a selection of text is for copying.
-    const selected = renderer.getSelection()?.getSelectedText() ?? "";
-    if (selected !== "" || isBusy || compacting || undo.undoing) {
+    if (isSelectingText() || isBusy || compacting || undo.undoing) {
       return;
     }
     undo.openRevert(messages, messageId);
   }
 
   function openFromCard(childId: string) {
-    // A click that ends a selection of text is for copying.
-    if ((renderer.getSelection()?.getSelectedText() ?? "") === "") {
+    if (!isSelectingText()) {
       void openSubagent(childId);
     }
   }
@@ -169,7 +173,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       latestMetadata === undefined
         ? FRESH_CONTEXT_TOKENS
         : latestMetadata.contextTokens,
-    ready: hydrated && subagent === null && !isBusy && !compacting,
+    ready: hydrated && !isReadOnly && !isBusy && !compacting,
   });
 
   useTuiLayer({
@@ -193,7 +197,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         return true;
       }
       if (
-        subagent !== null ||
+        isReadOnly ||
         isBusy ||
         compacting ||
         key.name !== "tab" ||
@@ -254,7 +258,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           turns={undo.turns}
           diffsExpanded={diffsExpanded}
           busy={busy}
-          onSelectMessage={subagent === null ? selectMessage : null}
+          onSelectMessage={isReadOnly ? null : selectMessage}
         />
       </OpenSubagentContext>
       <ChatFooter
@@ -263,10 +267,10 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         todos={shownTodos}
         notice={notice}
       >
-        {subagent !== null ? (
+        {isReadOnly ? (
           <box width={contentWidth} paddingX={2}>
             <text fg={theme.textMuted}>
-              {`The ${subagent.agent} subagent's session, to read only · esc back`}
+              {`The ${subagent === null ? "" : `${subagent.agent} `}subagent's session, to read only · esc back`}
             </text>
           </box>
         ) : (

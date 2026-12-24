@@ -1,5 +1,9 @@
 import { useChat } from "@ai-sdk/react";
-import { type ChatAddToolOutputFunction, DefaultChatTransport } from "ai";
+import {
+  type ChatAddToolOutputFunction,
+  DefaultChatTransport,
+  isToolUIPart,
+} from "ai";
 import {
   type CodingModelId,
   describeChatError,
@@ -24,6 +28,7 @@ import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
 import { sandbox } from "../lib/sandbox";
 import { nameSession } from "../lib/sessions";
+import { subagentRuns } from "../lib/subagent-runs";
 import { backgroundCommands, diagnostics } from "../lib/tool-services";
 import { turnEnd } from "../lib/turn-end";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -208,6 +213,7 @@ export function useChatSession({
     messages: readonly CodingAgentUIMessage[],
     end: TurnEnd,
   ) {
+    const turn = turnRef.current;
     if (end !== "model") {
       // Subagents outlive the reply that started them.
       closeTurn();
@@ -246,6 +252,10 @@ export function useChatSession({
         if (checks.sentBack) {
           // The server stores the reply again as it goes on.
           await stored;
+          if (turn.isClosed) {
+            // Esc, after the checks were done.
+            return;
+          }
           // With no message, this sends the conversation as it stands.
           void sendMessage();
           return;
@@ -257,7 +267,8 @@ export function useChatSession({
         duration: 9000,
       });
     }
-    if (end !== "stopped") {
+    // The user may have stopped this one and begun the next.
+    if (end !== "stopped" && turnRef.current === turn) {
       setTurnOpen(false);
     }
   }
@@ -302,7 +313,7 @@ export function useChatSession({
         data.messages.map((message) => message.payload),
       );
       if (cancelled) return;
-      setMessages(messages);
+      setMessages(subagentRuns.withResults(messages));
       // Servers from before subagents don't say.
       setSubagent(data.subagent ?? null);
       setHydrated(true);
@@ -366,7 +377,12 @@ export function useChatSession({
     closeTurn();
     void stop();
     const reply = messages.at(-1);
-    if (!isReplying && reply?.role === "assistant") {
+    const waitsForTools =
+      reply?.role === "assistant" &&
+      reply.parts.some(
+        (part) => isToolUIPart(part) && part.state === "input-available",
+      );
+    if (!isReplying && waitsForTools) {
       // The reply is over, and only its subagents were still at work.
       void endTurn(reply.id, messages, "stopped");
     } else if (!isReplying) {

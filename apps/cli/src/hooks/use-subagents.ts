@@ -52,11 +52,12 @@ export function useSubagents({
         const { mode, modelId } = getParentRef.current();
         return { mode, modelId };
       },
-      startSession: (child) =>
-        startSubagent(sessionId, {
-          ...child,
-          turnId: getParentRef.current().turnId,
-        }),
+      startSession: (child, signal) =>
+        startSubagent(
+          sessionId,
+          { ...child, turnId: getParentRef.current().turnId },
+          signal,
+        ),
       transportTo: (childId) =>
         new DefaultChatTransport<UIMessage>({
           api: client.chat[":sessionId"]
@@ -78,12 +79,17 @@ export function useSubagents({
     });
 
     return async function runAndShow(task, call) {
+      const { toolCallId } = call;
+      if (toolCallId === undefined) {
+        return runTask(task, call);
+      }
       try {
-        return await runTask(task, call);
-      } finally {
-        if (call.toolCallId !== undefined) {
-          subagentRuns.end(call.toolCallId);
-        }
+        const output = await runTask(task, call);
+        subagentRuns.end(toolCallId, output);
+        return output;
+      } catch (error) {
+        subagentRuns.end(toolCallId, null);
+        throw error;
       }
     };
   }, [sessionId, checkpoints, permissions]);
