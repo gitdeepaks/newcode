@@ -1,7 +1,9 @@
 import type { ChatTransport, UIMessage } from "ai";
+import type { Checkpoints } from "../checkpoints/checkpoints";
+import { canChangeFiles } from "../checkpoints/tool-files";
+import { listFiles } from "../checkpoints/undo-note";
 import { createFileReads } from "../edits/file-reads";
-import type { CodingModelId } from "../models";
-import { getCodingModel } from "../models";
+import { type CodingModelId, getCodingModel } from "../models";
 import { getModeConfig, type Mode } from "../modes";
 import { createBackgroundCommands } from "../tools/background-commands";
 import { createGuardedRunTool } from "../tools/run-tool";
@@ -32,11 +34,21 @@ export function createTaskRunner({
   startSession,
   transportTo,
   onProgress = () => {},
+  checkpoints,
   ...toolOptions
 }: Omit<
   Parameters<typeof createGuardedRunTool>[0],
-  "mode" | "tools" | "reads" | "background" | "askUser" | "runTask"
+  | "mode"
+  | "tools"
+  | "reads"
+  | "background"
+  | "askUser"
+  | "runTask"
+  | "askedBy"
+  | "checkpoints"
 > & {
+  /** The parent's, so its turn has what its subagents changed. */
+  checkpoints: Pick<Checkpoints, "record" | "watchChanges">;
   /** Read again for each call: the user can change either meanwhile. */
   getParent: () => { mode: Mode; modelId: CodingModelId };
   /** Makes the child session on the server. Throws with why it couldn't. */
@@ -56,18 +68,24 @@ export function createTaskRunner({
     const parent = getParent();
     const sessionId = await startSession({ agent, ...parent });
     const background = createBackgroundCommands();
+    const tools = subagentTools(
+      agent,
+      getCodingModel(subagentModelId(agent, parent.modelId)),
+    );
+    const changesSince = tools.some(canChangeFiles)
+      ? checkpoints.watchChanges()
+      : null;
     const runTool = createGuardedRunTool({
       ...toolOptions,
       mode: getSubagentConfig(agent).mode,
-      tools: subagentTools(
-        agent,
-        getCodingModel(subagentModelId(agent, parent.modelId)),
-      ),
+      tools,
+      askedBy: agent,
+      checkpoints,
       reads: createFileReads(),
       background,
     });
     try {
-      return await runSubagent({
+      const output = await runSubagent({
         agent,
         sessionId,
         prompt,
@@ -80,6 +98,11 @@ export function createTaskRunner({
         onProgress: (messages) =>
           onProgress(toolCallId, { task, sessionId, messages }),
       });
+      if (changesSince === null) {
+        return output;
+      }
+      const { files, mayHaveMissed } = await changesSince();
+      return { ...output, files: { ...listFiles(files), mayHaveMissed } };
     } finally {
       background.closeAll();
     }

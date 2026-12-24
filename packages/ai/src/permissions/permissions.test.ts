@@ -198,6 +198,7 @@ describe("the sandbox (ADR-0017)", () => {
             },
           ],
           canRemember: false,
+          askedBy: null,
         },
       ]);
     },

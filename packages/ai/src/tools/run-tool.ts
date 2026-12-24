@@ -5,6 +5,7 @@ import type { FileReads } from "../edits/file-reads";
 import { getModeConfig, type Mode } from "../modes";
 import type { Permissions } from "../permissions/permissions";
 import type { Sandbox } from "../sandbox/sandbox";
+import type { SubagentName } from "../subagents/registry";
 import type { BackgroundCommands } from "./background-commands";
 import type { ToolCallWatch, ToolOutput } from "./definition";
 import { withDiagnostics } from "./diagnostics-tool";
@@ -124,10 +125,13 @@ export function createRunTool({
 export function createGuardedRunTool({
   checkpoints,
   permissions,
+  askedBy = null,
   ...options
 }: Parameters<typeof createRunTool>[0] & {
   checkpoints: Pick<Checkpoints, "record">;
   permissions: Permissions;
+  /** The subagent the calls are from, for the user to see who asks. */
+  askedBy?: SubagentName | null;
 }): (name: string, input: unknown, watch?: ToolCallWatch) => Promise<unknown> {
   const workspaceRoot = realpathSync(options.workspaceRoot);
   const inside = createRunTool(options);
@@ -144,7 +148,7 @@ export function createGuardedRunTool({
     // A tool this mode lacks is refused by itself; there is nothing to ask.
     // Before recording: what the user saves while deciding is theirs.
     const { outsideSandbox } = allowedTools.includes(name)
-      ? await permissions.check(name, input)
+      ? await permissions.check(name, input, askedBy)
       : { outsideSandbox: false };
     const { signal } = watch;
     if (signal?.aborted === true) {

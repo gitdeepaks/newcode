@@ -213,7 +213,7 @@ export function openCheckpoints({
   /** By Turn: what its tools named, for when a snapshot can't tell. */
   const unrecorded = new Map<
     string,
-    { files: Set<string>; calls: number; ranBash: boolean }
+    { files: string[]; anything: boolean }[]
   >();
   let bytesSinceCleanUp = 0;
   let queue: Promise<unknown> = Promise.resolve();
@@ -460,12 +460,35 @@ export function openCheckpoints({
     turnId: string,
     target: { files: string[]; anything: boolean },
   ) {
-    const known = unrecorded.get(turnId);
-    unrecorded.set(turnId, {
-      files: new Set([...(known?.files ?? []), ...target.files]),
-      calls: (known?.calls ?? 0) + 1,
-      ranBash: known?.ranBash === true || target.anything,
-    });
+    unrecorded.set(turnId, [...(unrecorded.get(turnId) ?? []), target]);
+  }
+
+  /** What there is on record for a Turn, counted. */
+  function recordedOf(turnId: string) {
+    const entry = journal.turns.find(({ id }) => id === turnId);
+    return {
+      calls: entry?.calls ?? [],
+      uncovered: entry?.uncovered ?? [],
+      unseen: unrecorded.get(turnId) ?? [],
+    };
+  }
+
+  /** The files in it, without those that are back as they were. */
+  function filesIn({
+    calls,
+    uncovered,
+    unseen,
+  }: ReturnType<typeof recordedOf>) {
+    return {
+      files: [
+        ...new Set([
+          ...changedFiles(calls),
+          ...uncovered,
+          ...unseen.flatMap(({ files }) => files),
+        ]),
+      ].sort(),
+      mayHaveMissed: unseen.some(({ anything }) => anything),
+    };
   }
 
   /** The Turn under way, started now if there is none. */
@@ -1000,23 +1023,44 @@ export function openCheckpoints({
     turnChanges(): Promise<TurnChanges> {
       const { id: turnId } = currentTurn();
       return enqueue(async () => {
-        const entry = journal.turns.find(({ id }) => id === turnId);
-        const calls = entry?.calls ?? [];
-        const uncovered = entry?.uncovered ?? [];
-        const unseen = unrecorded.get(turnId);
+        const recorded = recordedOf(turnId);
+        const { calls, uncovered, unseen } = recorded;
         return {
           turnId,
-          files: [
-            ...new Set([
-              ...changedFiles(calls),
-              ...uncovered,
-              ...(unseen?.files ?? []),
-            ]),
-          ].sort(),
-          mayHaveMissed: unseen?.ranBash === true,
-          version: calls.length + uncovered.length + (unseen?.calls ?? 0),
+          ...filesIn(recorded),
+          version: calls.length + uncovered.length + unseen.length,
         };
       });
+    },
+
+    /**
+     * Follows the current Turn from here on. The function it gives says which
+     * files changed since, once the tools are done. Not by whom: the user may
+     * have saved one while a tool ran.
+     */
+    watchChanges(): () => Promise<
+      Pick<TurnChanges, "files" | "mayHaveMissed">
+    > {
+      const { id: turnId } = currentTurn();
+      // What is still being recorded belongs to before.
+      const start = enqueue(async () => recordedOf(turnId)).then(
+        ({ calls, uncovered, unseen }) => ({
+          calls: calls.length,
+          uncovered: uncovered.length,
+          unseen: unseen.length,
+        }),
+      );
+      return async () => {
+        const from = await start;
+        return enqueue(async () => {
+          const { calls, uncovered, unseen } = recordedOf(turnId);
+          return filesIn({
+            calls: calls.slice(from.calls),
+            uncovered: uncovered.slice(from.uncovered),
+            unseen: unseen.slice(from.unseen),
+          });
+        });
+      };
     },
 
     /**

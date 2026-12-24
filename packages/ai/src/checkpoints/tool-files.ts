@@ -34,6 +34,11 @@ const CHANGES = {
   "nothing" | "its file" | "the files of its patch" | "anything"
 >;
 
+/** Whether any call of the tool can change files. */
+export function canChangeFiles(tool: ToolName): boolean {
+  return CHANGES[tool] !== "nothing";
+}
+
 const fileInputSchema = z.object({ path: z.string() });
 
 /**

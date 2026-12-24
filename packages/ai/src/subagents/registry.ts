@@ -19,8 +19,6 @@ export const SUBAGENT_LIMITS = {
   perTurn: 10,
   /** Characters of a report that reach the parent. */
   reportChars: 8_000,
-  /** Changed files named in a result; the rest are counted. */
-  listedFiles: 50,
 } as const;
 
 type SubagentConfig = {

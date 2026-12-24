@@ -189,7 +189,9 @@ test("a subagent's command goes through the parent's permission check", async ()
     replies(text("They said no")),
   ]);
 
-  expect(asked).toMatchObject([{ tool: "bash", subject: "rm -rf src" }]);
+  expect(asked).toMatchObject([
+    { tool: "bash", subject: "rm -rf src", askedBy: "general" },
+  ]);
   expect(results[0]).toStartWith("Not run. The user said no.");
   expect(output.outcome).toBe("completed");
 });
@@ -322,3 +324,45 @@ test("one the server refuses to create fails the call", async () => {
     run({ agent: "explore", description: "d", prompt: "p" }, {}),
   ).rejects.toThrow("already started 10");
 });
+
+test("general's result names the files that changed while it ran", async () => {
+  checkpoints.beginTurn("Change things");
+  await parentTool()("write_file", { path: "before.ts", content: "" });
+
+  const { output } = await runTask("general", [
+    ...edit("c1", "one", "two"),
+    replies([
+      call("c2", "write_file", { path: "passing.ts", content: "" }),
+      call("c3", "delete_file", { path: "passing.ts" }),
+      call("c4", "bash", { command: "echo x > made.ts" }),
+    ]),
+    replies(text("Done")),
+  ]);
+
+  // Not what the parent did before, nor what is gone again.
+  expect(output.files).toEqual({
+    paths: ["a.ts", "made.ts"],
+    total: 2,
+    mayHaveMissed: false,
+  });
+
+  const idle = await runTask("general", [replies(text("Nothing to do"))]);
+  expect(idle.output.files).toMatchObject({ paths: [], total: 0 });
+  const explore = await runTask("explore", [replies(text("Found it"))]);
+  expect(explore.output.files).toBeUndefined();
+}, 20_000);
+
+test("it names 50 files and counts the rest", async () => {
+  checkpoints.beginTurn("Change many");
+  const { output } = await runTask("general", [
+    replies([
+      call("c1", "bash", {
+        command: "for i in $(seq 1 60); do echo x > file-$i.ts; done",
+      }),
+    ]),
+    replies(text("Done")),
+  ]);
+
+  expect(output.files?.paths).toHaveLength(50);
+  expect(output.files?.total).toBe(60);
+}, 20_000);

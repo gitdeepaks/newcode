@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import type { SubagentName } from "../subagents/registry";
 import { bashInput } from "../tools/specs";
 import type { Place } from "./command-risk";
 import {
@@ -17,6 +18,8 @@ export type PermissionRequest = {
   questions: readonly PermissionQuestion[];
   /** Whether "always" can be offered: every question can be remembered. */
   canRemember: boolean;
+  /** The subagent that wants to; null for the main agent. */
+  askedBy: SubagentName | null;
 };
 
 export type PermissionAnswer =
@@ -36,7 +39,11 @@ export type Permissions = {
    * Throws `PermissionDeniedError` if the call must not run. Says whether it
    * runs outside the sandbox: only after a yes or a rule of the user's.
    */
-  check(tool: string, input: unknown): Promise<{ outsideSandbox: boolean }>;
+  check(
+    tool: string,
+    input: unknown,
+    askedBy?: SubagentName | null,
+  ): Promise<{ outsideSandbox: boolean }>;
 };
 
 const YOLO_STAYS_INSIDE =
@@ -84,7 +91,7 @@ export function createPermissions({
   };
 
   return {
-    async check(tool, input) {
+    async check(tool, input, askedBy = null) {
       const permission = evaluatePermission(
         rules(),
         { ...place, env: shellEnv(getPassEnv()) },
@@ -114,7 +121,7 @@ export function createPermissions({
         };
       }
       const { questions } = request;
-      const answer = await ask(request);
+      const answer = await ask({ ...request, askedBy });
       if (answer.allow === "no") {
         throw new PermissionDeniedError(
           answer.feedback === null
@@ -139,7 +146,7 @@ export function createPermissions({
 function toAsk(
   permission: Exclude<Permission, { effect: "deny" }>,
   leaving: { command: string; why: string } | null,
-): PermissionRequest | null {
+): Omit<PermissionRequest, "askedBy"> | null {
   const asked = permission.effect === "ask" ? permission.questions : [];
   if (leaving !== null) {
     const questions = [
