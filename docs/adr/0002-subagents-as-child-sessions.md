@@ -103,7 +103,7 @@ Only one that couldn't be created is a tool error. None is tried again automatic
 
 Requests are counted from the reply Usage Records. One request is one model call, except when the model sends invalid tool input. Counting calls would need a new column for a case that is already limited to 10 calls and by the request's credits.
 
-8,000 characters of paths and code are about 2,300 tokens (3.5 characters a token, not the 4 of prose). Three such results with their prompts came to 8,139 tokens, measured 2026-12-24 with OpenAI's `o200k` tokenizer. Claude's wasn't measured, and can be higher: at 2.4 characters a token, the same results are about 11,000.
+8,000 characters of paths and code are about 2,300 tokens (3.5 characters a token, not the 4 of prose). Three such results with their prompts came to 8,139 tokens, measured 2026-12-24 with OpenAI's `o200k` tokenizer. Claude counts more: 2.2 characters a token in two real runs, so three results at the limit would be about 11,900. Real reports were 2,900 to 4,700 characters, and two of them with their prompts added 3,400 to 4,100 tokens.
 
 ## Consequences
 

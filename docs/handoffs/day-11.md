@@ -13,12 +13,23 @@ here.
   2. `feat/day-11-subagents-cli` (from 1): the scheduler, the runner, the CLI.
 - One migration, `20261224000000_child_sessions`. It hasn't been applied to
   Neon. **The root `.env` points to production's database** (`day-05.md`).
-- **One real run, and it missed the acceptance.** Sonnet 5.5, asked to "Find
-  every place we parse auth tokens", never called `task`. It answered correctly
-  by itself in 3 requests ($0.126, 13 credits, charged once), but its first wide
-  `grep` put about 28,700 tokens in the conversation. The prompt says both
-  "a search across many files" and "Do a quick lookup yourself", and it took the
-  second. No subagent has run on a real model yet.
+- **Real runs** (2026-12-24, $0.44 together), on a throwaway Postgres and a fake
+  Polar:
+
+  | Question | Model | Subagents | Cost, credits |
+  | --- | --- | --- | --- |
+  | Every place we parse auth tokens, old wording | Sonnet 5.5 | none | $0.128, 13 |
+  | The same, new wording | Sonnet 5.5 | 2 explores, overlapping | $0.055, 6 |
+  | How a tool call gets to the screen | Sonnet 5.5 | 2 explores, overlapping | $0.044, 5 |
+  | The server's default port | Sonnet 5.5 | none, as it should be | $0.037, 4 |
+  | Rename a function in 7 files, told to use `general` | GPT-6.2 Sol | 1 general | $0.171, 18 |
+
+  The answers were right, apart from some line numbers. The old wording, "Do a
+  quick lookup yourself", had outweighed "a search across many files".
+- **The last run didn't finish.** `general` did the rename correctly, and the
+  parent checked it. Then the parent asked to run `bun run verify` outside the
+  sandbox, and the script had nobody to answer. A scripted next message then
+  charged the open turn once, 18 credits.
 
 ## Release order
 
@@ -62,7 +73,8 @@ here.
   a session without results, Checks after `general`, who asks.
 - The real CLI against the real server, on a throwaway Postgres 17 with a
   scripted model: results, billing (one charge per Turn) and Esc.
-- **Not tested**: a subagent on a real model (the quality of its brief and report, Claude's token count, OpenAI in a subagent of several steps); the
+- **Not tested**: a real `general` turn to its end, a model choosing `general` by
+  itself, three explores at once on a real model; the
   migration on a copy of production's data; real Polar and Clerk; Linux; a click
   on a card (the list, `/subagents`, is tested).
 
@@ -81,9 +93,10 @@ here.
    three subagents at once gave "bind message supplies 5 parameters, but
    prepared statement requires 4" on PGlite, and none on real Postgres in 8
    runs. Test parallel requests on a Postgres in Docker.
-4. **Sonnet doesn't choose `task` for the acceptance's own question** (see
-   State). The wording in `instructions.ts` and in the tool's description
-   decides that.
+4. **Does `grep` need a smaller output limit?** One wide `grep` put about 28,700
+   tokens into the conversation, and another took an explore to 80,000 and a
+   compaction. The limit is 500 matches (`GREP_MAX_MATCHES` in `runners.ts`),
+   whatever their length; `read_file` stops at 6 KB.
 5. **A server that is called directly** can go past a child's request limit with
    parallel requests (in the ADR, accepted).
 6. **Results are lost** if the CLI is closed after Esc and before the next
