@@ -184,7 +184,7 @@ const POLICY_RULES: readonly PolicyRule[] = [
     requires: ["question"],
   },
   {
-    text: "Give work to a subagent with task when it would fill this conversation with output you need only the gist of, such as a search across many files. Split independent questions into several explores in one step. Do a quick lookup yourself.",
+    text: "Before you search, decide who should. When the answer is spread over files you don't know yet, such as every place something is done or how a feature works from end to end, start with explores through task, not with a search of your own: what they read stays out of this conversation. Split the question into independent parts, one explore each, all in one step. When you know the file or name, or one search will find the single fact you need, look yourself.",
     requires: ["task"],
   },
   {
