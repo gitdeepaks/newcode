@@ -746,7 +746,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ### Day 11: Subagents 🔥
 
-> **Status: built 2026-12-24, not merged or released**, and not yet tried with a real model, so the acceptance below is still open. Details in `docs/handoffs/day-11.md`. The decisions are in `docs/adr/0002-subagents-as-child-sessions.md`, which wins over this section. What changed from the first plan, and why:
+> **Status: built 2026-12-24, not merged or released**, and the acceptance below is still open: in the one real run, Sonnet 5.5 answered without a subagent. Details in `docs/handoffs/day-11.md`. The decisions are in `docs/adr/0002-subagents-as-child-sessions.md`, which wins over this section. What changed from the first plan, and why:
 >
 > - "Permissions and billing are reused with no special path" was wrong. Permissions are decided in the CLI, and a budget covers one session, so both need work.
 > - `Session.parentId` already means a fork (Day 10), so `Session.agent` tells a child session from one.

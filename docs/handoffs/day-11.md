@@ -13,7 +13,12 @@ here.
   2. `feat/day-11-subagents-cli` (from 1): the scheduler, the runner, the CLI.
 - One migration, `20261224000000_child_sessions`. It hasn't been applied to
   Neon. **The root `.env` points to production's database** (`day-05.md`).
-- No real model was called.
+- **One real run, and it missed the acceptance.** Sonnet 5.5, asked to "Find
+  every place we parse auth tokens", never called `task`. It answered correctly
+  by itself in 3 requests ($0.126, 13 credits, charged once), but its first wide
+  `grep` put about 28,700 tokens in the conversation. The prompt says both
+  "a search across many files" and "Do a quick lookup yourself", and it took the
+  second. No subagent has run on a real model yet.
 
 ## Release order
 
@@ -57,8 +62,7 @@ here.
   a session without results, Checks after `general`, who asks.
 - The real CLI against the real server, on a throwaway Postgres 17 with a
   scripted model: results, billing (one charge per Turn) and Esc.
-- **Not tested**: any real model (whether it picks `task` well, the quality of
-  the reports, Claude's token count, OpenAI in a subagent of several steps); the
+- **Not tested**: a subagent on a real model (the quality of its brief and report, Claude's token count, OpenAI in a subagent of several steps); the
   migration on a copy of production's data; real Polar and Clerk; Linux; a click
   on a card (the list, `/subagents`, is tested).
 
@@ -77,10 +81,9 @@ here.
    three subagents at once gave "bind message supplies 5 parameters, but
    prepared statement requires 4" on PGlite, and none on real Postgres in 8
    runs. Test parallel requests on a Postgres in Docker.
-4. **The switch to plan mode while `general` runs can't be made.** ADR-0002 says
-   its next change is then refused, and it is, but the CLI ignores tab while a
-   Turn is under way. So the rule holds for nothing yet. Decide: allow tab, or
-   take the sentence out.
+4. **Sonnet doesn't choose `task` for the acceptance's own question** (see
+   State). The wording in `instructions.ts` and in the tool's description
+   decides that.
 5. **A server that is called directly** can go past a child's request limit with
    parallel requests (in the ADR, accepted).
 6. **Results are lost** if the CLI is closed after Esc and before the next
