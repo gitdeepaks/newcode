@@ -86,6 +86,11 @@ function calls(...toolCalls: UIMessageChunk[]): UIMessageChunk[] {
   ];
 }
 
+type ScriptedReply =
+  | UIMessageChunk[]
+  | Response
+  | (() => Promise<UIMessageChunk[]>);
+
 type Step = {
   until: string;
   input?: string;
@@ -116,8 +121,11 @@ async function runSession({
   args = [],
   env = {},
   sessions = [],
+  children = [],
 }: {
-  replies: (UIMessageChunk[] | Response | (() => Promise<UIMessageChunk[]>))[];
+  replies: ScriptedReply[];
+  /** The replies to each subagent, in the order they are created. */
+  children?: ScriptedReply[][];
   prompt: string | null;
   steps: Step[];
   args?: string[];
@@ -132,7 +140,13 @@ async function runSession({
   startedSessions: number;
   /** Requests to name, rename, delete or fork a session, as "METHOD path body". */
   sessionRequests: string[];
+  /** What was asked for each subagent, and what its session was sent. */
+  childRequests: { start: unknown; chat: string[] }[];
 }> {
+  const childRequests: { start: unknown; chat: string[] }[] = [];
+  /** `child-0` is the first subagent's session. */
+  const childOf = (id: string) =>
+    id.startsWith("child-") ? Number(id.slice("child-".length)) : null;
   const chatRequests: string[] = [];
   const sessionRequests: string[] = [];
   async function logged(request: Request, reply: object, status = 200) {
@@ -175,6 +189,15 @@ async function runSession({
       "/sessions/:id/fork": {
         POST: (request) => logged(request, { id: "forked-session" }, 201),
       },
+      "/sessions/:id/subagents": {
+        POST: async (request) => {
+          childRequests.push({ start: await request.json(), chat: [] });
+          return Response.json(
+            { id: `child-${childRequests.length - 1}` },
+            { status: 201 },
+          );
+        },
+      },
       "/sessions/:id/budget": {
         PUT: async (request) =>
           Response.json({ ...(await request.json()), spentCredits: 5 }),
@@ -190,8 +213,13 @@ async function runSession({
       },
       "/chat/:id": {
         POST: async (request) => {
-          chatRequests.push(await request.text());
-          const reply = replies.shift();
+          const child = childOf(request.params.id);
+          const body = await request.text();
+          const requests =
+            child === null ? chatRequests : childRequests[child]?.chat;
+          requests?.push(body);
+          const script = child === null ? replies : children[child];
+          const reply = script?.shift();
           if (reply === undefined) {
             return new Response("No reply left", { status: 500 });
           }
@@ -239,6 +267,7 @@ async function runSession({
       storedChecks,
       startedSessions,
       sessionRequests,
+      childRequests,
     };
   } finally {
     await server.stop(true);
@@ -1642,4 +1671,170 @@ test("/export saves the session as Markdown in the folder, and /export json as J
     join(workspace, "newcode-session-test-session.json"),
   ).json();
   expect(json.messages).toHaveLength(2);
+}, 30_000);
+
+function taskCall(
+  toolCallId: string,
+  agent: "explore" | "general",
+  description: string,
+): UIMessageChunk {
+  return toolCall(toolCallId, "task", {
+    agent,
+    description,
+    prompt: `Brief for ${description}`,
+  });
+}
+/** The turn a request belongs to: the id of its last user message. */
+const lastTurnId = (request: string | undefined) =>
+  JSON.parse(request ?? "null").messages.findLast(
+    ({ role }: { role: string }) => role === "user",
+  ).id;
+
+test("explores run side by side, and the parent goes on once with all their reports", async () => {
+  await Bun.write(join(workspace, "a.ts"), "const a = 1;\n");
+  const bothAsked: (() => void)[] = [];
+  /** Answers only once the other subagent has asked too. */
+  function together(reply: UIMessageChunk[]) {
+    return async () => {
+      await new Promise<void>((resolve) => {
+        bothAsked.push(resolve);
+        if (bothAsked.length === 2) {
+          for (const go of bothAsked) {
+            go();
+          }
+        }
+      });
+      return reply;
+    };
+  }
+  const { output, exitCode, chatRequests, childRequests } = await runSession({
+    prompt: "Look into it",
+    replies: [
+      calls(
+        taskCall("call_1", "explore", "Find the login"),
+        taskCall("call_2", "explore", "Find the logout"),
+      ),
+      says("Both are found"),
+    ],
+    children: [
+      [
+        together(calls(toolCall("read", "read_file", { path: "a.ts" }))),
+        says("Login is in a.ts:1"),
+      ],
+      [together(says("Logout is in b.ts:2"))],
+    ],
+    steps: [{ until: "Both are found" }],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(2);
+  const { runsSubagents } = JSON.parse(chatRequests[0] ?? "null");
+  expect(runsSubagents).toBe(true);
+  expect(childRequests.map(({ start }) => start)).toEqual(
+    Array(2).fill({
+      agent: "explore",
+      mode: "build",
+      modelId: expect.any(String),
+      turnId: lastTurnId(chatRequests[0]),
+    }),
+  );
+  expect(toolOutputsById(chatRequests)).toMatchObject({
+    call_1: { outcome: "completed", text: "Login is in a.ts:1" },
+    call_2: { outcome: "completed", text: "Logout is in b.ts:2" },
+  });
+  expect(output).toContain("explore: Find the login → done");
+}, 30_000);
+
+test("Esc stops every subagent and asks for nothing more; a new message then works", async () => {
+  /** Never answers: only Esc ends it. */
+  const silent = () => new Promise<UIMessageChunk[]>(() => {});
+  const { exitCode, chatRequests, childRequests } = await runSession({
+    prompt: "Look into it",
+    replies: [
+      calls(
+        taskCall("call_1", "explore", "First"),
+        taskCall("call_2", "explore", "Second"),
+        taskCall("call_3", "explore", "Third"),
+      ),
+      says("On to the next", "second reply"),
+      says("Still here", "third reply"),
+    ],
+    children: [
+      [calls(toolCall("glob", "glob", { pattern: "*" })), silent],
+      [silent],
+      [silent],
+    ],
+    steps: [
+      // All three are at work: the first is in its second request.
+      { until: "explore: Third" },
+      { until: "Third", keys: ["escape"] },
+      { until: "Send a message", input: "Something else" },
+      { until: "On to the next", input: "And now?" },
+      { until: "Still here" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  // The user's own three messages: no late result sent one.
+  expect(chatRequests).toHaveLength(3);
+  expect(childRequests.length).toBeLessThanOrEqual(3);
+  const { messages } = JSON.parse(chatRequests[2] ?? "null");
+  expect(messages.map(({ role }: { role: string }) => role)).toEqual([
+    "user",
+    "assistant",
+    "user",
+    "assistant",
+    "user",
+  ]);
+  // The results stay with the turn they are from.
+  const results = messages[1].parts.filter(
+    ({ type }: { type: string }) => type === "tool-task",
+  );
+  expect(results).toHaveLength(3);
+  for (const { output } of results) {
+    expect(output).toMatchObject({ outcome: "stopped" });
+  }
+}, 30_000);
+
+test("general says it asks; the checks run once, after the parent, on its changes too", async () => {
+  await Bun.write(
+    join(workspace, "package.json"),
+    JSON.stringify({ scripts: { lint: "echo ran >> checks.log" } }),
+  );
+  const { output, exitCode, chatRequests, childRequests } = await runSession({
+    prompt: "Change it",
+    replies: [
+      calls(taskCall("call_1", "general", "Write the file")),
+      says("It is written"),
+    ],
+    children: [
+      [
+        calls(bashCall("rm", "rm -rf build")),
+        calls(
+          toolCall("write", "write_file", {
+            path: "made.ts",
+            content: "export const made = 1;\n",
+          }),
+        ),
+        says("Made made.ts"),
+      ],
+    ],
+    steps: [
+      { until: "Asked by the general subagent", keys: ["down", "enter"] },
+      { until: "Run these checks after edits?", keys: ["down", "enter"] },
+      { until: "It is written" },
+      { until: "Checked: npm run lint passed" },
+    ],
+  });
+
+  expect(output).toContain("don't ask any agent about this");
+  expect(exitCode).toBe(0);
+  expect(childRequests[0]?.chat).toHaveLength(3);
+  expect(toolOutputsById(chatRequests)).toMatchObject({
+    call_1: {
+      outcome: "completed",
+      files: { paths: ["made.ts"], total: 1, mayHaveMissed: false },
+    },
+  });
+  expect(await Bun.file(join(workspace, "checks.log")).text()).toBe("ran\n");
 }, 30_000);

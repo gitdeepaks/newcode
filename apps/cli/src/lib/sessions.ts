@@ -1,3 +1,4 @@
+import type { CodingModelId, Mode, SubagentName } from "newcode-ai";
 import { toast } from "../components/toast";
 import { client } from "./client";
 
@@ -71,6 +72,35 @@ export async function forkSession(
     return res;
   });
   return forkId;
+}
+
+/**
+ * The session a subagent works in. Throws with the reason if there can't be
+ * one, for the model to read.
+ */
+export async function startSubagent(
+  parentId: string,
+  child: {
+    agent: SubagentName;
+    turnId: string;
+    mode: Mode;
+    modelId: CodingModelId;
+  },
+): Promise<string> {
+  const res = await client.sessions[":id"].subagents.$post({
+    param: { id: parentId },
+    json: child,
+  });
+  switch (res.status) {
+    case 201:
+      return (await res.json()).id;
+    case 409:
+      throw new Error((await res.json()).message);
+    default:
+      throw new Error(
+        "The server couldn't start a subagent. Do the work yourself.",
+      );
+  }
 }
 
 /**

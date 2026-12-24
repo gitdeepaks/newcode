@@ -52,7 +52,10 @@ export {
   type CallSchedule,
   createCallSchedule,
 } from "./subagents/call-schedule";
-export { createTaskRunner } from "./subagents/task-runner";
+export {
+  createTaskRunner,
+  type SubagentProgress,
+} from "./subagents/task-runner";
 export {
   type BackgroundCommands,
   createBackgroundCommands,

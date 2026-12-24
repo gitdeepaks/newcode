@@ -31,6 +31,9 @@ import {
   questionOutput,
   readFileInput,
   readFileOutput,
+  type TaskOutcome,
+  taskInput,
+  taskOutput,
   todoWriteOutput,
   writeFileInput,
   writeFileOutput,
@@ -168,6 +171,12 @@ function formatToolAction(name: string, input: unknown) {
       return parsed.success
         ? `asking: ${truncateCommand(oneLine(parsed.data.question))}`
         : "asking you";
+    }
+    case "task": {
+      const parsed = taskInput.safeParse(input);
+      return parsed.success
+        ? `${parsed.data.agent}: ${truncateCommand(oneLine(parsed.data.description))}`
+        : "starting a subagent";
     }
     default:
       return "running";
@@ -314,8 +323,36 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
       return `${formatToolAction(name, input)} → ${truncateCommand(oneLine(parsedOutput.data.answer))}`;
     }
+    case "task": {
+      const parsedOutput = taskOutput.safeParse(output);
+      if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
+      const { outcome, reason, files } = parsedOutput.data;
+      const changed =
+        files === undefined || files.total === 0
+          ? ""
+          : `, ${files.total} ${files.total === 1 ? "file" : "files"} changed`;
+      return `${formatToolAction(name, input)} → ${describeOutcome(outcome, reason)}${changed}`;
+    }
     default:
       return "done";
+  }
+}
+
+/** How a subagent ended, for the user. */
+function describeOutcome(outcome: TaskOutcome, reason: string | undefined) {
+  switch (outcome) {
+    case "completed":
+      return "done";
+    case "request_limit":
+      return "reached its limit of requests";
+    case "out_of_credits":
+      return "stopped: your credits ran out";
+    case "over_budget":
+      return "stopped: the session's budget is used up";
+    case "failed":
+      return `failed: ${reason ?? "no reason given"}`;
+    case "stopped":
+      return "stopped by you";
   }
 }
 

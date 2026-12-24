@@ -22,12 +22,18 @@ const CHOICES = [
   { allow: "no", label: "No", meaning: "and say what to do instead" },
 ] as const;
 
+/** For a subagent's question: the answer isn't only about that one. */
+const SESSION_COVERS_ALL =
+  "don't ask any agent about this until newcode closes";
+
 type Choice = (typeof CHOICES)[number];
 
 const MAX_WIDTH = 84;
 
 /** Rows around the list: the dialog's own, the answers and the hints. */
 const OTHER_ROWS = 18;
+/** The line that says which subagent asks, and the gap under it. */
+const ASKED_BY_ROWS = 2;
 
 type Line = { command?: string; reason?: string; context?: string };
 
@@ -87,7 +93,11 @@ export function PermissionDialog({
     request,
     Math.max(20, Math.min(MAX_WIDTH, Math.floor(width * 0.8)) - 8),
   );
-  const linesPerPage = Math.max(3, height - OTHER_ROWS);
+  const { askedBy } = request;
+  const linesPerPage = Math.max(
+    3,
+    height - OTHER_ROWS - (askedBy === null ? 0 : ASKED_BY_ROWS),
+  );
   const pages = Math.ceil(lines.length / linesPerPage);
   const shownPage = Math.min(page, pages - 1);
   const isAllSeen = lastPageSeen >= pages - 1;
@@ -186,6 +196,11 @@ export function PermissionDialog({
       maxWidth={MAX_WIDTH}
     >
       <box flexDirection="column" gap={1}>
+        {askedBy === null ? null : (
+          <text height={1} flexShrink={0} wrapMode="none">
+            {`Asked by the ${askedBy} subagent`}
+          </text>
+        )}
         <box flexDirection="column" flexShrink={0}>
           {lines.slice(from, from + linesPerPage).map((line, index) => (
             <text
@@ -239,7 +254,9 @@ export function PermissionDialog({
                   {selected === choice.allow ? "❯ " : "  "}
                 </span>
                 <strong>{choice.label}</strong>
-                <span fg={theme.textSecondary}>{`  ${choice.meaning}`}</span>
+                <span fg={theme.textSecondary}>
+                  {`  ${choice.allow === "session" && askedBy !== null ? SESSION_COVERS_ALL : choice.meaning}`}
+                </span>
               </text>
             ))}
           </box>
