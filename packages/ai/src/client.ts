@@ -14,6 +14,7 @@ import { getModeConfig, type Mode } from "./modes";
 import type { Permissions } from "./permissions/permissions";
 import type { Sandbox } from "./sandbox/sandbox";
 import type { CodingAgentUIMessage } from "./server";
+import type { CallSchedule } from "./subagents/call-schedule";
 import type { BackgroundCommands } from "./tools/background-commands";
 import type { ToolCallWatch, ToolOutput } from "./tools/definition";
 import { withDiagnostics } from "./tools/diagnostics-tool";
@@ -59,6 +60,10 @@ export {
 } from "./project-context/discover";
 export { createSandbox, type Sandbox } from "./sandbox/sandbox";
 export {
+  type CallSchedule,
+  createCallSchedule,
+} from "./subagents/call-schedule";
+export {
   type BackgroundCommands,
   createBackgroundCommands,
 } from "./tools/background-commands";
@@ -77,6 +82,8 @@ export {
   writeFile,
 } from "./tools/runners";
 export { resolveWithinWorkspace } from "./workspace";
+
+const STOPPED_BEFORE_RUN = "Not run. The user stopped the turn.";
 
 export type RunTool = {
   <T extends ToolName>(
@@ -202,7 +209,7 @@ export function createGuardedRunTool({
       : { outsideSandbox: false };
     const { signal } = watch;
     if (signal?.aborted === true) {
-      throw new Error("Not run. The user stopped the turn.");
+      throw new Error(STOPPED_BEFORE_RUN);
     }
     // Only bash leaves: the git tools run their hooks in the sandbox anyway.
     const runTool = outsideSandbox && name === "bash" ? outside : inside;
@@ -241,12 +248,19 @@ export async function validateCodingAgentMessages(
 // Factory for `useChat`'s `onToolCall`. `addToolOutput` only exists *after*
 // `useChat` returns, but we need `onToolCall` *before* it's called — so we
 // take a getter the caller wires to a ref. Standard React pattern.
+//
+// The AI SDK waits for what this returns before it reads on, and so runs a
+// step's calls one at a time. It isn't made to wait for a `task`, or the next
+// one couldn't run beside it: `schedule` says what waits for what.
 export function createOnToolCall<UI_MESSAGE extends UIMessage>({
+  schedule,
   watchCall,
   getAddToolOutput,
   ...options
 }: Parameters<typeof createGuardedRunTool>[0] & {
-  /** Follows a call while it runs, and can stop it. */
+  /** One for the whole Session, like `reads`. */
+  schedule: CallSchedule;
+  /** Follows a call from when it is made, and can stop it. */
   watchCall?: (toolCallId: string) => ToolCallWatch & { done(): void };
   getAddToolOutput: () => ChatAddToolOutputFunction<UI_MESSAGE>;
 }): ChatOnToolCallCallback<UI_MESSAGE> {
@@ -256,26 +270,35 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
     // Required for type narrowing per AI SDK docs — without this,
     // toolCall.toolName widens to string and addToolOutput rejects it.
     if (toolCall.dynamic) return;
+    const { toolName, toolCallId, input } = toolCall;
 
-    const addToolOutput = getAddToolOutput();
-    const watch = watchCall?.(toolCall.toolCallId);
-    try {
-      const output = await runTool(toolCall.toolName, toolCall.input, watch);
-      // No await — avoids potential deadlocks per AI SDK guidance.
-      addToolOutput({
-        tool: toolCall.toolName,
-        toolCallId: toolCall.toolCallId,
-        output,
-      });
-    } catch (err) {
-      addToolOutput({
-        tool: toolCall.toolName,
-        toolCallId: toolCall.toolCallId,
-        state: "output-error",
-        errorText: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      watch?.done();
+    async function runAndAnswer() {
+      const watch = watchCall?.(toolCallId);
+      try {
+        const output = await schedule.run(toolName, input, async () => {
+          // It may have been stopped while it waited for others.
+          if (watch?.signal?.aborted === true) {
+            throw new Error(STOPPED_BEFORE_RUN);
+          }
+          return runTool(toolName, input, { ...watch, toolCallId });
+        });
+        // No await — avoids potential deadlocks per AI SDK guidance.
+        getAddToolOutput()({ tool: toolName, toolCallId, output });
+      } catch (err) {
+        getAddToolOutput()({
+          tool: toolName,
+          toolCallId,
+          state: "output-error",
+          errorText: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        watch?.done();
+      }
+    }
+
+    const answered = runAndAnswer();
+    if (toolName !== "task") {
+      await answered;
     }
   };
 }

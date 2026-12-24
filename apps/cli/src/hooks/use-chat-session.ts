@@ -7,6 +7,7 @@ import {
   parseChatError,
 } from "newcode-ai";
 import {
+  createCallSchedule,
   createOnToolCall,
   discoverProjectContext,
   type TurnEnd,
@@ -90,6 +91,8 @@ export function useChatSession({
   const permissions = usePermissions(sessionId);
   const reads = useFileReads(sessionId);
   const askUser = useAskUser();
+  // Outlives a change of mode, which makes `onToolCall` again.
+  const [schedule] = useState(() => createCallSchedule());
 
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
@@ -104,6 +107,7 @@ export function useChatSession({
         mode,
         sandbox,
         reads,
+        schedule,
         checkpoints,
         permissions,
         background: backgroundCommands,
@@ -117,7 +121,7 @@ export function useChatSession({
           return fn;
         },
       }),
-    [mode, reads, checkpoints, permissions, askUser],
+    [mode, reads, schedule, checkpoints, permissions, askUser],
   );
 
   const {

@@ -37,6 +37,8 @@ export type ToolCallWatch = {
   signal?: AbortSignal | undefined;
   /** What a command prints, as it comes. */
   onOutput?: ((text: string) => void) | undefined;
+  /** The call's own id, for what goes on for as long as it runs. */
+  toolCallId?: string | undefined;
 };
 
 /** What a tool has to know besides its input. */
