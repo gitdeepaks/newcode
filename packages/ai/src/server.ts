@@ -25,7 +25,7 @@ import {
   DEFAULT_CODING_MODEL_ID,
   getCodingModel,
 } from "./models";
-import { DEFAULT_MODE, type Mode } from "./modes";
+import { DEFAULT_MODE, type Mode, toolsFor } from "./modes";
 import type { ProjectContext } from "./project-context/schema";
 import { cachedSystemPrompt, withLastMessageCached } from "./prompt-cache";
 import {
@@ -37,7 +37,12 @@ import {
   affordableReplyTokens,
   MIN_CONTINUED_REPLY_TOKENS,
 } from "./reply-limit";
-import { type allCodingTools, getCodingToolsForMode } from "./tools/registry";
+import {
+  getSubagentConfig,
+  type SubagentName,
+  subagentTools,
+} from "./subagents/registry";
+import { type allCodingTools, pickCodingTools } from "./tools/registry";
 import { addUsage, NO_USAGE, type TokenUsage, toTokenUsage } from "./usage";
 
 export { checksMessage } from "./checks/note";
@@ -106,7 +111,18 @@ export type CodingAgentOptions = {
   projectContext?: ProjectContext | null;
   /** Whether the CLI runs the project's checks when the model stops. */
   runsChecks?: boolean;
+  /** Whether the CLI can run subagents, so the model gets `task`. */
+  runsSubagents?: boolean;
+  /**
+   * The subagent to be, instead of the main agent: it decides the tools, the
+   * instructions and how long a reply can get. In its last request it has no
+   * tools left to call, and must write its report.
+   */
+  subagent?: { name: SubagentName; isLastRequest: boolean } | null;
 };
+
+const LAST_REQUEST_NOTE =
+  "You have reached your limit of requests, so you can't call any more tools. Write your report now from what you have, and say what is left to do.";
 
 /**
  * The coding agent for one request. Call `stream`, not `generate`: the
@@ -118,16 +134,23 @@ export function createCodingAgent(
   options: CodingAgentOptions = {},
 ) {
   const modelConfig = getCodingModel(modelId);
+  const { subagent = null, runsSubagents = false } = options;
+  const isLastRequest = subagent?.isLastRequest === true;
 
   const instructions = getSystemInstructions({
     mode,
     model: modelConfig,
     projectContext: options.projectContext ?? null,
     runsChecks: options.runsChecks ?? false,
+    runsSubagents,
+    subagent: subagent === null ? null : subagent.name,
   });
   const { promptCache } = modelConfig.capabilities;
   const maxOutputTokens =
-    options.maxOutputTokens ?? modelConfig.limits.maxOutputTokens;
+    options.maxOutputTokens ??
+    (subagent === null
+      ? modelConfig.limits.maxOutputTokens
+      : getSubagentConfig(subagent.name).maxReplyTokens);
   const { spendLimit } = options;
 
   /** What the next call may write, given what the ones before it used. */
@@ -172,18 +195,29 @@ export function createCodingAgent(
     // Anthropic caches only up to explicit breakpoints: the system prompt
     // (with the tools before it) and the last message of each step.
     instructions: promptCache ? cachedSystemPrompt(instructions) : instructions,
-    prepareStep: ({ messages, steps }) => ({
-      ...(promptCache ? { messages: withLastMessageCached(messages) } : {}),
-      ...(spendLimit === undefined
-        ? {}
-        : {
-            maxOutputTokens: Math.max(
-              MIN_CONTINUED_REPLY_TOKENS,
-              replyTokensAfter(steps),
-            ),
-          }),
-    }),
-    tools: getCodingToolsForMode(mode, modelConfig),
+    prepareStep: ({ messages: history, steps }) => {
+      const messages: ModelMessage[] = isLastRequest
+        ? [...history, { role: "user", content: LAST_REQUEST_NOTE }]
+        : history;
+      return {
+        messages: promptCache ? withLastMessageCached(messages) : messages,
+        ...(spendLimit === undefined
+          ? {}
+          : {
+              maxOutputTokens: Math.max(
+                MIN_CONTINUED_REPLY_TOKENS,
+                replyTokensAfter(steps),
+              ),
+            }),
+      };
+    },
+    // Still declared for the last request: the history has calls of them.
+    tools: pickCodingTools(
+      subagent === null
+        ? toolsFor(mode, modelConfig, { runsSubagents })
+        : subagentTools(subagent.name, modelConfig),
+    ),
+    ...(isLastRequest ? { toolChoice: "none" } : {}),
     // The loop goes on by itself only after a tool call with invalid input.
     // One cut off by the output limit is that too, with OpenAI: trying again
     // would pay for the same long reply up to ten times.

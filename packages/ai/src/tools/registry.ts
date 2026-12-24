@@ -21,7 +21,8 @@ import {
   readFile,
   writeFile,
 } from "./runners";
-import { isToolName, toolSpecs } from "./specs";
+import { isToolName, type ToolName, toolSpecs } from "./specs";
+import { task } from "./task";
 import { todoWrite } from "./todos";
 
 export const allCodingTools = {
@@ -42,6 +43,7 @@ export const allCodingTools = {
   bash_output: defineAiTool(toolSpecs.bash_output),
   todo_write: defineAiTool(toolSpecs.todo_write),
   question: defineAiTool(toolSpecs.question),
+  task: defineAiTool(toolSpecs.task),
   bash: defineAiTool(toolSpecs.bash),
 } satisfies AiToolMap<typeof toolSpecs>;
 
@@ -63,6 +65,7 @@ export const allCodingToolHandlers = {
   bash_output: defineToolHandler(toolSpecs.bash_output, bashOutput),
   todo_write: defineToolHandler(toolSpecs.todo_write, todoWrite),
   question: defineToolHandler(toolSpecs.question, question),
+  task: defineToolHandler(toolSpecs.task, task),
   bash: defineToolHandler(toolSpecs.bash, bash),
 } satisfies ToolHandlerMap<typeof toolSpecs>;
 
@@ -81,7 +84,11 @@ function pickToolEntries<TMap extends Record<string, unknown>>(
 
 /** The tools the model is given: those of the mode that it gets. */
 export function getCodingToolsForMode(mode: Mode, model?: ToolModel) {
-  return pickToolEntries(allCodingTools, toolsFor(mode, model));
+  return pickCodingTools(toolsFor(mode, model));
+}
+
+export function pickCodingTools(names: readonly ToolName[]) {
+  return pickToolEntries(allCodingTools, names);
 }
 
 /** Every tool of the mode runs, whichever model asked for it. */

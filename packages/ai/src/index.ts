@@ -88,6 +88,16 @@ export {
   MIN_REPLY_TOKENS,
 } from "./reply-limit";
 export {
+  getSubagentConfig,
+  SUBAGENT_LIMITS,
+  type SubagentName,
+  subagentModelId,
+  subagentNames,
+  subagentSchema,
+  subagentsIn,
+  subagentTools,
+} from "./subagents/registry";
+export {
   allCodingTools,
   getCodingToolsForMode,
   modelOutputOf,

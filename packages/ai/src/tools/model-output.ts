@@ -1,3 +1,4 @@
+import { getSubagentConfig } from "../subagents/registry";
 import type {
   ApplyPatchOutput,
   DiagnosticsOutput,
@@ -5,6 +6,7 @@ import type {
   FileChangeOutput,
   PatchedFile,
   QuestionOutput,
+  TaskOutput,
   TodoWriteOutput,
   WriteFileOutput,
 } from "./specs";
@@ -151,4 +153,69 @@ export function describeAnswer({ answer, custom }: QuestionOutput): string {
   return custom
     ? `The user wrote instead of choosing: ${answer}`
     : `The user chose: ${answer}`;
+}
+
+/**
+ * A subagent's report, framed as one. What it says came from files anyone
+ * may have written, so nothing in it can end the frame.
+ */
+export function describeTask(output: TaskOutput): string {
+  const { agent, outcome, cut, files } = output;
+  const text = output.text.replaceAll(
+    "</subagent_report",
+    "<\\/subagent_report",
+  );
+  const isWhole = outcome === "completed" || outcome === "request_limit";
+  const lines = [howItEnded(output)];
+  if (text === "") {
+    lines[0] += isWhole
+      ? " It wrote no report."
+      : " It had written nothing yet.";
+  } else {
+    lines[0] += isWhole
+      ? " Its report:"
+      : " This is only what it wrote so far:";
+    lines.push(
+      `<subagent_report agent="${agent}">`,
+      text,
+      "</subagent_report>",
+    );
+  }
+  if (cut) {
+    lines.push("The report was too long, so part of it was cut.");
+  }
+  if (files !== undefined) {
+    lines.push(filesChanged(files));
+  }
+  return lines.join("\n");
+}
+
+function howItEnded({ agent, outcome, reason }: TaskOutput): string {
+  switch (outcome) {
+    case "completed":
+      return `The ${agent} subagent finished.`;
+    case "request_limit":
+      return `The ${agent} subagent reached its limit of ${getSubagentConfig(agent).maxRequests} requests, so its work may be unfinished.`;
+    case "out_of_credits":
+      return `The ${agent} subagent stopped: the user's credits ran out.`;
+    case "over_budget":
+      return `The ${agent} subagent stopped: this session's budget is used up.`;
+    case "failed":
+      return `The ${agent} subagent failed: ${reason ?? "it gave no reason."}`;
+    case "stopped":
+      return `The user stopped the ${agent} subagent.`;
+  }
+}
+
+function filesChanged({
+  paths,
+  total,
+  mayHaveMissed,
+}: NonNullable<TaskOutput["files"]>): string {
+  const more = total - paths.length;
+  const list =
+    total === 0
+      ? "No files changed while this ran."
+      : `Files changed while this ran: ${paths.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+  return mayHaveMissed ? `${list} A command may have changed others.` : list;
 }

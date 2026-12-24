@@ -47,6 +47,7 @@ export const modeRegistry = defineModeRegistry([
       "bash_output",
       "todo_write",
       "question",
+      "task",
       "bash",
     ] satisfies readonly ToolName[],
   },
@@ -71,6 +72,7 @@ export const modeRegistry = defineModeRegistry([
       "diagnostics",
       "todo_write",
       "question",
+      "task",
     ] satisfies readonly ToolName[],
   },
 ] as const);
@@ -103,12 +105,24 @@ export type ToolModel = { capabilities: { applyPatch: boolean } };
 
 /**
  * The tools of a mode that a model gets: `apply_patch` only for models
- * trained on it. Without a model, the ones every model gets.
+ * trained on it, and `task` only from a CLI that can run subagents. Without
+ * a model, the ones every model gets.
  */
-export function toolsFor(mode: Mode, model?: ToolModel): ToolName[] {
-  return getModeConfig(mode).allowedTools.filter(
-    (tool) => tool !== "apply_patch" || model?.capabilities.applyPatch === true,
-  );
+export function toolsFor(
+  mode: Mode,
+  model?: ToolModel,
+  { runsSubagents = false }: { runsSubagents?: boolean } = {},
+): ToolName[] {
+  return getModeConfig(mode).allowedTools.filter((tool) => {
+    switch (tool) {
+      case "apply_patch":
+        return model?.capabilities.applyPatch === true;
+      case "task":
+        return runsSubagents;
+      default:
+        return true;
+    }
+  });
 }
 
 export function getNextMode(mode: Mode): Mode {

@@ -331,6 +331,21 @@ export function getCodingModel(modelId: CodingModelId): CodingModelConfig {
   return model;
 }
 
+/**
+ * The cheapest model of a provider, for work a user didn't pick a model for.
+ * Always from the provider they chose, so their code goes to no one new.
+ */
+const CHEAP_MODEL_IDS = {
+  anthropic: "claude-haiku-5-5",
+  openai: "gpt-6-luna",
+} satisfies Record<CodingModelProvider, CodingModelId>;
+
+export function cheapModel({
+  provider,
+}: Pick<CodingModelConfig, "provider">): CodingModelConfig {
+  return getCodingModel(CHEAP_MODEL_IDS[provider]);
+}
+
 /** The id of a model users can pick, for requests that will call it. */
 export const availableCodingModelIdSchema = codingModelIdSchema.refine(
   (id) => getCodingModel(id).available,

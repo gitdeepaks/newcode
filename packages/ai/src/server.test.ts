@@ -90,6 +90,51 @@ describe("createCodingAgent request to Anthropic", () => {
   });
 });
 
+describe("createCodingAgent as a subagent", () => {
+  const subagentRequestSchema = anthropicRequestSchema.extend({
+    tools: z.array(z.object({ name: z.string() })),
+    tool_choice: z.object({ type: z.string() }).optional(),
+  });
+
+  async function sentAs(subagent: { isLastRequest: boolean }) {
+    const provider = scriptedFetch([() => anthropicMessage()]);
+    // Its own tools, whatever mode it is given.
+    const agent = createCodingAgent("build", "claude-haiku-5-5", {
+      fetch: provider.fetch,
+      runsSubagents: true,
+      subagent: { name: "explore", ...subagent },
+    });
+    await agent.generate({ prompt: conversation });
+    return subagentRequestSchema.parse(
+      JSON.parse(provider.requests[0]?.body ?? "{}"),
+    );
+  }
+
+  test("explore is sent only what it may use, and a shorter reply limit", async () => {
+    const request = await sentAs({ isLastRequest: false });
+
+    expect(request.tools.map(({ name }) => name)).toEqual([
+      "read_file",
+      "list_directory",
+      "glob",
+      "grep",
+      "git_status",
+      "git_diff",
+    ]);
+    expect(request.max_tokens).toBe(16_000);
+    expect(request.tool_choice?.type).not.toBe("none");
+  });
+
+  test("its last request can call nothing, and is told to report", async () => {
+    const request = await sentAs({ isLastRequest: true });
+
+    expect(request.tool_choice).toEqual({ type: "none" });
+    expect(JSON.stringify(request.messages.at(-1))).toContain(
+      "Write your report now",
+    );
+  });
+});
+
 describe("createCodingAgent with a spend limit", () => {
   /** A whole reply that is one tool call, whose input misses its path. */
   function invalidToolCall(stopReason: "tool_use" | "max_tokens") {
