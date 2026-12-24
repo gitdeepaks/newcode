@@ -20,6 +20,7 @@ import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { ZodError } from "zod";
 import { createFileReads, createRunTool, type FileReads } from "./client";
+import type { TaskOutput } from "./tools/specs";
 
 // Characterization tests for the CLI-side tool runtime: they pin today's
 // behaviour so later refactors (edit engine, permissions, checkpoints) can't
@@ -925,6 +926,34 @@ describe("todo_write and question", () => {
       inProgress: "Add the fork route",
     });
     expect(await readdir(workspace)).toEqual([]);
+  });
+
+  test("task starts a subagent, and passes on how it ended", async () => {
+    const input = { agent: "explore", description: "Look", prompt: "Find it" };
+    const ended: TaskOutput = {
+      agent: "explore",
+      outcome: "completed",
+      text: "src/a.ts:1",
+      cut: false,
+      sessionId: "child",
+    };
+    const started: unknown[] = [];
+    const runTool = createRunTool({
+      workspaceRoot: workspace,
+      mode: "plan",
+      sandbox: { isOn: false, reason: "tests" },
+      reads,
+      runTask: async (task) => {
+        started.push(task);
+        return ended;
+      },
+    });
+
+    expect(await runTool("task", input)).toEqual(ended);
+    expect(started).toEqual([input]);
+    await expect(planMode()("task", input)).rejects.toThrow(
+      "Subagents can't run here",
+    );
   });
 
   test("question asks the user, and passes their answer on", async () => {

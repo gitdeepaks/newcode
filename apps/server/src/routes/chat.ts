@@ -219,7 +219,10 @@ export const chatRoutes = new Hono<AuthVariables>()
       // retry stays idempotent.
       const stored = await writeIfLive(session.id, async (db) => {
         // The parent's brief is the only prompt a subagent takes.
-        if (child !== null && (await hasOtherPrompt(db, session.id, turnId))) {
+        if (
+          child !== null &&
+          !(await isOnlyPrompt(db, session.id, validation.data))
+        ) {
           return null;
         }
         return db.message.upsert({
@@ -323,8 +326,10 @@ export const chatRoutes = new Hono<AuthVariables>()
           paidBy.sessionId,
           paidBy.turnId,
         ),
-        limitedByBalance:
-          affordableReplyTokens({ model, ...spendLimit }) < maxReplyTokens,
+        limitedBy:
+          affordableReplyTokens({ model, ...spendLimit }) < maxReplyTokens
+            ? admission.limitedBy
+            : null,
         compactionId: compaction === null ? null : compaction.id,
         context: {
           tokens: Math.min(sentTokens, contextTokenBudget(model)),
@@ -414,7 +419,7 @@ export const chatRoutes = new Hono<AuthVariables>()
             await prisma.$transaction((db) =>
               recordChildUsage(
                 db,
-                { sessionId: session.id, turnId: child.turnId },
+                { sessionId: session.id, parentTurnId: child.turnId },
                 "reply",
                 modelId,
                 calls,
@@ -625,15 +630,24 @@ function validateHistory(messages: unknown[]) {
   });
 }
 
-async function hasOtherPrompt(
+/** Whether what was sent has one prompt, the same as the one stored, if any. */
+async function isOnlyPrompt(
   db: Prisma.TransactionClient,
   sessionId: string,
-  promptId: string,
+  messages: readonly CodingAgentUIMessage[],
 ): Promise<boolean> {
-  const others = await db.message.count({
-    where: { sessionId, role: MessageRole.user, id: { not: promptId } },
+  const [prompt, ...others] = messages.filter(({ role }) => role === "user");
+  if (prompt === undefined || others.length > 0) {
+    return false;
+  }
+  const stored = await db.message.findMany({
+    where: { sessionId, role: MessageRole.user },
+    select: { id: true, payload: true },
   });
-  return others > 0;
+  return stored.every(
+    ({ id, payload }) =>
+      id === prompt.id && Bun.deepEquals(payload, toJsonPayload(prompt)),
+  );
 }
 
 /** What earlier requests of the reply being continued already used. */

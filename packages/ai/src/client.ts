@@ -20,6 +20,7 @@ import { withDiagnostics } from "./tools/diagnostics-tool";
 import type { AskUser } from "./tools/question";
 import { allCodingTools, getCodingToolHandlersForMode } from "./tools/registry";
 import { isToolName, type ToolName, type toolSpecs } from "./tools/specs";
+import type { RunTask } from "./tools/task";
 
 export {
   type CheckpointNotice,
@@ -97,6 +98,7 @@ export function createRunTool({
   background,
   diagnostics,
   askUser,
+  runTask,
   getPassEnv = () => [],
 }: {
   workspaceRoot: string;
@@ -114,6 +116,8 @@ export function createRunTool({
   diagnostics?: Diagnostics;
   /** Puts the agent's questions to the user. Without it, none are asked. */
   askUser?: AskUser;
+  /** Runs a subagent for `task`. Without it, that refuses. */
+  runTask?: RunTask;
   /**
    * Variables of the user's environment that `bash` may see, by name. Read for
    * each command, so the user can add one without starting again.
@@ -159,6 +163,7 @@ export function createRunTool({
       ...(background === undefined ? {} : { background }),
       ...(diagnostics === undefined ? {} : { diagnostics }),
       ...(askUser === undefined ? {} : { askUser }),
+      ...(runTask === undefined ? {} : { runTask }),
     });
   }
 

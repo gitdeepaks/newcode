@@ -13,6 +13,14 @@ const unansweredCallSchema = z.looseObject({
   type: z.templateLiteral(["tool-", z.string()]),
   state: z.literal("input-available"),
 });
+/**
+ * Never ran, so nothing is lost with it. `v0.6.0` doesn't know the tool and
+ * refuses the whole session over one.
+ */
+const cutOffTaskSchema = z.looseObject({
+  type: z.literal("tool-task"),
+  state: z.literal("input-streaming"),
+});
 const messageSchema = z.looseObject({ parts: z.array(z.unknown()) });
 
 /**
@@ -27,11 +35,17 @@ export function withCallsAnswered(message: unknown): unknown {
   }
   return {
     ...parsed.data,
-    parts: parsed.data.parts.map((part) => {
-      const call = unansweredCallSchema.safeParse(part);
-      return call.success
-        ? { ...call.data, state: "output-error", errorText: NO_RESULT_RECORDED }
-        : part;
-    }),
+    parts: parsed.data.parts
+      .filter((part) => !cutOffTaskSchema.safeParse(part).success)
+      .map((part) => {
+        const call = unansweredCallSchema.safeParse(part);
+        return call.success
+          ? {
+              ...call.data,
+              state: "output-error",
+              errorText: NO_RESULT_RECORDED,
+            }
+          : part;
+      }),
   };
 }

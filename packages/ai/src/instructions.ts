@@ -291,7 +291,9 @@ function openaiPrompt(
       "# Tool use",
       "- Make independent tool calls in parallel: when several reads or searches don't depend on each other, request them in the same step instead of one per step.",
       ...rules.map((rule) => `- ${rule}`),
-      "- Keep going until the user's request is completely resolved before ending your turn. Only stop when the task is done or you need information only the user has.",
+      role.kind === "mode"
+        ? "- Keep going until the user's request is completely resolved before ending your turn. Only stop when the task is done or you need information only the user has."
+        : "- Keep going until your brief is completely resolved before ending your turn.",
     ].join("\n"),
     [
       ...(role.kind === "mode"

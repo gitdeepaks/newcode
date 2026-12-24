@@ -3,6 +3,7 @@ import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
 import type { CodingModelId, Mode, SubagentName } from "newcode-ai";
 import {
+  cutOffToolCall,
   refusedRequest,
   streamedReply,
   unfinishedReply,
@@ -249,7 +250,13 @@ test("a child takes one prompt and no more", async () => {
   ]);
   const freshStart = await chat(child, [user("c3")]);
 
-  expect([followUp.status, freshStart.status]).toEqual([409, 409]);
+  // Not under the first one's id either, nor slipped in before it.
+  const rewritten = await chat(child, [user("c1", "Now edit it")]);
+  const slippedIn = await chat(child, [user("c0"), user("c1")]);
+
+  expect(
+    [followUp, freshStart, rewritten, slippedIn].map(({ status }) => status),
+  ).toEqual([409, 409, 409, 409]);
   expect(
     await prisma.message.count({ where: { sessionId: child, role: "user" } }),
   ).toBe(1);
@@ -514,6 +521,34 @@ test("a child stays within the parent's budget, before every request", async () 
   // The parent can still end its turn with what it has.
   replies = [says(1_000)];
   await done(chat("parent", [user("u1"), replyWithReads("p1", 1)]));
+});
+
+test("a child is refused when the budget left can't pay for its next request", async () => {
+  await parentWaiting();
+  await post("/sessions/parent/budget", { budgetCredits: 3 }, "PUT");
+  // 1 credit is left; what general has to send to Sonnet costs more.
+  const child = await startChild("general");
+
+  expect(await errorOf(await chat(child, [user("c1")]))).toMatchObject({
+    status: 402,
+    kind: "budget_exceeded",
+    budgetCredits: 3,
+    spentCredits: 2,
+  });
+  expect(sent).toHaveLength(1);
+});
+
+test("a reply the budget cut short says it was the budget", async () => {
+  await parentWaiting();
+  await post("/sessions/parent/budget", { budgetCredits: 10 }, "PUT");
+  const child = await startChild("general");
+  replies = [
+    () => cutOffToolCall("bash", '{"command":"l', { input: 100, output: 9 }),
+  ];
+
+  expect(await done(chat(child, [user("c1")]))).toContain(
+    '"cutOffBy":"budget"',
+  );
 });
 
 test("a request may spend no more than the budget has left", async () => {

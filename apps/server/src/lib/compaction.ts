@@ -166,7 +166,7 @@ export async function compactStoredSession({
     } else {
       await recordChildUsage(
         db,
-        { sessionId: session.id, turnId: paidBy.turnId },
+        { sessionId: session.id, parentTurnId: paidBy.turnId },
         "compaction",
         result.modelId,
         [{ usage: result.usage, estimated: false }],

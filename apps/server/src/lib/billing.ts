@@ -46,7 +46,12 @@ type PlannedCall = {
 };
 
 export type Admission =
-  | { ok: true; spendableCredits: number }
+  | {
+      ok: true;
+      spendableCredits: number;
+      /** What `spendableCredits` is the rest of. */
+      limitedBy: "balance" | "budget";
+    }
   | { ok: false; refusal: Refusal };
 
 /**
@@ -96,24 +101,22 @@ export async function admitChildRequest(
   parent: BilledSession,
   call: Omit<PlannedCall, "replyTokens">,
 ): Promise<Admission> {
-  const admission = await admitForCredits(parent.userId, {
-    ...call,
-    replyTokens: MIN_CONTINUED_REPLY_TOKENS,
-  });
+  const request = { ...call, replyTokens: MIN_CONTINUED_REPLY_TOKENS };
+  const admission = await admitForCredits(parent.userId, request);
   if (!admission.ok || parent.budgetCredits === null) {
     return admission;
   }
   const spentCredits = await sessionSpentCredits(parent.id);
   const left = parent.budgetCredits - spentCredits;
-  return left > 0
-    ? {
-        ok: true,
-        spendableCredits: Math.min(admission.spendableCredits, left),
-      }
-    : {
-        ok: false,
-        refusal: budgetExceeded(parent.budgetCredits, spentCredits),
-      };
+  if (left < creditsForCall(request)) {
+    return {
+      ok: false,
+      refusal: budgetExceeded(parent.budgetCredits, spentCredits),
+    };
+  }
+  return left < admission.spendableCredits
+    ? { ok: true, spendableCredits: left, limitedBy: "budget" }
+    : admission;
 }
 
 /** The check for spending that isn't a turn: `/compact`, suggestions, titles. */
@@ -136,7 +139,7 @@ async function admitForCredits(
   const { spendableCredits } = await creditBalance(userId);
   const requiredCredits = creditsForCall(call);
   return spendableCredits >= requiredCredits
-    ? { ok: true, spendableCredits }
+    ? { ok: true, spendableCredits, limitedBy: "balance" }
     : {
         ok: false,
         refusal: {
@@ -279,7 +282,7 @@ export async function recordReplyUsage(
  */
 export async function recordChildUsage(
   db: Prisma.TransactionClient,
-  child: { sessionId: string; turnId: string },
+  child: { sessionId: string; parentTurnId: string },
   kind: "reply" | "compaction",
   modelId: CodingModelId,
   calls: readonly { usage: TokenUsage; estimated: boolean }[],
@@ -288,7 +291,7 @@ export async function recordChildUsage(
   if (used.length === 0) {
     return;
   }
-  const { sessionId, turnId } = child;
+  const { sessionId, parentTurnId: turnId } = child;
   await lockTurn(db, turnId);
   for (const call of used) {
     await addRecord(db, sessionId, {

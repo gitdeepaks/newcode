@@ -1,6 +1,6 @@
 # Subagents run as child sessions of the turn that started them
 
-**Decided 2026-12-24 (Day 11). Not built yet.**
+**Decided 2026-12-24 (Day 11). The database, the tool and the server are built; the CLI side comes next, and no model gets `task` until then.**
 
 The agent can hand a piece of work to a **Subagent** with the `task` tool. The Subagent works in a **Session** of its own, a **Child Session**, through the same `/chat` route, with its tools running in the CLI like any other (ADR-0001). Only its final text goes back to the parent. We chose this so that a search through forty files costs the parent a short summary and not forty files of context, while the server keeps deciding what an agent may use and what it costs.
 
@@ -74,7 +74,7 @@ A Subagent doesn't see the parent's conversation, only the **Project Context** a
 - A child never charges the Turn, nor earlier ones. If the parent is stopped while children run, the user's next Turn charges what they used.
 - **Before each child request** the server checks the user's credits and the parent's budget, and refuses only that child. A request may spend the least of the credits left, the budget left, and one full reply, which for a child is at most 16,000 tokens (`explore`) or 32,000 (`general`).
 
-**The accepted overdraft.** Requests in flight don't see each other, so parallel explores can go over by what is under way: about 6 credits ($0.12) with three at once, and about 8 ($0.16) if all three also compact at that moment. The next request is refused. This assumes the CLI's limit of three; who calls the server directly can start more, as with ordinary Turns (ADR-0005). Reserving credits needs a table, a lock per user and expiry after a crash, which costs more than this protects. It stays in the backlog, as one design for every Turn.
+**The accepted overdraft.** Requests in flight don't see each other, so parallel explores can go over by what is under way: about 6 credits ($0.12) with three at once, and about 8 ($0.16) if all three also compact at that moment. The next request is refused. This assumes the CLI's limit of three; who calls the server directly can start more, as with ordinary Turns (ADR-0005). They can also send one child's requests side by side, and so get past its limit on requests by as many as are in flight. Reserving credits needs a table, a lock per user and expiry after a crash, which costs more than this protects. It stays in the backlog, as one design for every Turn.
 
 ### How one ends
 

@@ -1,3 +1,4 @@
+import { nameFiles } from "../checkpoints/undo-note";
 import { getSubagentConfig } from "../subagents/registry";
 import type {
   ApplyPatchOutput,
@@ -212,10 +213,9 @@ function filesChanged({
   total,
   mayHaveMissed,
 }: NonNullable<TaskOutput["files"]>): string {
-  const more = total - paths.length;
   const list =
     total === 0
       ? "No files changed while this ran."
-      : `Files changed while this ran: ${paths.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+      : `Files changed while this ran: ${nameFiles({ paths, total })}.`;
   return mayHaveMissed ? `${list} A command may have changed others.` : list;
 }

@@ -419,6 +419,17 @@ describe("a subagent's instructions", () => {
   });
 });
 
+test("a subagent isn't told to stop for the user on any provider", () => {
+  expect(
+    getSystemInstructions({
+      subagent: "general",
+      mode: "build",
+      model: { provider: "openai", capabilities: { applyPatch: true } },
+      projectContext: null,
+    }),
+  ).not.toContain("only the user has");
+});
+
 test("only a CLI that can run subagents is told how to use them", () => {
   const options = {
     mode: "build",
