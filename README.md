@@ -75,6 +75,7 @@ The server gives the agent only the tools of the selected mode.
 | Command | Description |
 | --- | --- |
 | `/init` | Write an `AGENTS.md` for this project. |
+| `/subagents` | Open the session of a subagent that has finished, to read what it did. |
 | `/undo` | Put back the files the agent changed in its last turn. |
 | `/redo` | Take back the last `/undo`, until your next message. |
 | `/revert` | Undo the file changes of a message's turn and every later one. |

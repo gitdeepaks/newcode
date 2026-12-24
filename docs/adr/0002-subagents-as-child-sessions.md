@@ -1,6 +1,6 @@
 # Subagents run as child sessions of the turn that started them
 
-**Decided 2026-12-24 (Day 11). The database, the tool and the server are built; the CLI side comes next, and no model gets `task` until then.**
+**Decided and built 2026-12-24 (Day 11).**
 
 The agent can hand a piece of work to a **Subagent** with the `task` tool. The Subagent works in a **Session** of its own, a **Child Session**, through the same `/chat` route, with its tools running in the CLI like any other (ADR-0001). Only its final text goes back to the parent. We chose this so that a search through forty files costs the parent a short summary and not forty files of context, while the server keeps deciding what an agent may use and what it costs.
 
@@ -104,7 +104,7 @@ Only one that couldn't be created is a tool error. None is tried again automatic
 
 Requests are counted from the reply Usage Records. One request is one model call, except when the model sends invalid tool input. Counting calls would need a new column for a case that is already limited to 10 calls and by the request's credits.
 
-8,000 characters of paths and code are about 2,300 tokens (3.5 characters a token, not the 4 of prose). Three such results with their prompts came to 8,139 tokens, measured 2026-12-24 with OpenAI's `o200k` tokenizer. Claude's wasn't measured.
+8,000 characters of paths and code are about 2,300 tokens (3.5 characters a token, not the 4 of prose). Three such results with their prompts came to 8,139 tokens, measured 2026-12-24 with OpenAI's `o200k` tokenizer. Claude's wasn't measured, and can be higher: at 2.4 characters a token, the same results are about 11,000.
 
 ## Consequences
 
