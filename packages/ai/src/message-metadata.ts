@@ -38,6 +38,11 @@ export const messageMetadataSchema = z.object({
    */
   mode: modeSchema.optional(),
   modelId: z.string().min(1).optional(),
+  /**
+   * Set on a subagent's reply to its last request, in which it had to write
+   * its report whether its work was done or not.
+   */
+  isLastRequest: z.literal(true).optional(),
   /** From the user's message to the end of the reply's latest model call. */
   durationMs: z.number().int().nonnegative().optional(),
   /** Only on a compaction message. */

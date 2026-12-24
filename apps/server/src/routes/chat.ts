@@ -1,6 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import {
   MessageRole,
+  type Prisma,
   prisma,
   SessionEventKind,
   toJsonPayload,
@@ -17,8 +18,10 @@ import {
   allCodingTools,
   availableCodingModelIdSchema,
   contextTokenBudget,
+  creditsForCall,
   creditsForUsage,
   getCodingModel,
+  getSubagentConfig,
   isEmptyMessage,
   messageDataSchemas,
   messageMetadataSchema,
@@ -47,10 +50,12 @@ import {
 } from "newcode-ai/server";
 import { z } from "zod";
 import {
+  admitChildRequest,
   admitSideCall,
   admitTurn,
   chargeTurn,
   createSessionTally,
+  recordChildUsage,
   recordReplyUsage,
   recordSideUsage,
 } from "../lib/billing";
@@ -59,6 +64,7 @@ import {
   isTurnOver,
   openChatStream,
 } from "../lib/chat-stream";
+import { childOf, childRequestsLeft } from "../lib/child-session";
 import {
   compactionFailedRecently,
   compactStoredSession,
@@ -79,6 +85,8 @@ const chatRequestSchema = z.object({
   projectContext: projectContextSchema.nullable().default(null),
   /** Whether the CLI runs the project's checks when the model stops. */
   runsChecks: z.boolean().default(false),
+  /** Whether the CLI can run subagents. Without it the model has no `task`. */
+  runsSubagents: z.boolean().default(false),
 });
 const placeholderRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
@@ -97,9 +105,21 @@ export const chatRoutes = new Hono<AuthVariables>()
     zValidator("json", chatRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages, mode, modelId, projectContext, runsChecks } =
+      const { messages, projectContext, runsChecks, runsSubagents, ...asked } =
         c.req.valid("json");
       const userId = c.get("userId");
+
+      const session = await prisma.session.findFirst({
+        where: liveSession(sessionId, userId),
+        include: { parent: true },
+      });
+      if (!session) {
+        return c.json({ error: "Session not found" }, 404);
+      }
+      // What a subagent is was settled when its session was created, so what
+      // the request says about it doesn't count.
+      const child = childOf(session);
+      const { mode, modelId } = child ?? asked;
       const model = getCodingModel(modelId);
       const missingApiKey = getMissingProviderApiKey(model.provider);
 
@@ -117,13 +137,6 @@ export const chatRoutes = new Hono<AuthVariables>()
           `${missingApiKey} is not set. Set ${missingApiKey} and retry this completion.`,
           500,
         );
-      }
-
-      const session = await prisma.session.findFirst({
-        where: liveSession(sessionId, userId),
-      });
-      if (!session) {
-        return c.json({ error: "Session not found" }, 404);
       }
 
       const validation = await validateHistory(messages);
@@ -153,6 +166,22 @@ export const chatRoutes = new Hono<AuthVariables>()
         );
       }
       const turnId = userMessage.id;
+      const requestsLeft =
+        child === null
+          ? null
+          : await childRequestsLeft(session.id, child.agent);
+      if (requestsLeft !== null && requestsLeft <= 0) {
+        return c.json(
+          { error: "Refused", message: "This subagent has no requests left." },
+          409,
+        );
+      }
+      const isLastRequest = requestsLeft === 1;
+      /** The session and turn that pay: for a subagent, its parent's. */
+      const paidBy =
+        child === null
+          ? { sessionId: session.id, turnId }
+          : { sessionId: child.parent.id, turnId: child.turnId };
       const history = await loadSessionHistory(session.id, validation.data, {
         id: turnId,
         mode,
@@ -163,16 +192,22 @@ export const chatRoutes = new Hono<AuthVariables>()
         compactedHistory(history.messages, compaction),
         reportedTokens,
       );
-      const admission = await admitTurn(session, turnId, {
+      const call = {
         model,
         contextTokens: billableContextTokens(
           { contextTokens, reportedTokens, projectContext },
           model,
         ),
-        // The model had stopped; a failed check sends it on.
-        isFixRound:
-          validation.data.at(-1)?.parts.at(-1)?.type === "data-checks",
-      });
+      };
+      const admission =
+        child === null
+          ? await admitTurn(session, turnId, {
+              ...call,
+              // The model had stopped; a failed check sends it on.
+              isFixRound:
+                validation.data.at(-1)?.parts.at(-1)?.type === "data-checks",
+            })
+          : await admitChildRequest(child.parent, call);
       if (!admission.ok) {
         const { refusal } = admission;
         return c.json(refusal, chatErrorStatus(refusal));
@@ -182,8 +217,12 @@ export const chatRoutes = new Hono<AuthVariables>()
       // Persist only the user message — the rest is prior history already
       // written on previous turns. Upsert keyed by UIMessage.id so a client
       // retry stays idempotent.
-      const stored = await writeIfLive(session.id, (db) =>
-        db.message.upsert({
+      const stored = await writeIfLive(session.id, async (db) => {
+        // The parent's brief is the only prompt a subagent takes.
+        if (child !== null && (await hasOtherPrompt(db, session.id, turnId))) {
+          return null;
+        }
+        return db.message.upsert({
           where: { id: turnId },
           create: {
             id: turnId,
@@ -194,12 +233,18 @@ export const chatRoutes = new Hono<AuthVariables>()
           },
           update: {},
           select: { sessionId: true, createdAt: true },
-        }),
-      );
+        });
+      });
       if (stored === null) {
         return c.json({ error: "Session not found" }, 404);
       }
       const storedMessage = stored.value;
+      if (storedMessage === null) {
+        return c.json(
+          { error: "Refused", message: "A subagent takes one prompt." },
+          409,
+        );
+      }
       if (storedMessage.sessionId !== session.id) {
         return c.json(
           {
@@ -228,6 +273,7 @@ export const chatRoutes = new Hono<AuthVariables>()
           history,
           model,
           mode: toDbMode(mode),
+          paidBy: child === null ? null : paidBy,
           abortSignal,
         });
         // If it failed, carry on: buildModelContext prunes what doesn't fit.
@@ -242,24 +288,43 @@ export const chatRoutes = new Hono<AuthVariables>()
         compactedHistory(history.messages, compaction),
         seenTokens,
       );
+      const billedTokens = billableContextTokens(
+        {
+          contextTokens: sentTokens,
+          reportedTokens: seenTokens,
+          projectContext,
+        },
+        model,
+      );
+      const maxReplyTokens =
+        child === null
+          ? model.limits.maxOutputTokens
+          : getSubagentConfig(child.agent).maxReplyTokens;
       const spendLimit = {
-        credits: spendableCredits,
-        contextTokens: billableContextTokens(
-          {
-            contextTokens: sentTokens,
-            reportedTokens: seenTokens,
-            projectContext,
-          },
-          model,
-        ),
+        // Several subagents can spend the same credits at once, so each
+        // request of one is held to the cost of a single whole reply.
+        credits:
+          child === null
+            ? spendableCredits
+            : Math.min(
+                spendableCredits,
+                creditsForCall({
+                  model,
+                  contextTokens: billedTokens,
+                  replyTokens: maxReplyTokens,
+                }),
+              ),
+        contextTokens: billedTokens,
       };
       const usageMeter = createUsageMeter({
         model,
         previousUsage: await storedUsage(session.id, validation.data.at(-1)),
-        sessionCredits: await createSessionTally(session.id, turnId),
+        sessionCredits: await createSessionTally(
+          paidBy.sessionId,
+          paidBy.turnId,
+        ),
         limitedByBalance:
-          affordableReplyTokens({ model, ...spendLimit }) <
-          model.limits.maxOutputTokens,
+          affordableReplyTokens({ model, ...spendLimit }) < maxReplyTokens,
         compactionId: compaction === null ? null : compaction.id,
         context: {
           tokens: Math.min(sentTokens, contextTokenBudget(model)),
@@ -271,6 +336,8 @@ export const chatRoutes = new Hono<AuthVariables>()
         projectContext,
         spendLimit,
         runsChecks,
+        runsSubagents,
+        subagent: child === null ? null : { name: child.agent, isLastRequest },
       });
       const result = await agent.stream({
         prompt: buildModelContext({
@@ -296,6 +363,7 @@ export const chatRoutes = new Hono<AuthVariables>()
                 ...metadata,
                 mode,
                 modelId,
+                ...(isLastRequest ? { isLastRequest } : {}),
                 durationMs: Math.max(
                   0,
                   Date.now() - storedMessage.createdAt.getTime(),
@@ -329,18 +397,30 @@ export const chatRoutes = new Hono<AuthVariables>()
               }),
             );
           }
-          const turn = {
-            id: turnId,
-            sessionId: session.id,
-            mode: toDbMode(mode),
-          };
           const interrupted = isAborted ? usageMeter.interruptedUsage() : null;
-          await recordReplyUsage(turn, modelId, [
+          const calls = [
             { usage: usageMeter.requestUsage(), estimated: false },
             ...(interrupted === null
               ? []
               : [{ usage: interrupted, estimated: true }]),
-          ]);
+          ];
+          if (child === null) {
+            await recordReplyUsage(
+              { id: turnId, sessionId: session.id, mode: toDbMode(mode) },
+              modelId,
+              calls,
+            );
+          } else {
+            await prisma.$transaction((db) =>
+              recordChildUsage(
+                db,
+                { sessionId: session.id, turnId: child.turnId },
+                "reply",
+                modelId,
+                calls,
+              ),
+            );
+          }
           await prisma.sessionEvent.create({
             data: {
               sessionId: session.id,
@@ -351,7 +431,11 @@ export const chatRoutes = new Hono<AuthVariables>()
             },
           });
 
-          if (isTurnOver({ responseMessage, isAborted, finishReason })) {
+          // A subagent's end isn't the turn's: the parent goes on.
+          if (
+            child === null &&
+            isTurnOver({ responseMessage, isAborted, finishReason })
+          ) {
             await chargeTurn(turnId);
           }
         },
@@ -539,6 +623,17 @@ function validateHistory(messages: unknown[]) {
     dataSchemas: messageDataSchemas,
     tools: allCodingTools,
   });
+}
+
+async function hasOtherPrompt(
+  db: Prisma.TransactionClient,
+  sessionId: string,
+  promptId: string,
+): Promise<boolean> {
+  const others = await db.message.count({
+    where: { sessionId, role: MessageRole.user, id: { not: promptId } },
+  });
+  return others > 0;
 }
 
 /** What earlier requests of the reply being continued already used. */

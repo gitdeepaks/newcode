@@ -1,14 +1,71 @@
-import { MessageRole, type Prisma, prisma } from "@newcode/db";
+import {
+  MessageRole,
+  type Prisma,
+  prisma,
+  type Session,
+  UsageKind,
+} from "@newcode/db";
 import {
   type CodingModelId,
+  codingModelIdSchema,
+  getSubagentConfig,
   type Mode,
   SUBAGENT_LIMITS,
   type SubagentName,
   subagentModelId,
+  subagentSchema,
   subagentsIn,
 } from "newcode-ai";
+import { lockTurn } from "./billing";
 import { lockIfLive, ownSession } from "./live-session";
 import { toDbMode } from "./mode-mapping";
+
+/** What a stored child session is: settled when it was created. */
+export type ChildSession = {
+  agent: SubagentName;
+  mode: Mode;
+  modelId: CodingModelId;
+  /** Whose credits and budget it uses. */
+  parent: Session;
+  /** The parent's turn, which pays for it. */
+  turnId: string;
+};
+
+/**
+ * What a session is as a subagent's, or null for an ordinary one. Throws on
+ * an agent or model this server doesn't know: it must never run as anything
+ * else.
+ */
+export function childOf(
+  session: Session & { parent: Session | null },
+): ChildSession | null {
+  const { parent, agent: name, agentModel, parentTurnId } = session;
+  if (name === null) {
+    return null;
+  }
+  if (parent === null || parentTurnId === null) {
+    throw new Error(`child session ${session.id} has no parent turn`);
+  }
+  const agent = subagentSchema.parse(name);
+  return {
+    agent,
+    mode: getSubagentConfig(agent).mode,
+    modelId: codingModelIdSchema.parse(agentModel),
+    parent,
+    turnId: parentTurnId,
+  };
+}
+
+/** How many more requests a child may make, by what is on record. */
+export async function childRequestsLeft(
+  sessionId: string,
+  agent: SubagentName,
+): Promise<number> {
+  const made = await prisma.usageRecord.count({
+    where: { sessionId, kind: UsageKind.reply },
+  });
+  return getSubagentConfig(agent).maxRequests - made;
+}
 
 export type ChildSessionResult =
   | { ok: true; id: string }
@@ -66,7 +123,12 @@ export async function createChildSession({
     }
     // The turn first, then the session: `recordReplyUsage` takes them in this
     // order too, often at this very moment, as the parent's reply ends.
-    await lockTurn(db, { id: turnId, sessionId: parentId, mode, modelId });
+    await createAndLockTurn(db, {
+      id: turnId,
+      sessionId: parentId,
+      mode,
+      modelId,
+    });
     // Holds off a delete until this child is there to be deleted with it.
     if (!(await lockIfLive(db, parentId))) {
       return NOT_FOUND;
@@ -96,7 +158,7 @@ export async function createChildSession({
  * written when the parent's reply ends, and its subagents can start before.
  * A row that is there stays as it is.
  */
-async function lockTurn(
+async function createAndLockTurn(
   db: Prisma.TransactionClient,
   {
     id,
@@ -109,5 +171,5 @@ async function lockTurn(
     data: [{ id, sessionId, mode: toDbMode(mode), model: modelId }],
     skipDuplicates: true,
   });
-  await db.$queryRaw`SELECT "id" FROM "Turn" WHERE "id" = ${id} FOR UPDATE`;
+  await lockTurn(db, id);
 }
