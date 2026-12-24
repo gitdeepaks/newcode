@@ -64,7 +64,7 @@ import {
   compactStoredSession,
   loadSessionHistory,
 } from "../lib/compaction";
-import { liveSession, writeIfLive } from "../lib/live-session";
+import { liveSession, ownSession, writeIfLive } from "../lib/live-session";
 import { toDbMode } from "../lib/mode-mapping";
 import { reportedContextTokens } from "../lib/stored-compaction";
 import { createUsageMeter } from "../lib/usage-meter";
@@ -400,7 +400,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
-        where: liveSession(sessionId, userId),
+        where: ownSession(sessionId, userId),
       });
       if (!session) {
         return c.json({ error: "Session not found" }, 404);
@@ -471,7 +471,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
-        where: liveSession(sessionId, userId),
+        where: ownSession(sessionId, userId),
       });
       if (!session) {
         return c.json({ error: "Session not found" }, 404);

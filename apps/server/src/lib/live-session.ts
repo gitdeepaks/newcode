@@ -2,11 +2,23 @@ import { type Prisma, prisma } from "@newcode/db";
 import { chargeSessionTurns } from "./billing";
 
 /**
- * Finds a session its user hasn't deleted. Every query that answers the user
- * about a session goes through it; billing alone sees deleted ones.
+ * Finds a session its user hasn't deleted, also a subagent's. Every query
+ * that answers the user about a session goes through it or `ownSession`;
+ * billing alone sees deleted ones.
  */
 export function liveSession(id: string, userId: string) {
   return { id, userId, deletedAt: null } satisfies Prisma.SessionWhereInput;
+}
+
+/**
+ * The same, for what a user does with a session: they can read a subagent's,
+ * but not change, fork or continue it.
+ */
+export function ownSession(id: string, userId: string) {
+  return {
+    ...liveSession(id, userId),
+    agent: null,
+  } satisfies Prisma.SessionWhereInput;
 }
 
 /**
@@ -41,23 +53,28 @@ export function writeIfLive<T>(
  * Deletes a session for its user: its messages and title go, and it is found
  * no more. Its turns and usage stay, as what they cost is the user's to pay:
  * its open turns are charged now, and any Polar misses, with the user's next
- * turn. False if the user has no such session.
+ * turn. The sessions of its subagents go with it; its forks stay. False if
+ * the user has no such session.
  */
 export async function deleteSession(
   id: string,
   userId: string,
 ): Promise<boolean> {
   const deleted = await prisma.$transaction(async (db) => {
-    const owned = await db.session.count({ where: liveSession(id, userId) });
+    const owned = await db.session.count({ where: ownSession(id, userId) });
     if (owned === 0 || !(await lockIfLive(db, id))) {
       return false;
     }
-    await db.session.update({
-      where: { id },
+    // The parent's lock holds off new children, and marking these locks them.
+    const children = { parentId: id, agent: { not: null } };
+    await db.session.updateMany({
+      where: { OR: [{ id }, { ...children, deletedAt: null }] },
       // The title was written from the conversation, so it goes too.
       data: { deletedAt: new Date(), title: null },
     });
-    await db.message.deleteMany({ where: { sessionId: id } });
+    await db.message.deleteMany({
+      where: { OR: [{ sessionId: id }, { session: children }] },
+    });
     return true;
   });
   if (deleted) {

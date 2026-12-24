@@ -1,12 +1,25 @@
 import { zValidator } from "@hono/zod-validator";
 import { MessageRole, prisma, toJsonPayload } from "@newcode/db";
 import { Hono } from "hono";
-import { checksSchema, isEmptyMessage, withCallsAnswered } from "newcode-ai";
+import {
+  availableCodingModelIdSchema,
+  checksSchema,
+  isEmptyMessage,
+  modeSchema,
+  subagentSchema,
+  withCallsAnswered,
+} from "newcode-ai";
 import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
 import { chatErrorStatus } from "../lib/chat-stream";
+import { createChildSession } from "../lib/child-session";
 import { forkSession, MAX_TITLE_CHARS } from "../lib/fork-session";
-import { deleteSession, liveSession, writeIfLive } from "../lib/live-session";
+import {
+  deleteSession,
+  liveSession,
+  ownSession,
+  writeIfLive,
+} from "../lib/live-session";
 import { fromDbMode } from "../lib/mode-mapping";
 import { withReplyLabels } from "../lib/reply-labels";
 import {
@@ -31,6 +44,13 @@ const forkRequestSchema = z.object({
   /** One of the user's messages: the copy ends with the reply to it. */
   upToMessageId: z.string().min(1).optional(),
 });
+const subagentRequestSchema = z.object({
+  agent: subagentSchema,
+  /** The parent's turn: the id of the user message that started it. */
+  turnId: z.string().min(1),
+  mode: modeSchema,
+  modelId: availableCodingModelIdSchema,
+});
 const budgetRequestSchema = z.object({
   /** Null removes the budget. */
   budgetCredits: z.number().int().positive().max(MAX_BUDGET_CREDITS).nullable(),
@@ -42,7 +62,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
 
     const sessions = await prisma.session.findMany({
       // Opening a chat makes a session, also if nothing is ever sent in it.
-      where: { userId, deletedAt: null, messages: { some: {} } },
+      where: { userId, deletedAt: null, agent: null, messages: { some: {} } },
       orderBy: { updatedAt: "desc" },
       select: { id: true, updatedAt: true, ...SESSION_TITLE_SELECT },
     });
@@ -69,7 +89,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
       const { id } = c.req.valid("param");
       const { title } = c.req.valid("json");
       const { count } = await prisma.session.updateMany({
-        where: liveSession(id, c.get("userId")),
+        where: ownSession(id, c.get("userId")),
         data: { title },
       });
       if (count === 0) {
@@ -103,6 +123,25 @@ export const sessionRoutes = new Hono<AuthVariables>()
           : c.json({ error: "Message not found" }, 404);
       }
       return c.json({ id: fork.id }, 201);
+    },
+  )
+  // The child session a `task` call works in; the CLI then chats in it.
+  .post(
+    "/:id/subagents",
+    zValidator("param", sessionParamSchema),
+    zValidator("json", subagentRequestSchema),
+    async (c) => {
+      const child = await createChildSession({
+        parentId: c.req.valid("param").id,
+        userId: c.get("userId"),
+        ...c.req.valid("json"),
+      });
+      if (child.ok) {
+        return c.json({ id: child.id }, 201);
+      }
+      return child.reason === "session_not_found"
+        ? c.json({ error: "Session not found" }, 404)
+        : c.json({ error: "Refused", message: child.message }, 409);
     },
   )
   // After the first turn: the CLI asks, and a session with a title keeps it.
@@ -147,7 +186,13 @@ export const sessionRoutes = new Hono<AuthVariables>()
       .filter((m) => !isEmptyMessage(m.payload))
       .map((m) => ({ ...m, mode: fromDbMode(m.mode) }));
     const payloads = withReplyLabels(stored).map(withCallsAnswered);
+    const agent = subagentSchema.safeParse(session.agent);
     return c.json({
+      /** Set on a subagent's session, which is only to read. */
+      subagent:
+        agent.success && session.parentId !== null
+          ? { agent: agent.data, parentId: session.parentId }
+          : null,
       messages: stored.map((m, index) => ({
         payload: payloads[index],
         // For CLIs before v0.6.0, which keep these beside the messages.
@@ -169,7 +214,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
         where: {
           id: messageId,
           role: MessageRole.assistant,
-          session: liveSession(id, c.get("userId")),
+          session: ownSession(id, c.get("userId")),
         },
         select: { payload: true },
       });
@@ -200,7 +245,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
   .get("/:id/budget", zValidator("param", sessionParamSchema), async (c) => {
     const { id } = c.req.valid("param");
     const session = await prisma.session.findFirst({
-      where: liveSession(id, c.get("userId")),
+      where: ownSession(id, c.get("userId")),
       select: { budgetCredits: true },
     });
     if (!session) {
@@ -222,7 +267,7 @@ export const sessionRoutes = new Hono<AuthVariables>()
       const { id } = c.req.valid("param");
       const { budgetCredits } = c.req.valid("json");
       const { count } = await prisma.session.updateMany({
-        where: liveSession(id, c.get("userId")),
+        where: ownSession(id, c.get("userId")),
         data: { budgetCredits },
       });
       if (count === 0) {
