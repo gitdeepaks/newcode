@@ -1349,14 +1349,22 @@ async function awakeProcesses(): Promise<string[]> {
 }
 
 test.skipIf(process.platform !== "darwin")(
-  "the Mac is kept awake during a turn, and no longer after its end, Esc or an error",
+  "the Mac is kept awake during a turn, and no longer after its end, Esc, an error or quitting",
   async () => {
     const seen: string[][] = [];
     /** Notes what keeps the Mac awake once the turn is under way. */
     function noting(reply: UIMessageChunk[]) {
       return async () => {
-        await Bun.sleep(300);
-        seen.push(await awakeProcesses());
+        const deadline = Date.now() + 5_000;
+        let processes = await awakeProcesses();
+        while (
+          (processes.length !== 1 || seen.flat().includes(`${processes[0]}`)) &&
+          Date.now() < deadline
+        ) {
+          await Bun.sleep(20);
+          processes = await awakeProcesses();
+        }
+        seen.push(processes);
         return reply;
       };
     }
@@ -1367,7 +1375,12 @@ test.skipIf(process.platform !== "darwin")(
         noting(calls(bashCall("call_1", "echo started; sleep 60"))),
         noting(says("Three done", "third")),
         new Response("Broken", { status: 500 }),
-        noting(says("Five done", "fifth")),
+        noting(
+          calls(bashCall("call_2", "echo working; sleep 60")).with(0, {
+            type: "start",
+            messageId: "fifth",
+          }),
+        ),
       ],
       steps: [
         { until: "One done", input: "Two" },
@@ -1375,7 +1388,7 @@ test.skipIf(process.platform !== "darwin")(
         { until: "stopped by you", input: "Three" },
         { until: "Three done", input: "Four" },
         { until: "Broken", input: "Five" },
-        { until: "Five done", quit: true },
+        { until: "working", quit: true },
       ],
     });
 
@@ -1386,7 +1399,9 @@ test.skipIf(process.platform !== "darwin")(
     // One each: the turn before has let go, however it ended.
     expect(seen.map((processes) => processes.length)).toEqual([1, 1, 1, 1]);
     expect(new Set(seen.flat()).size).toBe(4);
-    expect(await awakeProcesses()).toEqual([]);
+    // Quitting in the last turn ended its own too.
+    const left = Bun.spawn(["ps", "-o", "pid=", "-p", seen.flat().join(",")]);
+    expect(await new Response(left.stdout).text()).toBe("");
   },
   30_000,
 );

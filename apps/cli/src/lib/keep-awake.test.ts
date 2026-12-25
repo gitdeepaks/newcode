@@ -21,16 +21,22 @@ beforeEach(async () => {
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-async function logShows(text: string): Promise<boolean> {
-  const deadline = Date.now() + 5_000;
+/** Whether it comes true within a few seconds. */
+async function comesTrue(isTrue: () => Promise<boolean>): Promise<boolean> {
+  const deadline = Date.now() + 4_000;
   while (Date.now() < deadline) {
-    if ((await readFile(log, "utf8").catch(() => "")).includes(text)) {
+    if (await isTrue()) {
       return true;
     }
     await Bun.sleep(10);
   }
   return false;
 }
+
+const logShows = (text: string) =>
+  comesTrue(async () =>
+    (await readFile(log, "utf8").catch(() => "")).includes(text),
+  );
 
 test("on macOS caffeinate runs, tied to this process, until told to stop", async () => {
   const letSleep = keepAwake({ platform: "darwin", caffeinate });
@@ -55,10 +61,10 @@ test("on Linux, nothing runs", async () => {
   letSleep();
 });
 
-/** Which of the real caffeinates wait for `pid`. */
-async function caffeinatesOf(pid: number): Promise<string> {
+/** Whether a real caffeinate waits for `pid`. */
+async function keepsAwakeFor(pid: number): Promise<boolean> {
   const pgrep = Bun.spawn(["pgrep", "-f", `caffeinate -i -w ${pid}$`]);
-  return new Response(pgrep.stdout).text();
+  return (await new Response(pgrep.stdout).text()) !== "";
 }
 
 test.skipIf(process.platform !== "darwin")(
@@ -68,18 +74,18 @@ test.skipIf(process.platform !== "darwin")(
     const crashing = Bun.spawn([
       process.execPath,
       "-e",
-      `${start} console.log("on"); await Bun.sleep(60_000);`,
+      `${start} await Bun.sleep(60_000);`,
     ]);
-    await crashing.stdout.getReader().read();
-    while ((await caffeinatesOf(crashing.pid)) === "") {
-      await Bun.sleep(10);
+    const { pid } = crashing;
+    try {
+      expect(await comesTrue(() => keepsAwakeFor(pid))).toBe(true);
+    } finally {
+      crashing.kill("SIGKILL");
     }
-    crashing.kill("SIGKILL");
-    while ((await caffeinatesOf(crashing.pid)) !== "") {
-      await Bun.sleep(10);
-    }
+    expect(await comesTrue(async () => !(await keepsAwakeFor(pid)))).toBe(true);
 
     const quitting = Bun.spawn([process.execPath, "-e", start]);
     expect(await quitting.exited).toBe(0);
   },
+  15_000,
 );
