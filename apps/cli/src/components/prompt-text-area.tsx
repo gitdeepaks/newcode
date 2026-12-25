@@ -5,7 +5,7 @@ import {
   getModeConfig,
   type Mode,
 } from "newcode-ai";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
 import { z } from "zod";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
@@ -183,9 +183,10 @@ export function PromptTextArea({
     onPromptChange?.(prompt);
   }
 
-  // Only once, for a new prompt: later text is the user's own.
+  // Only once, for a new prompt, and before the next key: later text is the
+  // user's own.
   const didTakeRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (didTakeRef.current) {
       return;
     }
