@@ -318,7 +318,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-25 (`v0.7.1`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. In item 7, only Day 12 is left.
+**Status on 2026-12-25 (`v0.7.2`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. In item 7, only Day 12 is left.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -334,7 +334,8 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    2. ✅ `feat/cli-version-and-awake`: `newcode --version`, and keeping a Mac awake while a turn runs (`day-11.md`, open item 8). Merged in PR #68 (`db04b4c`), released in `v0.7.1`.
    3. ✅ `test/flaky-cli-helper`: the CLI test helper that typed too early (`day-10.md`, open item 9) and the diagnostics test that failed under load (`day-11.md`, open item 2). Merged in PR #69 (`ee777fc`).
    4. ✅ `feat/read-lines-and-grep-limit`: line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5). Merged in PR #71 (`caa2bfa`), released in `v0.7.1`. One wide `grep` went from about 22,700 tokens to 3,900, and Haiku passed 14 of 14 eval tasks for $0.05.
-   5. Day 12.
+   5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
+   6. Day 12.
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
