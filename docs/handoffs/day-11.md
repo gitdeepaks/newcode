@@ -16,6 +16,16 @@ seconds, 6 credits), and Esc stopped three more. Each of the five turns was
 charged once. A first try failed because the Mac went to sleep (open item 8).
 The rest of this section is from the day before.
 
+**Update, later on 2026-12-25: `v0.7.1`** is released from `5255fe3`, and the
+server runs that commit. It has PRs #68 (`db04b4c`), #69 (`ee777fc`), #70
+(`028083e`) and #71 (`caa2bfa`); the notes came with #72. The migration
+`20261225180000_turn_pending_charge` was applied before #70 was merged, without
+a restore point, because there are no real users. Checked in production on
+GPT-6 Luna, with one message after #70 and one session on the installed
+`v0.7.1`: each of the two turns left its `UsageRecord`s and one Polar event,
+was charged 1 credit, and had `pendingCharge` back to null. Both sessions are
+deleted. They cost $0.0014 together, and the eval run $0.05.
+
 - Built, reviewed and tested, not merged. Two stacked branches, each with a PR:
   1. `feat/day-11-subagents` (from `master`): the database, the `task` tool,
      the server. No model gets `task` with only this one.
@@ -130,6 +140,14 @@ The rest of this section is from the day before.
    parent did the search itself (647 seconds and 10 credits, against 136 and 6
    on the second try). The server had finished its side.
 9. Open from Day 10: its list, without the flaky test helper (9), which is done.
+10. **The input grew since 2026-12-15.** On the 12 eval tasks that both full
+    Haiku runs have, input tokens went from 448,356 to 719,868. `move-module`
+    made 66 tool calls against 8, and `shapes-perimeter` 25 against 3, six of
+    them edits to files it hadn't read (ADR-0018). It is one run each, with
+    everything from Days 5 to 11 in between, so the cause isn't known. Running
+    the tasks on older commits would show it.
+11. **A message typed while a chat is still opening is lost.** It happened once,
+    to a script that typed 3 s after Enter on the home screen.
 
 ## Suggested skills
 

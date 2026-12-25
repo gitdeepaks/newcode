@@ -318,7 +318,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-25 (`v0.7.0`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. The next steps are in item 7.
+**Status on 2026-12-25 (`v0.7.1`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. In item 7, only Day 12 is left.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -330,10 +330,10 @@ Reordered around what users feel. Where this list and the calendar differ, this 
 5. ✅ **Release `v0.2.0`.** Published 2026-12-14. The notes are in `docs/releases/v0.2.0.md`.
 6. **An OS-level sandbox** (✅ macOS; Linux not built) for `bash` and Checks: `sandbox-exec` on macOS, bubblewrap on Linux. Next after the release, because today's permission checks read commands and aren't a sandbox (`day-06.md`, backlog 4). Decided in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`. macOS is built (`packages/ai/src/sandbox`) and released in `v0.3.0` (2026-12-15). Linux isn't built yet; once it is, it stays experimental until `git commit` and `git rebase` work inside bubblewrap; its warning on Ubuntu 24.04 must say how to allow `bwrap`, and a seccomp filter for abstract sockets is version 2. Commits and pushes go through `git_commit` and `git_push` (built); backlog: `git_fetch` and `git_pull` on the same pattern, so fetches over SSH work without leaving the sandbox (2026-12-15).
 7. **Next, in this order** (set 2026-12-25):
-   1. ✅ `fix/charge-turn-race`: two charges of one turn at once could lose usage (`day-11.md`, open item 1). Merged in PR #70 (`028083e`).
-   2. ✅ `feat/cli-version-and-awake`: `newcode --version`, and keeping a Mac awake while a turn runs (`day-11.md`, open item 8). Merged in PR #68 (`db04b4c`), not released yet.
+   1. ✅ `fix/charge-turn-race`: two charges of one turn at once could lose usage (`day-11.md`, open item 1). Merged in PR #70 (`028083e`) and live on the server.
+   2. ✅ `feat/cli-version-and-awake`: `newcode --version`, and keeping a Mac awake while a turn runs (`day-11.md`, open item 8). Merged in PR #68 (`db04b4c`), released in `v0.7.1`.
    3. ✅ `test/flaky-cli-helper`: the CLI test helper that typed too early (`day-10.md`, open item 9) and the diagnostics test that failed under load (`day-11.md`, open item 2). Merged in PR #69 (`ee777fc`).
-   4. `feat/read-lines-and-grep-limit` (PR #71): line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5). Built, not merged yet.
+   4. ✅ `feat/read-lines-and-grep-limit`: line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5). Merged in PR #71 (`caa2bfa`), released in `v0.7.1`. One wide `grep` went from about 22,700 tokens to 3,900, and Haiku passed 14 of 14 eval tasks for $0.05.
    5. Day 12.
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
