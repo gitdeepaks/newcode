@@ -26,6 +26,23 @@ GPT-6 Luna, with one message after #70 and one session on the installed
 was charged 1 credit, and had `pendingCharge` back to null. Both sessions are
 deleted. They cost $0.0014 together, and the eval run $0.05.
 
+**Update, last on 2026-12-25: `v0.7.2`** is released from `6ef1d28`. It has PRs
+#74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`); the notes came with #77.
+The server runs `84557a8`: Railway skips merges that change only the CLI or the
+docs. No migration. Checked before #76 was merged:
+
+- **`apply_patch` on GPT-6 Luna**, a patch for two files it hadn't read: refused
+  in 8 runs, with both files shown and nothing changed, and the next patch
+  worked each time without a `read_file`. In other runs Luna read the files
+  first, although it was told not to, so nothing was refused.
+- **A real terminal on GPT-6.2 Sol**, the default model, against #76's preview
+  server: a refused edit showed two short lines and no file text, and the stored
+  message had none either.
+
+After the release, the installed `v0.7.2` opened a session made with `v0.7.1`,
+with an old refusal in it, and went on with it. The test sessions are deleted.
+All of this cost about $0.05.
+
 - Built, reviewed and tested, not merged. Two stacked branches, each with a PR:
   1. `feat/day-11-subagents` (from `master`): the database, the `task` tool,
      the server. No model gets `task` with only this one.
@@ -160,10 +177,10 @@ deleted. They cost $0.0014 together, and the eval run $0.05.
     from 29,531 tokens before it to 55,715 after it (59,051 on `master`).
     `move-module` depends on whether Haiku writes one script or reads and edits
     each file, on every commit, so 3 runs don't show a cause there.
-    `perf/smaller-tool-schemas` takes 434 tokens of schema boilerplate out of
+    `perf/smaller-tool-schemas` (PR #74, in `v0.7.2`) takes 434 tokens of schema boilerplate out of
     every request (6,787 to 6,353; with `task`, as users have it, 7,373 to 6,915).
-    **A refused edit now gives the file's text** (`feat/refusals-show-the-file`,
-    open for review; ADR-0018), so the model can send it again without a
+    **A refused edit now gives the file's text** (PR #76, `84557a8`, in
+    `v0.7.2`; ADR-0018), so the model can send it again without a
     `read_file`. The code alone did almost nothing: the instructions said "only
     read_file counts as a read", and Haiku 5.5 read again in 38 of 40 samples of
     a refused edit. With that rule changed, it sent the edit again at once in 39
