@@ -79,6 +79,9 @@ model Turn {
   /// What has been sent to Polar: behind `credits` while the turn runs, or
   /// until a send that failed is retried.
   chargedCredits Int      @default(0)
+  /// The event for Polar that is being sent, with the usage records it covers;
+  /// null when none is. Saved first, so that every try sends the same one.
+  pendingCharge  Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
