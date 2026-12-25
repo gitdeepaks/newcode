@@ -127,6 +127,7 @@ async function runSession({
   stored = {},
   storesChecksAfterMs = 0,
   opensAfterMs = 0,
+  startsSessions = true,
 }: {
   replies: ScriptedReply[];
   /** The replies to each subagent, in the order they are created. */
@@ -140,6 +141,8 @@ async function runSession({
   storesChecksAfterMs?: number;
   /** How long the server takes to start a session, and to give its messages. */
   opensAfterMs?: number;
+  /** Whether it can start one. */
+  startsSessions?: boolean;
   prompt: string | null;
   steps: Step[];
   args?: string[];
@@ -187,6 +190,9 @@ async function runSession({
         POST: async () => {
           startedSessions += 1;
           await Bun.sleep(opensAfterMs);
+          if (!startsSessions) {
+            return new Response("Broken", { status: 500 });
+          }
           return Response.json({ id: "test-session" }, { status: 201 });
         },
       },
@@ -1350,6 +1356,44 @@ test.each([
     expect(exitCode).toBe(0);
     expect(chatRequests).toHaveLength(1);
     expect(chatRequests[0]).toContain('"Fix the login bug"');
+  },
+  30_000,
+);
+
+test.each<[string, Step[]]>([
+  [
+    "typed while it was starting",
+    [
+      { until: "Press Enter to open chat", input: "" },
+      { until: "opening…", typeAhead: "Fix the login" },
+    ],
+  ],
+  [
+    "sent as the first message",
+    [{ until: "Press Enter to open chat", input: "Fix the login" }],
+  ],
+])(
+  "a session that can't start leaves the text in the prompt: %s",
+  async (_, steps) => {
+    const { output, exitCode, startedSessions, chatRequests } =
+      await runSession({
+        prompt: null,
+        replies: [],
+        opensAfterMs: 1_000,
+        startsSessions: false,
+        steps: [
+          ...steps,
+          { until: "Could not start a chat session", gone: "opening…" },
+          // It can be edited and sent again.
+          { until: "Fix the login", input: " bug" },
+          { until: "Fix the login bug" },
+        ],
+      });
+
+    expect(output).not.toContain("Send a message");
+    expect(exitCode).toBe(0);
+    expect(startedSessions).toBe(2);
+    expect(chatRequests).toHaveLength(0);
   },
   30_000,
 );
