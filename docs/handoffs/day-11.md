@@ -116,8 +116,8 @@ The rest of this section is from the day before.
 5. **Done 2026-12-25** (the same branch): `read_file` gives the model line
    numbers. Before, it counted lines itself, and some numbers in its answers
    were wrong. Numbers copied into an edit are taken off, or the edit
-   is refused (ADR-0018). Not tried
-   with a real model yet.
+   is refused (ADR-0018). An eval run with Haiku passed 14 of 14 tasks for $0.05,
+   and no edit had a number in it (`docs/results.md`, 2026-12-25).
 6. **A server that is called directly** can go past a child's request limit with
    parallel requests (in the ADR, accepted).
 7. **Results are lost** if the CLI is closed after Esc and before the next
