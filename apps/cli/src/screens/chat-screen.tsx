@@ -26,6 +26,7 @@ import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { noSandboxWarning } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
+import { typedAhead } from "../lib/typed-ahead";
 import {
   type ChatLocationState,
   chatLocationStateSchema,
@@ -277,7 +278,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           <PromptTextArea
             width={contentWidth}
             clearOnSubmit
-            disabled={isBusy || compacting || undo.undoing || !hydrated}
+            disabled={isBusy || compacting || undo.undoing}
+            opening={!hydrated}
+            takeTypedAhead={typedAhead.take}
             placeholder={suggestions.suggestion || "Send a message…"}
             mode={mode}
             modelId={modelId}

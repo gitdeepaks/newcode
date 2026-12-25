@@ -94,6 +94,8 @@ type ScriptedReply =
 type Step = {
   until: string;
   input?: string;
+  typeAhead?: string;
+  gone?: string;
   keys?: (
     | "up"
     | "down"
@@ -124,6 +126,8 @@ async function runSession({
   children = [],
   stored = {},
   storesChecksAfterMs = 0,
+  opensAfterMs = 0,
+  startsSessions = true,
 }: {
   replies: ScriptedReply[];
   /** The replies to each subagent, in the order they are created. */
@@ -135,6 +139,10 @@ async function runSession({
   >;
   /** How long the server takes to store what the checks found. */
   storesChecksAfterMs?: number;
+  /** How long the server takes to start a session, and to give its messages. */
+  opensAfterMs?: number;
+  /** Whether it can start one. */
+  startsSessions?: boolean;
   prompt: string | null;
   steps: Step[];
   args?: string[];
@@ -179,12 +187,17 @@ async function runSession({
               updatedAt: new Date().toISOString(),
             })),
           }),
-        POST: () => {
+        POST: async () => {
           startedSessions += 1;
+          await Bun.sleep(opensAfterMs);
+          if (!startsSessions) {
+            return new Response("Broken", { status: 500 });
+          }
           return Response.json({ id: "test-session" }, { status: 201 });
         },
       },
-      "/sessions/:id/messages": (request) => {
+      "/sessions/:id/messages": async (request) => {
+        await Bun.sleep(opensAfterMs);
         const { id } = request.params;
         const session = stored[id];
         if (session === undefined && id !== "test-session") {
@@ -1319,6 +1332,71 @@ test("enter on the home screen opens a chat without a message", async () => {
   expect(chatRequests).toHaveLength(1);
   expect(chatRequests[0]).toContain("Hello");
 }, 30_000);
+
+test.each([
+  ["the server starts its session", "Press Enter to open chat"],
+  ["it loads its messages", "Send a message"],
+])(
+  "what is typed while a chat opens is kept: %s",
+  async (_, until) => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: null,
+      replies: [says("Hello back")],
+      opensAfterMs: 1_000,
+      steps: [
+        { until: "Press Enter to open chat", input: "" },
+        { until: "opening…" },
+        // Enter can't send it yet, and doesn't lose it.
+        { until, typeAhead: "Fix the login", keys: ["enter"] },
+        { until: "Fix the login", gone: "opening…", input: " bug" },
+        { until: "Hello back" },
+      ],
+    });
+
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(chatRequests[0]).toContain('"Fix the login bug"');
+  },
+  30_000,
+);
+
+test.each<[string, Step[]]>([
+  [
+    "typed while it was starting",
+    [
+      { until: "Press Enter to open chat", input: "" },
+      { until: "opening…", typeAhead: "Fix the login" },
+    ],
+  ],
+  [
+    "sent as the first message",
+    [{ until: "Press Enter to open chat", input: "Fix the login" }],
+  ],
+])(
+  "a session that can't start leaves the text in the prompt: %s",
+  async (_, steps) => {
+    const { output, exitCode, startedSessions, chatRequests } =
+      await runSession({
+        prompt: null,
+        replies: [],
+        opensAfterMs: 1_000,
+        startsSessions: false,
+        steps: [
+          ...steps,
+          { until: "Could not start a chat session", gone: "opening…" },
+          // It can be edited and sent again.
+          { until: "Fix the login", input: " bug" },
+          { until: "Fix the login bug" },
+        ],
+      });
+
+    expect(output).not.toContain("Send a message");
+    expect(exitCode).toBe(0);
+    expect(startedSessions).toBe(2);
+    expect(chatRequests).toHaveLength(0);
+  },
+  30_000,
+);
 
 test("enter in a menu or a dialog on the home screen opens no chat", async () => {
   const { output, exitCode, startedSessions } = await runSession({

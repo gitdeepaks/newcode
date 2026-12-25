@@ -5,12 +5,15 @@ import type { ChatLocationState } from "../routes/state";
 
 /**
  * Creates a chat session and opens it; the chat screen then sends
- * `state.prompt` in `state.mode`. Failures become toasts.
+ * `state.prompt` in `state.mode`. Failures become toasts. Returns whether it
+ * opened one.
  */
 export function useStartSession() {
   const navigate = useNavigate();
 
-  return async function startSession(state: ChatLocationState) {
+  return async function startSession(
+    state: ChatLocationState,
+  ): Promise<boolean> {
     try {
       const res = await client.sessions.$post();
       if (!res.ok) {
@@ -18,15 +21,17 @@ export function useStartSession() {
           description: getSessionCreateFailureDescription(res.status),
           duration: 8000,
         });
-        return;
+        return false;
       }
       const { id } = await res.json();
       navigate(`/sessions/${id}`, { state });
+      return true;
     } catch (err) {
       toast.error("Could not reach the server", {
         description: `No chat session was created because the CLI could not contact the API: ${getErrorMessage(err)}`,
         duration: 9000,
       });
+      return false;
     }
   };
 }

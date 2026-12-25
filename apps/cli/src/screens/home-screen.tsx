@@ -16,6 +16,7 @@ import { getValidAuthSession } from "../lib/auth/oauth";
 import { useModelSelection } from "../lib/model-selection";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
+import { typedAhead } from "../lib/typed-ahead";
 
 const MAX_CONTENT_WIDTH = 94;
 const HORIZONTAL_PADDING = 4;
@@ -34,6 +35,8 @@ export function HomeScreen() {
   const { width } = useTerminalDimensions();
   const [mode, setMode] = useState<Mode>(DEFAULT_MODE);
   const [pending, setPending] = useState(false);
+  // A chat is opening without a message, so what is typed now is for it.
+  const [openingEmpty, setOpeningEmpty] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus>({
     status: "checking",
   });
@@ -102,10 +105,13 @@ export function HomeScreen() {
 
   const handleSubmitPrompt = async (prompt: string) => {
     setPending(true);
-    try {
-      await startSession({ prompt, mode });
-    } finally {
+    setOpeningEmpty(prompt === "");
+    typedAhead.keep("");
+    // Once it opened one, this screen goes; until then it still takes text.
+    if (!(await startSession({ prompt, mode }))) {
+      typedAhead.keep("");
       setPending(false);
+      setOpeningEmpty(false);
     }
   };
 
@@ -143,7 +149,13 @@ export function HomeScreen() {
 
           <PromptTextArea
             width={contentWidth}
-            disabled={pending}
+            disabled={pending && !openingEmpty}
+            opening={openingEmpty}
+            onPromptChange={(text) => {
+              if (openingEmpty) {
+                typedAhead.keep(text);
+              }
+            }}
             placeholder="Press Enter to open chat…"
             mode={mode}
             modelId={modelId}
