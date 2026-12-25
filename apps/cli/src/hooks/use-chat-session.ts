@@ -24,6 +24,7 @@ import { useNavigate } from "react-router";
 import { toast } from "../components/toast";
 import { client, getAuthHeaders } from "../lib/client";
 import { configService } from "../lib/config";
+import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
 import { sandbox } from "../lib/sandbox";
@@ -370,6 +371,9 @@ export function useChatSession({
 
   const isReplying = status === "submitted" || status === "streaming";
   const isBusy = isReplying || turnOpen;
+
+  // However a turn ends, it is no longer busy then.
+  useEffect(() => (isBusy ? keepAwake() : undefined), [isBusy]);
 
   /** Stops the running tools, then the reply. */
   function stopTurn() {

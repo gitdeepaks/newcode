@@ -1,3 +1,5 @@
+export const buildVersion =
+  typeof BUILD_VERSION === "undefined" ? undefined : BUILD_VERSION;
 export const buildServerUrl =
   typeof BUILD_SERVER_URL === "undefined" ? undefined : BUILD_SERVER_URL;
 export const buildClerkFrontendApi =

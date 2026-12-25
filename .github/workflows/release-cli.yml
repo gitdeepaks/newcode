@@ -70,6 +70,7 @@ jobs:
       - name: Package CLI
         run: bun run package:cli-release
         env:
+          RELEASE_TAG: ${{ inputs.tag }}
           SERVER_URL: ${{ inputs.server_url }}
           CLERK_FRONTEND_API: ${{ inputs.clerk_frontend_api }}
           CLERK_OAUTH_CLIENT_ID: ${{ inputs.clerk_oauth_client_id }}

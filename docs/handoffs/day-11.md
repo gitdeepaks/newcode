@@ -120,9 +120,11 @@ The rest of this section is from the day before.
    parallel requests (in the ADR, accepted).
 7. **Results are lost** if the CLI is closed after Esc and before the next
    message (in the ADR, accepted).
-8. **Keep the computer awake while a turn runs**, for example with `caffeinate`
-   on macOS. Not built. On 2026-12-25 the Mac went to sleep while three explores
-   worked: all three failed with "The request to the server failed", and the
+8. **Done 2026-12-25** (`feat/cli-version-and-awake`): on macOS, newcode keeps
+   the computer awake while a turn runs (`apps/cli/src/lib/keep-awake.ts`).
+   Closing the lid can still put it to sleep, and Linux has nothing like it.
+   Why it was needed: that day the Mac went to sleep while three explores
+   worked. All three failed with "The request to the server failed", and the
    parent did the search itself (647 seconds and 10 credits, against 136 and 6
    on the second try). The server had finished its side.
 9. Open from Day 10: its list, with the flaky test helper (9) first.

@@ -5,6 +5,11 @@ const result = await Bun.build({
   // @vscode/ripgrep finds its binary next to its own files.
   external: ["@opentui/*", "@vscode/ripgrep", "react", "react-reconciler"],
   define: {
+    // Only a release has a tag; any other build is a development build.
+    BUILD_VERSION:
+      process.env.RELEASE_TAG === undefined
+        ? "undefined"
+        : JSON.stringify(process.env.RELEASE_TAG),
     BUILD_SERVER_URL:
       process.env.SERVER_URL === undefined
         ? "undefined"
