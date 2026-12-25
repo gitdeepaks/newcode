@@ -84,14 +84,15 @@ async function waitFor(text: string): Promise<boolean> {
  * focus, and what is typed then is lost. A reply shows before its turn ends.
  */
 async function waitForTextField(): Promise<boolean> {
-  const deadline = Date.now() + 15_000;
+  // Short enough to say so before the test times out.
+  const deadline = Date.now() + 10_000;
   while (
-    screen.renderer.currentFocusedRenderable === null &&
+    screen.renderer.currentFocusedEditor === null &&
     Date.now() < deadline
   ) {
     await act(() => Bun.sleep(20));
   }
-  return screen.renderer.currentFocusedRenderable !== null;
+  return screen.renderer.currentFocusedEditor !== null;
 }
 
 async function press(key: z.infer<typeof keySchema>) {
@@ -142,6 +143,7 @@ for (const { until, input, keys = [], quit = false, crash } of steps) {
   if (input !== undefined) {
     // Let the prompt take the keyboard back first.
     await act(() => Bun.sleep(100));
+    // A dialog that only takes enter may have no text field.
     if (input !== "" && !(await waitForTextField())) {
       console.error(`No text field took: ${input}`);
       process.exit(1);

@@ -129,5 +129,5 @@ The rest of this section is from the day before.
 
 ## Suggested skills
 
-`diagnosing-bugs` for open items 1 and 2, `prisma-client-api` for 1, `retro`
+`diagnosing-bugs` for open item 1, `prisma-client-api` for 1, `retro`
 before Day 12.
