@@ -90,6 +90,44 @@ describe("createCodingAgent request to Anthropic", () => {
   });
 });
 
+describe("the tools a model is sent", () => {
+  async function sentTools() {
+    const provider = scriptedFetch([() => anthropicMessage()]);
+    const agent = createCodingAgent("build", "claude-haiku-5-5", {
+      fetch: provider.fetch,
+    });
+    await agent.generate({ prompt: conversation });
+    return z
+      .object({
+        tools: z.array(z.object({ name: z.string(), input_schema: z.json() })),
+      })
+      .parse(JSON.parse(provider.requests[0]?.body ?? "{}")).tools;
+  }
+
+  test("have no schema boilerplate, which every request would pay for", async () => {
+    const sent = JSON.stringify(await sentTools());
+
+    expect(sent).not.toContain("$schema");
+    expect(sent).not.toContain(String(Number.MAX_SAFE_INTEGER));
+  });
+
+  test("keep what limits their input", async () => {
+    const readFile = (await sentTools()).find(
+      ({ name }) => name === "read_file",
+    );
+
+    expect(readFile?.input_schema).toMatchObject({
+      type: "object",
+      properties: {
+        path: { type: "string", minLength: 1 },
+        limit: { type: "integer", minimum: 1 },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    });
+  });
+});
+
 describe("createCodingAgent as a subagent", () => {
   const subagentRequestSchema = anthropicRequestSchema.extend({
     tools: z.array(z.object({ name: z.string() })),
