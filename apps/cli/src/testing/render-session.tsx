@@ -6,10 +6,10 @@ import { router } from "../routes/router";
 
 /**
  * Runs the real app without a terminal: opens a session and takes `STEPS` one
- * by one. Each waits for the screen to show `until`, then types `input` and
- * presses enter; an empty `input` only presses it. `keys` are pressed instead,
- * one after the other, `quit` closes the app as Ctrl+C does, and `crash` ends it
- * as `kill -9` does. The first
+ * by one. Each waits for the screen to show `until`, then for a text field to
+ * take input, types `input` and presses enter; an empty `input` only presses
+ * it, at once. `keys` are pressed instead, one after the other, `quit` closes
+ * the app as Ctrl+C does, and `crash` ends it as `kill -9` does. The first
  * prompt is sent by opening the session, as from the home screen; without one
  * the app starts on the home screen. Prints the screen at the end of every
  * step.
@@ -79,6 +79,21 @@ async function waitFor(text: string): Promise<boolean> {
   return frame.includes(text);
 }
 
+/**
+ * A text field that is disabled, such as the prompt while a turn runs, has no
+ * focus, and what is typed then is lost. A reply shows before its turn ends.
+ */
+async function waitForTextField(): Promise<boolean> {
+  const deadline = Date.now() + 15_000;
+  while (
+    screen.renderer.currentFocusedRenderable === null &&
+    Date.now() < deadline
+  ) {
+    await act(() => Bun.sleep(20));
+  }
+  return screen.renderer.currentFocusedRenderable !== null;
+}
+
 async function press(key: z.infer<typeof keySchema>) {
   // A lone escape is only known for one after a moment without more input.
   await act(() => Bun.sleep(100));
@@ -127,6 +142,10 @@ for (const { until, input, keys = [], quit = false, crash } of steps) {
   if (input !== undefined) {
     // Let the prompt take the keyboard back first.
     await act(() => Bun.sleep(100));
+    if (input !== "" && !(await waitForTextField())) {
+      console.error(`No text field took: ${input}`);
+      process.exit(1);
+    }
     await act(() => screen.mockInput.typeText(input));
     await act(() => Bun.sleep(100));
     await act(async () => screen.mockInput.pressEnter());

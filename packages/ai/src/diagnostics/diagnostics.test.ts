@@ -298,12 +298,13 @@ describe("a check on demand", () => {
 
 // Users may have any Bun from 1.3.3 on. CI also runs this file on that one.
 describe("on a Bun without a type checker", () => {
-  const onOldBun = (sandbox: Sandbox) =>
+  const onOldBun = (sandbox: Sandbox, afterEditMs?: number) =>
     createDiagnostics({
       workspaceRoot: workspace,
       sandbox,
       mayRunProjectCode: () => true,
       bunVersion: "1.3.3",
+      ...(afterEditMs === undefined ? {} : { afterEditMs }),
     });
 
   beforeEach(async () => {
@@ -340,7 +341,9 @@ describe("on a Bun without a type checker", () => {
     "an edit gets its errors from the language server, if there is one",
     async () => {
       await installServer();
-      const diagnostics = onOldBun(realSandbox());
+      // Longer than users wait: a busy machine starts the server slowly, and
+      // this is about whose errors come back, not how fast.
+      const diagnostics = onOldBun(realSandbox(), 25_000);
       try {
         expect(await diagnostics.afterEdit(["a.ts"])).toMatchObject({
           errors: [{ path: "a.ts", line: 1, code: "TS2322" }],

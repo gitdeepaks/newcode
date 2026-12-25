@@ -99,10 +99,10 @@ The rest of this section is from the day before.
    `<turn>:<chargedCredits>`. Polar ignores the second, but its usage is marked
    as reported, and `chargedCredits` can end up higher than what Polar counted. The fix must not hold a database transaction open during
    the call to Polar.
-2. **A diagnostics test fails under heavy load**: "on a Bun without a type
-   checker > an edit gets its errors from the language server"
-   (`diagnostics.test.ts`). It failed twice, then passed 5 of 5 alone. It waits
-   at most 1.5 s for the language server's first start. Not changed here.
+2. **Done 2026-12-25** (`test/flaky-cli-helper`): the diagnostics test "an edit
+   gets its errors from the language server" failed under heavy load, because it
+   gave the server 1.5 s for its first start. It now waits up to 25 s. What
+   users get is unchanged: an edit still waits 1.5 s at most.
 3. **The in-memory test database mixes up parallel requests.** The real CLI's
    three subagents at once gave "bind message supplies 5 parameters, but
    prepared statement requires 4" on PGlite, and none on real Postgres in 8
@@ -125,7 +125,7 @@ The rest of this section is from the day before.
    worked: all three failed with "The request to the server failed", and the
    parent did the search itself (647 seconds and 10 credits, against 136 and 6
    on the second try). The server had finished its side.
-9. Open from Day 10: its list, with the flaky test helper (9) first.
+9. Open from Day 10: its list, without the flaky test helper (9), which is done.
 
 ## Suggested skills
 
