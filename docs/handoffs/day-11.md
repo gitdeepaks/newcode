@@ -162,8 +162,15 @@ deleted. They cost $0.0014 together, and the eval run $0.05.
     each file, on every commit, so 3 runs don't show a cause there.
     `perf/smaller-tool-schemas` takes 434 tokens of schema boilerplate out of
     every request (6,787 to 6,353; with `task`, as users have it, 7,373 to 6,915).
-    To decide: a refused edit could give the file's
-    text in its answer, which would save a request, but changes ADR-0018.
+    **A refused edit now gives the file's text** (`feat/refusals-show-the-file`,
+    open for review; ADR-0018), so the model can send it again without a
+    `read_file`. The code alone did almost nothing: the instructions said "only
+    read_file counts as a read", and Haiku 5.5 read again in 38 of 40 samples of
+    a refused edit. With that rule changed, it sent the edit again at once in 39
+    of 40. `shapes-perimeter`, the mean of 10 runs each: 6.6 requests and 64,636
+    input tokens before, 5.6 and 53,398 after. Don't credit the change with all
+    of that: only 2 of the 10 runs before had such a refusal, and 1 of the 10
+    after. The full eval passes 14/14.
     The runs cost $0.30. The rest of the fixed part is tools that do something.
 11. **A message typed while a chat is still opening is lost.** It happened once,
     to a script that typed 3 s after Enter on the home screen. **Fixed

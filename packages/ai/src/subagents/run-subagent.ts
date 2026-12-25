@@ -30,6 +30,7 @@ export async function runSubagent({
   transport,
   runTool,
   signal,
+  onRequest,
   onProgress = () => {},
 }: {
   agent: SubagentName;
@@ -43,6 +44,8 @@ export async function runSubagent({
     watch: ToolCallWatch,
   ) => Promise<unknown>;
   signal?: AbortSignal | undefined;
+  /** Called before each request, which sends the model the results so far. */
+  onRequest?: () => void;
   /** Its conversation so far, each time there is more of it. */
   onProgress?: (messages: readonly UIMessage[]) => void;
 }): Promise<TaskOutput> {
@@ -62,6 +65,7 @@ export async function runSubagent({
   async function work(): Promise<Ending> {
     onProgress([brief]);
     for (;;) {
+      onRequest?.();
       const answered = await request({
         transport,
         sessionId,

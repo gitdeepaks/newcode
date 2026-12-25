@@ -80,7 +80,7 @@ test("leaves out exact edits, other tools, and edits refused for another reason"
 
   await expect(
     run("edit_file", { path: "a.ts", oldString: "1", newString: "2" }),
-  ).rejects.toThrow("before changing it");
+  ).rejects.toThrow("You hadn't read a.ts yet");
   await run("read_file", { path: "a.ts" });
   await run("edit_file", { path: "a.ts", oldString: "1", newString: "2" });
 

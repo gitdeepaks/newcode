@@ -32,6 +32,7 @@ import {
   shouldCompact,
   type TokenUsage,
   tokenUsageSchema,
+  toStoredReply,
   withoutEmptyMessages,
 } from "newcode-ai";
 import {
@@ -382,6 +383,7 @@ export const chatRoutes = new Hono<AuthVariables>()
           // would make the session's history fail validation on reload.
           // Not into a session deleted meanwhile, whose usage still counts.
           if (!isEmptyMessage(responseMessage)) {
+            const payload = toJsonPayload(toStoredReply(responseMessage));
             await writeIfLive(session.id, (db) =>
               db.message.upsert({
                 where: { id: responseMessage.id },
@@ -391,12 +393,12 @@ export const chatRoutes = new Hono<AuthVariables>()
                   role: MessageRole.assistant,
                   mode: toDbMode(mode),
                   model: modelId,
-                  payload: toJsonPayload(responseMessage),
+                  payload,
                   usage: usageMeter.messageUsage(),
                 },
                 update: {
                   model: modelId,
-                  payload: toJsonPayload(responseMessage),
+                  payload,
                   usage: usageMeter.messageUsage(),
                 },
               }),

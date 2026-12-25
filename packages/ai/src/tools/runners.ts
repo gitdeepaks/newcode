@@ -10,9 +10,11 @@ import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import { describeChange } from "../edits/file-diff";
 import { resolveWithinWorkspace } from "../workspace";
+import { assertSeen } from "./assert-seen";
 import type { ToolOptions } from "./definition";
-import { assertNoLineNumbers, assertSeen, displayPath } from "./edit-tools";
+import { assertNoLineNumbers, displayPath } from "./edit-tools";
 import { changeFile, replaceFile } from "./file-writes";
+import { readPage } from "./read-page";
 import { ripgrepPath } from "./ripgrep";
 import type {
   DeleteFileInput,
@@ -35,11 +37,6 @@ import type {
 
 // read_file ------------------------------------------------------------------
 
-// Tight defaults to keep multi-step loops inside the 30k ITPM budget. Model
-// can request more via offset/limit when it actually needs the rest.
-const READ_DEFAULT_LIMIT = 120;
-const READ_MAX_BYTES = 6 * 1024;
-
 export async function readFile(
   workspaceRoot: string,
   input: ReadFileInput,
@@ -50,33 +47,7 @@ export async function readFile(
   // Part of a file counts: the edit itself has to match what is there.
   reads?.saw(realPathOf(abs), raw);
 
-  const lines = raw.split("\n");
-  const totalLines = lines.length;
-  const offset = input.offset ?? 0;
-  const limit = input.limit ?? READ_DEFAULT_LIMIT;
-
-  const asked = lines.slice(offset, offset + limit);
-  const shown: string[] = [];
-  let size = 0;
-  for (const line of asked) {
-    size += line.length + 1;
-    if (size > READ_MAX_BYTES + 1) break;
-    shown.push(line);
-  }
-  // Between lines, unless the first alone is too long.
-  const [first] = asked;
-  const lineCut = shown.length === 0 && first !== undefined;
-  if (lineCut) {
-    shown.push(first.slice(0, READ_MAX_BYTES));
-  }
-
-  return {
-    content: shown.join("\n"),
-    totalLines,
-    truncated: lineCut || offset > 0 || offset + shown.length < totalLines,
-    startLine: offset + 1,
-    ...(lineCut ? { lineCut } : {}),
-  };
+  return readPage(raw, input);
 }
 
 // write_file -----------------------------------------------------------------
@@ -92,7 +63,7 @@ export async function writeFile(
     const existing = await readTextOrNull(realPath);
     // Creating a file needs no read; replacing one does, as an edit does.
     if (existing !== null) {
-      assertSeen(reads, realPath, existing, input.path);
+      assertSeen(reads, [{ realPath, content: existing, file: input.path }]);
     }
     assertNoLineNumbers(input.content, existing, input.path);
     await replaceFile(realPath, input.content);

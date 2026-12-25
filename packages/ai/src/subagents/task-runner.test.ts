@@ -112,6 +112,18 @@ const edit = (id: string, from: string, to: string) => [
   ]),
 ];
 
+test("general can send a refused edit again, with the file it was shown", async () => {
+  const change = { path: "a.ts", oldString: "one", newString: "two" };
+  const { results } = await runTask("general", [
+    replies([call("e1", "edit_file", change)]),
+    replies([call("e2", "edit_file", change)]),
+    replies(text("Done")),
+  ]);
+
+  expect(results[0]).toContain("1\tone");
+  expect(results[1]).toMatchObject({ replacements: 1 });
+});
+
 test("one /undo takes back what the parent and general changed, and /redo puts it back", async () => {
   checkpoints.beginTurn("Change things");
   const runTool = parentTool();

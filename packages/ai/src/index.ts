@@ -43,7 +43,11 @@ export {
   type MessageMetadata,
   messageMetadataSchema,
 } from "./message-metadata";
-export { isEmptyMessage, withoutEmptyMessages } from "./messages";
+export {
+  isEmptyMessage,
+  toStoredReply,
+  withoutEmptyMessages,
+} from "./messages";
 export {
   type AnthropicReasoningEffort,
   anthropicReasoningEffortSchema,
@@ -97,6 +101,7 @@ export {
   subagentsIn,
   subagentTools,
 } from "./subagents/registry";
+export { withoutShownFiles } from "./tools/assert-seen";
 export {
   allCodingTools,
   getCodingToolsForMode,
