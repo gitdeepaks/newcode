@@ -268,7 +268,7 @@ test("a call keeps what its provider said about it", async () => {
     replies(text("Done")),
   ]);
 
-  // OpenAI has to get the call back under the id it gave it.
+  // As the AI SDK keeps it for the parent. The server doesn't send it on.
   expect(requests[1]?.at(-1)?.parts).toContainEqual(
     expect.objectContaining({
       toolCallId: "c1",

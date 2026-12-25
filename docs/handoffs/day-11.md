@@ -7,7 +7,7 @@ here.
 
 ## State
 
-- Built, reviewed and tested, **not pushed**. Two stacked branches:
+- Built, reviewed and tested, not merged. Two stacked branches, each with a PR:
   1. `feat/day-11-subagents` (from `master`): the database, the `task` tool,
      the server. No model gets `task` with only this one.
   2. `feat/day-11-subagents-cli` (from 1): the scheduler, the runner, the CLI.
@@ -29,7 +29,13 @@ here.
 - **The last run didn't finish.** `general` did the rename correctly, and the
   parent checked it. Then the parent asked to run `bun run verify` outside the
   sandbox, and the script had nobody to answer. A scripted next message then
-  charged the open turn once, 18 credits.
+  charged the open turn once, 18 credits. Accepted as it is.
+- **The auth question before and after**: about 30,200 tokens added to the
+  parent and 13 credits without subagents, 4,088 tokens and 6 credits with two
+  explores. That is one run of each, not a benchmark.
+- **OpenAI's item ids**: newcode doesn't send them today, in any session. The
+  subagent runner now keeps them on its tool calls, as the AI SDK does for the
+  parent. No failure was seen without them, and this fixed none.
 
 ## Release order
 
@@ -97,11 +103,16 @@ here.
    tokens into the conversation, and another took an explore to 80,000 and a
    compaction. The limit is 500 matches (`GREP_MAX_MATCHES` in `runners.ts`),
    whatever their length; `read_file` stops at 6 KB.
-5. **A server that is called directly** can go past a child's request limit with
+5. **Some line numbers in the merged answer were wrong**, such as
+   `toAuthSession` at 221 instead of 245. In that run they were already wrong in
+   the explore's report, and the parent copied them. Still to find out: why. A
+   first suspect is that `read_file` returns text without line numbers, so the
+   model counts lines itself.
+6. **A server that is called directly** can go past a child's request limit with
    parallel requests (in the ADR, accepted).
-6. **Results are lost** if the CLI is closed after Esc and before the next
+7. **Results are lost** if the CLI is closed after Esc and before the next
    message (in the ADR, accepted).
-7. Open from Day 10: its list, with the flaky test helper (9) first.
+8. Open from Day 10: its list, with the flaky test helper (9) first.
 
 ## Suggested skills
 

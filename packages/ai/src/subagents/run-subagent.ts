@@ -226,7 +226,7 @@ async function answerCall(
       parts.push(part);
       continue;
     }
-    // With what the provider said about the call: OpenAI wants its id back.
+    // With what the provider said about the call, as the AI SDK keeps it.
     const { approval: _, ...call } = part;
     try {
       const output = await runTool(getToolName(part), part.input, { signal });
