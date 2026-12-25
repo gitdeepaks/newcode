@@ -4,7 +4,7 @@ import { READ_MAX_CHARS, readPage } from "./read-page";
 
 /** Starts the part of a refusal that only the model gets. */
 const SHOWN =
-  "This is each file named below, whole, as it is now, with line numbers. That counts as reading it: check your change against it, and send it again.";
+  "Don't call read_file for what is below: each file is whole, as it is now, with line numbers, and counts as read. Check your change against it, and send it again now.";
 
 /** A file that a tool is about to change. */
 type FileToChange = {
@@ -36,16 +36,15 @@ export function assertSeen(
     if (seen.ok) {
       continue;
     }
-    messages.push(staleMessage(seen.error, file));
-    if (seen.error === "shown") {
-      continue;
-    }
     const page = readPage(content);
-    if (!page.truncated && content.length <= room) {
+    const isShown =
+      seen.error !== "shown" && !page.truncated && content.length <= room;
+    if (isShown) {
       room -= content.length;
       shown.push(`${file}\n${describeRead(page)}`);
       reads.show(realPath, content);
     }
+    messages.push(staleMessage(seen.error, file, isShown));
   }
   if (messages.length > 0) {
     throw new Error(
@@ -63,12 +62,19 @@ export function withoutShownFiles(errorText: string): string {
   return start === -1 ? errorText : errorText.slice(0, start);
 }
 
-function staleMessage(reason: StaleRead, file: string): string {
+/** A file that is shown isn't to be read: a model does what this says. */
+function staleMessage(
+  reason: StaleRead,
+  file: string,
+  isShown: boolean,
+): string {
   switch (reason) {
     case "unread":
-      return `Read ${file} with read_file before changing it. Nothing was changed.`;
+      return isShown
+        ? `You hadn't read ${file} yet. Nothing was changed.`
+        : `Read ${file} with read_file before changing it. Nothing was changed.`;
     case "changed":
-      return `${file} changed since you last read it, perhaps by the user. Read it again before changing it. Nothing was changed.`;
+      return `${file} changed since you last read it, perhaps by the user. ${isShown ? "" : "Read it again before changing it. "}Nothing was changed.`;
     case "shown":
       return `The text of ${file} is in an earlier result of this step. Check your change against it, and send it again. Nothing was changed.`;
   }

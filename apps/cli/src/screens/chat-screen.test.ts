@@ -495,9 +495,7 @@ test("an edit waits for a read; its diff shows collapsed, and ctrl+o shows it al
     `${lines.map((line) => line.replace(" = ", " = 10 * ")).join("\n")}\n`,
   );
   const results = toolOutputsById(chatRequests);
-  expect(results.e1).toStartWith(
-    "Read a.ts with read_file before changing it.",
-  );
+  expect(results.e1).toStartWith("You hadn't read a.ts yet.");
   expect(results.e2).toMatchObject({
     replacements: 1,
     matchedBy: ["indentation-flexible"],
@@ -567,8 +565,8 @@ test("a refused edit gives the model the file, not the screen, and works when se
   expect(await Bun.file(join(workspace, "a.ts")).text()).toBe(
     "let a = 5;\nlet hidden = 2;\n",
   );
-  expect(output).toContain("Read a.ts with read_file before changing it");
-  expect(output).not.toContain("This is each file named below");
+  expect(output).toContain("You hadn't read a.ts yet");
+  expect(output).not.toContain("Don't call read_file");
 }, 30_000);
 
 test("an edit to a file the user changed since the read is refused, and the change kept", async () => {

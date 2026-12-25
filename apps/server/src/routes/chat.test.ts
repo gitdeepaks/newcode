@@ -262,8 +262,7 @@ test("the model gets the file of a refused edit, and it isn't stored", async () 
   const { parts } = partsOf(await storedReply(replyId));
   expect(parts).toContainEqual({
     ...refused,
-    errorText:
-      "Read a.ts with read_file before changing it. Nothing was changed.",
+    errorText: "You hadn't read a.ts yet. Nothing was changed.",
   });
   expect(JSON.stringify(parts)).not.toContain("the user's text");
 });

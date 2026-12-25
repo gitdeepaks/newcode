@@ -34,9 +34,10 @@ When the agent's `oldString` doesn't match the file exactly, the edit is tried l
 - **The change is never applied, however well it would fit.** The model wrote it without the file, or for an older version.
 - **Only a whole file is shown**, and only one that a `read_file` with its default limits would give whole (120 lines, 6 KB). Any other gets the old message and stays unread. A patch has that one limit for all its files; those that don't fit get the old message. The same code reads the page (`readPage`), and a file outside the Workspace is refused before that.
 - **It counts as read from the model's next request on**, not at once. A model can make several calls in one step, and the others were written before the text was there. Whoever sends requests calls `reads.startRequest()`: the chat, `runSubagent` and the evals. If one forgets, edits stay refused; nothing is changed unseen.
+- **The refusal and the instructions must both say so.** The instructions said "only read_file counts as a read", and Haiku 5.5 followed that over the refusal: given the text of the file, it still read it again in 38 of 40 samples of the same moment. With the rule changed ("When the refusal gives you the file, that counts as reading it"), it sent the change again at once in 39 of 40. For the same reason, a refusal that shows a file says "You hadn't read it yet", not "Read it with read_file".
 - **The text isn't stored or shown.** The CLI keeps it in memory and sends it with each request, as it does the rest of the conversation. The server cuts it before it stores the reply (`toStoredReply`), and the screen and exports cut it too (`withoutShownFiles`). A session that is opened again has no file read, so it doesn't need it.
 
-The trade-off: a refusal costs up to about 2,000 tokens, also when the model would have gone on without the file, and a model could learn to edit first and look later. That is slower for it than reading first, and changes nothing unseen.
+The trade-off: a refusal costs up to about 2,000 tokens, which stay in the conversation, also when the model would have gone on without the file, and a model could learn to edit first and look later. That is slower for it than reading first, and changes nothing unseen.
 
 ## Considered Options
 

@@ -44,7 +44,7 @@ const patch = (...sections: string[]) => ({
   patch: `*** Begin Patch\n${sections.join("")}*** End Patch`,
 });
 
-const SHOWN = "This is each file named below, whole, as it is now";
+const SHOWN = "Don't call read_file for what is below";
 const changes: [string, object][] = [
   ["edit_file", { path: "a.ts", oldString: "one", newString: "1" }],
   [
@@ -63,7 +63,7 @@ test.each(changes)(
     const refusal = await refusalOf(tool, input);
 
     expect(refusal).toStartWith(
-      "Read a.ts with read_file before changing it. Nothing was changed.",
+      "You hadn't read a.ts yet. Nothing was changed.",
     );
     expect(refusal).toContain(SHOWN);
     expect(refusal).toEndWith("a.ts\n1\tone\n2\ttwo\n3\t");
@@ -157,10 +157,12 @@ test("a patch shows its unread files up to one limit for all of them", async () 
 
   // Each is 2.7 KB, so two fit in the 6 KB of a read_file.
   const [message = "", shown = ""] = refusal.split(SHOWN);
-  for (const file of ["a.ts", "b.ts", "c.ts"]) {
-    expect(message).toContain(`Read ${file} with read_file`);
-  }
-  expect(message).not.toContain("seen.ts");
+  // The model is told to read only what it isn't shown.
+  expect(message.trim().split("\n")).toEqual([
+    "You hadn't read a.ts yet. Nothing was changed.",
+    "You hadn't read b.ts yet. Nothing was changed.",
+    "Read c.ts with read_file before changing it. Nothing was changed.",
+  ]);
   expect(shown).toContain("\n\na.ts\n1\tone");
   expect(shown).toContain("\n\nb.ts\n1\tone");
   expect(shown).not.toContain("c.ts");
@@ -170,7 +172,9 @@ test("a patch shows its unread files up to one limit for all of them", async () 
   }
 
   reads.startRequest();
-  expect(await refusalOf("apply_patch", input)).toStartWith("Read c.ts with");
+  expect(await refusalOf("apply_patch", input)).toStartWith(
+    "You hadn't read c.ts yet",
+  );
 });
 
 test("what is kept and shown of a refusal has none of the file", async () => {
@@ -181,7 +185,7 @@ test("what is kept and shown of a refusal has none of the file", async () => {
   });
 
   expect(withoutShownFiles(refusal)).toBe(
-    "Read a.ts with read_file before changing it. Nothing was changed.",
+    "You hadn't read a.ts yet. Nothing was changed.",
   );
   expect(withoutShownFiles("oldString not found in a.ts")).toBe(
     "oldString not found in a.ts",

@@ -158,9 +158,7 @@ describe("write_file over a file that exists", () => {
 
     await expect(
       buildMode()("write_file", { path: "a.ts", content: "new\n" }),
-    ).rejects.toThrow(
-      "Read a.ts with read_file before changing it. Nothing was changed.",
-    );
+    ).rejects.toThrow("You hadn't read a.ts yet. Nothing was changed.");
     expect(await readWorkspaceFile("a.ts")).toBe("user's work\n");
   });
 
@@ -291,7 +289,7 @@ describe("edit_file", () => {
     });
 
     await expect(attempt).rejects.toThrow(
-      "Read a.ts with read_file before changing it. Nothing was changed.",
+      "You hadn't read a.ts yet. Nothing was changed.",
     );
     expect(await readWorkspaceFile("a.ts")).toBe("one\n");
   });
@@ -309,7 +307,7 @@ describe("edit_file", () => {
     });
 
     await expect(attempt).rejects.toThrow(
-      "a.ts changed since you last read it, perhaps by the user. Read it again before changing it.",
+      "a.ts changed since you last read it, perhaps by the user. Nothing was changed.",
     );
     expect(await readWorkspaceFile("a.ts")).toBe("one\nuser's line\n");
   });
@@ -497,9 +495,7 @@ describe("apply_patch", () => {
       patch: patch("*** Update File: a.py", "-a = 1", "+a = 2"),
     });
 
-    await expect(attempt).rejects.toThrow(
-      "Read a.py with read_file before changing it.",
-    );
+    await expect(attempt).rejects.toThrow("You hadn't read a.py yet.");
   });
 
   test("refuses to add a file that exists", async () => {
