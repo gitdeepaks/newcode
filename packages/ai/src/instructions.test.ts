@@ -40,7 +40,7 @@ describe("getSystemInstructions snapshots", () => {
 
       <tool_use_policy>
       - If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response.
-      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
+      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned, without the line numbers: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
       - Verify after you edit. Run the project's relevant test, typecheck or build with bash, read the result, and fix what you broke before finishing. If nothing can be run, re-read the changed lines.
       - An edit's result lists the type errors now in that TypeScript file, so don't check it again. Fix the ones you caused before you go on. Use diagnostics only for other files that depend on what you changed.
       - Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.
@@ -166,7 +166,7 @@ describe("getSystemInstructions snapshots", () => {
 
       # Tool use
       - Make independent tool calls in parallel: when several reads or searches don't depend on each other, request them in the same step instead of one per step.
-      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
+      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned, without the line numbers: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
       - Verify after you edit. Run the project's relevant test, typecheck or build with bash, read the result, and fix what you broke before finishing. If nothing can be run, re-read the changed lines.
       - An edit's result lists the type errors now in that TypeScript file, so don't check it again. Fix the ones you caused before you go on. Use diagnostics only for other files that depend on what you changed.
       - Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.
@@ -393,7 +393,7 @@ describe("a subagent's instructions", () => {
 
       <tool_use_policy>
       - If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response.
-      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
+      - Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned, without the line numbers: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.
       - Verify as you edit. Run the tests or checks closest to your change with bash, read the result, and fix what you broke. Leave the project's whole lint, typecheck and test commands to the agent that gave you this work.
       - An edit's result lists the type errors now in that TypeScript file, so don't check it again. Fix the ones you caused before you go on. Use diagnostics only for other files that depend on what you changed.
       - Don't re-read what is already in the conversation unless it may have changed. An output shown as [output pruned] was dropped to save space; read it again if you need it.

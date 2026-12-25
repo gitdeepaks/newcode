@@ -4,6 +4,7 @@ import { realPathOf } from "../checkpoints/tool-files";
 import { applyEdits, type Edit, type EditError } from "../edits/edit-engine";
 import { describeChange } from "../edits/file-diff";
 import type { FileReads, StaleRead } from "../edits/file-reads";
+import { hasLineNumbers } from "../edits/line-numbers";
 import { applyHunks, type HunkError, parsePatch } from "../edits/patch";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
@@ -80,6 +81,8 @@ function describeEditError(
             : " Read the file again and copy oldString from it.";
       return `oldString not found in ${file}${which}, even ignoring whitespace and indentation.${closest}`;
     }
+    case "line_numbers":
+      return lineNumbersMessage(`newString for ${file}${which}`);
     case "ambiguous":
       return `oldString matches ${error.lines.length} places in ${file}${which}, at lines ${listed(error.lines)}. Add the lines around the one you mean, or pass replaceAll: true to change them all.`;
   }
@@ -139,6 +142,7 @@ export async function applyPatch(
             `${operation.path} already exists: update it with *** Update File instead. Nothing was changed.`,
           );
         }
+        assertNoLineNumbers(operation.content, null, operation.path);
         files.push({
           path: displayPath(workspaceRoot, abs),
           action: "added",
@@ -240,6 +244,9 @@ async function commit(
 }
 
 function describeHunkError(error: HunkError, file: string): string {
+  if (error.reason === "line numbers") {
+    return lineNumbersMessage(`Change ${error.hunk + 1} of ${file}`);
+  }
   const what =
     error.reason === "context not found"
       ? `the line after @@ in change ${error.hunk + 1} isn't in ${file}`
@@ -267,6 +274,21 @@ export function assertSeen(
   if (seen !== undefined && !seen.ok) {
     throw new Error(staleMessage(seen.error, file));
   }
+}
+
+/** Throws if a file's new content came with read_file's line numbers. */
+export function assertNoLineNumbers(
+  content: string,
+  before: string | null,
+  file: string,
+): void {
+  if (hasLineNumbers(content, before)) {
+    throw new Error(lineNumbersMessage(`The content for ${file}`));
+  }
+}
+
+function lineNumbersMessage(what: string): string {
+  return `${what} starts with the line numbers of read_file, which aren't part of a file. Send it without them. If the file should have such numbers, write them with bash. Nothing was changed.`;
 }
 
 function staleMessage(reason: StaleRead, file: string): string {

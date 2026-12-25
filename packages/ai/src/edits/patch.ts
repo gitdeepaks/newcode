@@ -7,6 +7,7 @@ import {
   lineEndingsOf,
   toLf,
 } from "./line-match";
+import { withoutLineNumbers } from "./line-numbers";
 
 /**
  * A patch in the format OpenAI's models are trained on for `apply_patch`
@@ -35,7 +36,7 @@ export type Hunk = {
 
 export type HunkError = {
   hunk: number;
-  reason: "context not found" | "lines not found";
+  reason: "context not found" | "lines not found" | "line numbers";
   closest: { line: number; text: string } | null;
 };
 
@@ -211,9 +212,25 @@ export function applyHunks(
   let cursor = 0;
 
   for (const [index, given] of hunks.entries()) {
-    let hunk = given;
+    const plain = withoutLineNumbers(given, lines);
+    if (!plain.ok) {
+      return {
+        ok: false,
+        error: { hunk: index, reason: plain.error, closest: null },
+      };
+    }
+    let hunk = { ...given, ...plain.value };
     if (hunk.context !== null) {
-      const found = seek(lines, [hunk.context], cursor, false);
+      const context = withoutLineNumbers(
+        { oldLines: [hunk.context], newLines: [] },
+        lines,
+      );
+      const found = seek(
+        lines,
+        context.ok ? context.value.oldLines : [hunk.context],
+        cursor,
+        false,
+      );
       if (found === null) {
         return {
           ok: false,
@@ -244,7 +261,7 @@ export function applyHunks(
         error: {
           hunk: index,
           reason: "lines not found",
-          closest: closestLines(lines, given.oldLines),
+          closest: closestLines(lines, plain.value.oldLines),
         },
       };
     }

@@ -113,7 +113,7 @@ type PolicyRule = {
 
 const POLICY_RULES: readonly PolicyRule[] = [
   {
-    text: "Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.",
+    text: "Read before you change a file. Read it with read_file in this session, at least the part you will change, and copy oldString from what read_file returned, without the line numbers: only read_file counts as a read. A change to a file you haven't read that way, or that changed since, is refused, by write_file too. Never guess at a file's contents.",
     requires: ["edit_file"],
   },
   {

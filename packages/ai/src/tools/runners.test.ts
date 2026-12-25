@@ -34,12 +34,12 @@ describe("grep on a machine without ripgrep", () => {
 
     expect(matches).toEqual([
       {
-        path: join(workspace, "src/cart.ts"),
+        path: "src/cart.ts",
         line: 1,
         text: "const total = 1;",
       },
       {
-        path: join(workspace, "src/cart.ts"),
+        path: "src/cart.ts",
         line: 2,
         text: 'const url = "http://x:80"; // total',
       },

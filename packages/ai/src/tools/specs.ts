@@ -5,7 +5,9 @@ import {
   describeAnswer,
   describeDiagnostics,
   describeEdit,
+  describeGrep,
   describePatch,
+  describeRead,
   describeTask,
   describeTodos,
   describeWrite,
@@ -25,7 +27,9 @@ export const readFileInput = z.object({
     .int()
     .min(0)
     .optional()
-    .describe("Zero-based line number to start reading from."),
+    .describe(
+      "How many lines to skip before the first one: to start at line 245, pass 244.",
+    ),
   limit: z
     .number()
     .int()
@@ -37,9 +41,14 @@ export const readFileInput = z.object({
 });
 
 export const readFileOutput = z.object({
+  /** As in the file. The model gets it with line numbers. */
   content: z.string(),
   totalLines: z.number().int().min(0),
   truncated: z.boolean(),
+  /** From 1. Outputs from before line numbers don't have it. */
+  startLine: z.number().int().min(1).optional(),
+  /** `content` is only the start of one line. */
+  lineCut: z.boolean().optional(),
 });
 
 export type ReadFileInput = z.infer<typeof readFileInput>;
@@ -309,6 +318,15 @@ export const grepMatch = z.object({
 export const grepOutput = z.object({
   matches: z.array(grepMatch),
   truncated: z.boolean(),
+  /** Matches found but left out. Older outputs only say `truncated`. */
+  omitted: z
+    .object({
+      matches: z.number().int(),
+      fileCount: z.number().int(),
+      /** The files with the most of them. */
+      files: z.array(z.object({ path: z.string(), matches: z.number().int() })),
+    })
+    .optional(),
 });
 
 export type GrepInput = z.infer<typeof grepInput>;
@@ -626,9 +644,10 @@ export type TaskOutput = z.infer<typeof taskOutput>;
 export const toolSpecs = {
   read_file: {
     description:
-      "Read a text file inside the workspace. Defaults are intentionally small for token safety; use `offset` and `limit` to page through larger files.",
+      "Read a text file inside the workspace. Each line comes after its line number and a tab, which aren't part of the file: leave them out of edits. Defaults are intentionally small for token safety; use `offset` and `limit` to page through larger files.",
     inputSchema: readFileInput,
     outputSchema: readFileOutput,
+    toModelOutput: describeRead,
   },
   write_file: {
     description:
@@ -677,9 +696,10 @@ export const toolSpecs = {
   },
   grep: {
     description:
-      "Search for a regex pattern across files inside the workspace. Returns matching file paths, line numbers, and matched lines (capped).",
+      "Search for a regex pattern across files inside the workspace. Returns matched lines with their line numbers, by file. Long lines are cut, and a wide search is cut at about 4,000 tokens and says what was left out: narrow it with `path` and `glob`.",
     inputSchema: grepInput,
     outputSchema: grepOutput,
+    toModelOutput: describeGrep,
   },
   git_status: {
     description:
