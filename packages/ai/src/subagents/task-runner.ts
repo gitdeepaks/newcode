@@ -71,13 +71,14 @@ export function createTaskRunner({
     const changesSince = tools.some(canChangeFiles)
       ? checkpoints.watchChanges()
       : null;
+    const reads = createFileReads();
     const runTool = createGuardedRunTool({
       ...toolOptions,
       mode: getSubagentConfig(agent).mode,
       tools,
       askedBy: agent,
       checkpoints,
-      reads: createFileReads(),
+      reads,
       background,
     });
     try {
@@ -87,6 +88,7 @@ export function createTaskRunner({
         prompt,
         signal,
         transport: transportTo(sessionId),
+        onRequest: reads.startRequest,
         runTool: async (name, input, watch) => {
           refuseOutsideMode(getParent().mode, name);
           return runTool(name, input, watch);

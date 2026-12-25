@@ -1,4 +1,6 @@
+import { isToolUIPart, type UIMessage } from "ai";
 import { z } from "zod";
+import { withoutShownFiles } from "./tools/assert-seen";
 
 const emptyMessageSchema = z.object({ parts: z.array(z.unknown()).length(0) });
 
@@ -14,4 +16,20 @@ export function isEmptyMessage(message: unknown): boolean {
 /** Drops the empty messages that cancelled turns leave in a history. */
 export function withoutEmptyMessages<T>(messages: T[]): T[] {
   return messages.filter((message) => !isEmptyMessage(message));
+}
+
+/**
+ * A reply as it is stored. A refused edit gives the model the file, which the
+ * CLI keeps for as long as it runs. A session opened again starts with no
+ * file read, so it doesn't need the text (ADR-0018).
+ */
+export function toStoredReply<T extends UIMessage>(reply: T): T {
+  return {
+    ...reply,
+    parts: reply.parts.map((part) =>
+      isToolUIPart(part) && part.state === "output-error"
+        ? { ...part, errorText: withoutShownFiles(part.errorText) }
+        : part,
+    ),
+  };
 }

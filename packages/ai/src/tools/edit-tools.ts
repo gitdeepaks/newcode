@@ -3,10 +3,16 @@ import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import { applyEdits, type Edit, type EditError } from "../edits/edit-engine";
 import { describeChange } from "../edits/file-diff";
-import type { FileReads, StaleRead } from "../edits/file-reads";
+import type { FileReads } from "../edits/file-reads";
 import { hasLineNumbers } from "../edits/line-numbers";
-import { applyHunks, type HunkError, parsePatch } from "../edits/patch";
+import {
+  applyHunks,
+  type HunkError,
+  type PatchOperation,
+  parsePatch,
+} from "../edits/patch";
 import { resolveWithinWorkspace } from "../workspace";
+import { assertSeen } from "./assert-seen";
 import type { ToolOptions } from "./definition";
 import { changeFile, replaceFile } from "./file-writes";
 import type {
@@ -46,7 +52,7 @@ async function editInPlace(
   const abs = resolveWithinWorkspace(workspaceRoot, file);
   return changeFile(abs, async (realPath) => {
     const original = await fsReadFile(realPath, "utf8");
-    assertSeen(reads, realPath, original, file);
+    assertSeen(reads, [{ realPath, content: original, file }]);
     const applied = applyEdits(
       original,
       edits,
@@ -133,6 +139,8 @@ export async function applyPatch(
     return { abs, realPath };
   }
 
+  // All of them first, so that one refusal can show every file.
+  assertSeen(reads, await filesToChange(workspaceRoot, parsed.value));
   for (const operation of parsed.value) {
     switch (operation.kind) {
       case "add": {
@@ -157,7 +165,6 @@ export async function applyPatch(
       case "delete": {
         const abs = resolveWithinWorkspace(workspaceRoot, operation.path);
         const before = await mustRead(abs, operation.path);
-        assertSeen(reads, realPathOf(abs), before, operation.path);
         plan(operation.path, before, null);
         files.push({
           path: displayPath(workspaceRoot, abs),
@@ -169,7 +176,6 @@ export async function applyPatch(
       case "update": {
         const abs = resolveWithinWorkspace(workspaceRoot, operation.path);
         const before = await mustRead(abs, operation.path);
-        assertSeen(reads, realPathOf(abs), before, operation.path);
         const applied = applyHunks(before, operation.hunks);
         if (!applied.ok) {
           throw new Error(describeHunkError(applied.error, operation.path));
@@ -213,6 +219,26 @@ export async function applyPatch(
     await commit(file, reads);
   }
   return { files };
+}
+
+/** The files of a patch that exist and that it updates, moves or deletes. */
+async function filesToChange(
+  workspaceRoot: string,
+  operations: readonly PatchOperation[],
+) {
+  const files: Parameters<typeof assertSeen>[1][number][] = [];
+  for (const { kind, path: file } of operations) {
+    if (kind === "add") {
+      continue;
+    }
+    const abs = resolveWithinWorkspace(workspaceRoot, file);
+    files.push({
+      realPath: realPathOf(abs),
+      content: await mustRead(abs, file),
+      file,
+    });
+  }
+  return files;
 }
 
 /**
@@ -260,22 +286,6 @@ function describeHunkError(error: HunkError, file: string): string {
 
 // Shared -----------------------------------------------------------------------
 
-/**
- * Throws unless the model has read the file as it is now (ADR-0018). For
- * any tool that changes a file that exists.
- */
-export function assertSeen(
-  reads: FileReads | undefined,
-  realPath: string,
-  content: string,
-  file: string,
-): void {
-  const seen = reads?.check(realPath, content);
-  if (seen !== undefined && !seen.ok) {
-    throw new Error(staleMessage(seen.error, file));
-  }
-}
-
 /** Throws if a file's new content came with read_file's line numbers. */
 export function assertNoLineNumbers(
   content: string,
@@ -289,15 +299,6 @@ export function assertNoLineNumbers(
 
 function lineNumbersMessage(what: string): string {
   return `${what} starts with the line numbers of read_file, which aren't part of a file. Send it without them. If the file should have such numbers, write them with bash. Nothing was changed.`;
-}
-
-function staleMessage(reason: StaleRead, file: string): string {
-  switch (reason) {
-    case "unread":
-      return `Read ${file} with read_file before changing it. Nothing was changed.`;
-    case "changed":
-      return `${file} changed since you last read it, perhaps by the user. Read it again before changing it. Nothing was changed.`;
-  }
 }
 
 async function mustRead(abs: string, file: string): Promise<string> {

@@ -1,8 +1,15 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
 import type { Checks, CodingModelId, Mode } from "newcode-ai";
-import { validateCodingAgentMessages } from "newcode-ai/client";
+import {
+  createFileReads,
+  createRunTool,
+  validateCodingAgentMessages,
+} from "newcode-ai/client";
 import {
   cutOffToolCall,
   refusedRequest,
@@ -205,6 +212,60 @@ test("a turn of 5 round trips is charged once, for what all of them used", async
       },
     },
   ]);
+});
+
+/** What the CLI answers for an edit to a file that wasn't read. */
+async function refusedEdit(content: string): Promise<string> {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "newcode-chat-"));
+  try {
+    await Bun.write(join(workspaceRoot, "a.ts"), content);
+    const runTool = createRunTool({
+      workspaceRoot,
+      mode: "build",
+      sandbox: { isOn: false, reason: "tests" },
+      reads: createFileReads(),
+    });
+    const refused: unknown = await runTool("write_file", {
+      path: "a.ts",
+      content: "new",
+    }).catch((error: unknown) => error);
+    return refused instanceof Error ? refused.message : "";
+  } finally {
+    await rm(workspaceRoot, { recursive: true });
+  }
+}
+
+test("the model gets the file of a refused edit, and it isn't stored", async () => {
+  replies = [readsFile(1, 100, 10), says(100, 10)];
+  const replyId = await readReply(await chat([user("u1")]));
+  const input = { path: "a.ts", content: "new" };
+  const refused = {
+    type: "tool-write_file",
+    toolCallId: "call_1",
+    state: "output-error",
+    input,
+    errorText: await refusedEdit("the user's text"),
+  };
+
+  await readReply(
+    await chat([
+      user("u1"),
+      {
+        id: replyId,
+        role: "assistant",
+        parts: [{ type: "step-start" }, refused],
+      },
+    ]),
+  );
+
+  expect(lastRequest.messages).toContain("the user's text");
+  const { parts } = partsOf(await storedReply(replyId));
+  expect(parts).toContainEqual({
+    ...refused,
+    errorText:
+      "Read a.ts with read_file before changing it. Nothing was changed.",
+  });
+  expect(JSON.stringify(parts)).not.toContain("the user's text");
 });
 
 test("a turn that fails before the model answers costs nothing", async () => {

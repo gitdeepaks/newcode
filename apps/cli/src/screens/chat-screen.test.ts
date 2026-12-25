@@ -540,6 +540,37 @@ test("an edit copied with read_file's line numbers changes the file without them
   });
 }, 30_000);
 
+test("a refused edit gives the model the file, not the screen, and works when sent again", async () => {
+  await Bun.write(join(workspace, "a.ts"), "let a = 1;\nlet hidden = 2;\n");
+  const edit = (id: string) =>
+    toolCall(id, "edit_file", {
+      path: "a.ts",
+      oldString: "let a = 1;",
+      newString: "let a = 5;",
+    });
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Change a",
+    replies: [
+      // Both were written before the model had the file.
+      calls(edit("e1"), edit("e2")),
+      calls(edit("e3")),
+      says("Changed"),
+    ],
+    steps: [{ until: "Changed" }],
+  });
+
+  expect(exitCode).toBe(0);
+  const results = toolOutputsById(chatRequests);
+  expect(results.e1).toEndWith("a.ts\n1\tlet a = 1;\n2\tlet hidden = 2;\n3\t");
+  expect(results.e2).toContain("is in an earlier result of this step");
+  expect(results.e3).toMatchObject({ replacements: 1 });
+  expect(await Bun.file(join(workspace, "a.ts")).text()).toBe(
+    "let a = 5;\nlet hidden = 2;\n",
+  );
+  expect(output).toContain("Read a.ts with read_file before changing it");
+  expect(output).not.toContain("This is each file named below");
+}, 30_000);
+
 test("an edit to a file the user changed since the read is refused, and the change kept", async () => {
   await Bun.write(join(workspace, "a.ts"), "let a = 1;\n");
   const { output, exitCode } = await runSession({

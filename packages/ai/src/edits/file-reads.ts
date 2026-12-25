@@ -1,7 +1,10 @@
 import type { Result } from "./edit-engine";
 
-/** Why an edit must wait for the model to read the file again. */
-export type StaleRead = "unread" | "changed";
+/**
+ * Why an edit must wait: the model never read the file, it changed since, or
+ * the model is being shown it but made this call before it could see it.
+ */
+export type StaleRead = "unread" | "changed" | "shown";
 
 /**
  * What the model has seen of each file in a Session: what it read, and what
@@ -16,25 +19,48 @@ export type StaleRead = "unread" | "changed";
 export type FileReads = {
   /** The model has seen the file, by its real path, as `content`. */
   saw(realPath: string, content: string): void;
+  /**
+   * A refusal gives the model the file. That counts as read only from its
+   * next request on: other calls of the same step were made without it.
+   */
+  show(realPath: string, content: string): void;
+  /** The model is about to be sent the results so far. */
+  startRequest(): void;
   forget(realPath: string): void;
   check(realPath: string, content: string): Result<undefined, StaleRead>;
 };
 
 export function createFileReads(): FileReads {
   const seen = new Map<string, bigint | number>();
+  const shown = new Map<string, bigint | number>();
   return {
     saw(realPath, content) {
+      shown.delete(realPath);
       seen.set(realPath, Bun.hash(content));
     },
+    show(realPath, content) {
+      shown.set(realPath, Bun.hash(content));
+    },
+    startRequest() {
+      for (const [realPath, hash] of shown) {
+        seen.set(realPath, hash);
+      }
+      shown.clear();
+    },
     forget(realPath) {
+      shown.delete(realPath);
       seen.delete(realPath);
     },
     check(realPath, content) {
+      const hash = Bun.hash(content);
+      if (shown.get(realPath) === hash) {
+        return { ok: false, error: "shown" };
+      }
       const known = seen.get(realPath);
       if (known === undefined) {
         return { ok: false, error: "unread" };
       }
-      return known === Bun.hash(content)
+      return known === hash
         ? { ok: true, value: undefined }
         : { ok: false, error: "changed" };
     },

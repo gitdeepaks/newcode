@@ -85,6 +85,7 @@ export function useChatSession({
       readClaudeMd: configService.readsClaudeMd(),
     }),
   );
+  const reads = useFileReads(sessionId);
   const transport = useMemo(() => {
     const runsChecks = areChecksAllowed();
     return new DefaultChatTransport<CodingAgentUIMessage>({
@@ -92,15 +93,18 @@ export function useChatSession({
       // `useChat` keeps one Chat instance for a stable id, so transport
       // changes alone do not replace the underlying transport. Resolve the
       // body lazily so each request sees the latest mode and model.
-      body: async () => ({
-        ...latestRef.current,
-        projectContext: await projectContext,
-        runsChecks,
-        runsSubagents: true,
-      }),
+      body: async () => {
+        reads.startRequest();
+        return {
+          ...latestRef.current,
+          projectContext: await projectContext,
+          runsChecks,
+          runsSubagents: true,
+        };
+      },
       headers: getAuthHeaders,
     });
-  }, [sessionId, projectContext]);
+  }, [sessionId, projectContext, reads]);
 
   const undo = useUndo(sessionId);
   const { checkpoints, refreshTurns } = undo;
@@ -109,7 +113,6 @@ export function useChatSession({
     checkpoints,
   );
   const permissions = usePermissions(sessionId);
-  const reads = useFileReads(sessionId);
   const askUser = useAskUser();
   // Outlives a change of mode, which makes `onToolCall` again.
   const [schedule] = useState(() => createCallSchedule());

@@ -35,6 +35,7 @@ import {
   taskInput,
   taskOutput,
   todoWriteOutput,
+  withoutShownFiles,
   writeFileInput,
   writeFileOutput,
 } from "newcode-ai";
@@ -70,7 +71,7 @@ export function formatToolSummary({
     if (errorText?.startsWith("Not run.")) {
       return `[tool: ${name}] ${action}: ${errorText.split("\n")[0]}`;
     }
-    return `[tool: ${name}] ${action} failed: ${errorText || "Unknown error"}`;
+    return `[tool: ${name}] ${action} failed: ${withoutShownFiles(errorText ?? "") || "Unknown error"}`;
   }
 
   return `[tool: ${name}] ${formatToolResult(name, input, output)}`;

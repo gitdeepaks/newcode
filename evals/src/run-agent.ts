@@ -268,11 +268,12 @@ async function runTurns({
     questions: [],
     editCases: [],
   };
+  const reads = createFileReads();
   const guardedRunTool = createGuardedRunTool({
     workspaceRoot: workDir,
     mode: task.mode,
     sandbox,
-    reads: createFileReads(),
+    reads,
     background,
     diagnostics,
     checkpoints,
@@ -329,6 +330,7 @@ async function runTurns({
       }
     }
 
+    reads.startRequest();
     const attempt = await streamWithRetry(
       agent,
       buildModelContext({ messages: history, model, compaction, budgetTokens }),
