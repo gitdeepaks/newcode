@@ -43,6 +43,23 @@ After the release, the installed `v0.7.2` opened a session made with `v0.7.1`,
 with an old refusal in it, and went on with it. The test sessions are deleted.
 All of this cost about $0.05.
 
+**The checks left open by that release**, also on 2026-12-25, with the installed
+`v0.7.2` against production (GPT-6 Luna unless named; $0.03 in all):
+
+- **A file the user changed after the agent read it: pass.** The edit was
+  refused, the user's line stayed, and the next edit kept it. Told to make "one
+  call, then stop", Luna stopped after the refusal and said why. With a plain
+  request, 3 of 3 runs changed the file and kept the line.
+- **A large file that wasn't read (200 lines): pass.** The refusal said to use
+  `read_file` and had no text: the input grew by 222 tokens. The model then read
+  the file and made the edit.
+- **Claude Sonnet 5.5: pass**, in one run. Its refused edit was sent again at
+  once, without a `read_file`.
+- **Typing while a chat opens: fail.** 88 keys without a pause: after an empty
+  Enter, 1 of 3 runs lost a key; after a first message, 2 of 2 lost 38 to 40.
+  Fixed in PR #79 (`fix/keys-lost-while-chat-opens`), open for review: 9 of 9
+  runs kept all keys, against production.
+
 - Built, reviewed and tested, not merged. Two stacked branches, each with a PR:
   1. `feat/day-11-subagents` (from `master`): the database, the `task` tool,
      the server. No model gets `task` with only this one.
@@ -195,7 +212,13 @@ All of this cost about $0.05.
     until the chat was there, so they had no focus. They now take text, and show
     "opening…" until Enter works. In a real terminal, with a server that took
     1.4 s, 88 keys typed without a pause were all kept in 3 of 3 runs; before,
-    30 were.
+    30 were. **Not all of it:** `v0.7.2` still lost keys against production (see
+    the top); PR #79 fixes the rest. The prompt still takes no text while a
+    reply runs, so keys typed after the reply starts are lost. That is as
+    designed, and to decide.
+12. **A suggested prompt can show the model's thinking.** Seen once on GPT-6
+    Luna: "We need answer exactly one useful next user prompt under 160 chars
+    based coding convo…". Not looked into.
 
 ## Suggested skills
 
