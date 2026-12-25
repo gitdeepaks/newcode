@@ -68,7 +68,13 @@ export { RETRY_POLICY, type RetryClock } from "./provider-retry";
 export { toChatError } from "./to-chat-error";
 
 const RECOMMENDED_NEXT_PROMPT_SYSTEM =
-  "Given this coding conversation, suggest exactly one useful next user prompt. Return only the prompt text. Keep it under 160 characters.";
+  "You write the message that the user of a coding session is likely to send next. You are not the assistant in that session, and you don't answer it.";
+const MAX_SUGGESTION_CHARS = 160;
+/**
+ * Comes after the session. With only instructions before it, the model often
+ * went on as the assistant.
+ */
+const RECOMMENDED_NEXT_PROMPT_REQUEST = `The session so far is above. Write the user's next message: one request or question to the assistant, in the user's words, about the work above. At most ${MAX_SUGGESTION_CHARS} characters. Write only the message, without quotes or an explanation.`;
 /** The longest suggestion, in tokens. */
 export const SUGGESTION_REPLY_TOKENS = 600;
 const RECOMMENDED_NEXT_PROMPT_MODEL_ID = "gpt-6-luna" satisfies CodingModelId;
@@ -238,17 +244,19 @@ export const suggestionModel = getCodingModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID);
 export async function generateRecommendedNextPrompt({
   messages,
   abortSignal,
+  fetch,
 }: {
   messages: ModelMessage[];
   abortSignal: AbortSignal;
+  fetch?: typeof globalThis.fetch;
 }): Promise<{ prompt: string; usage: TokenUsage }> {
   const result = await generateText({
-    model: createCodingLanguageModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID),
+    model: createCodingLanguageModel(RECOMMENDED_NEXT_PROMPT_MODEL_ID, fetch),
     system: RECOMMENDED_NEXT_PROMPT_SYSTEM,
-    messages: buildModelContext({
-      messages,
-      model: suggestionModel,
-    }),
+    messages: [
+      ...buildModelContext({ messages, model: suggestionModel }),
+      { role: "user", content: RECOMMENDED_NEXT_PROMPT_REQUEST },
+    ],
     maxOutputTokens: SUGGESTION_REPLY_TOKENS,
     maxRetries: 0,
     abortSignal,
@@ -257,8 +265,9 @@ export async function generateRecommendedNextPrompt({
     providerOptions: openaiReasoning("none"),
   });
 
+  const prompt = toRecommendedNextPrompt(result);
   return {
-    prompt: toRecommendedNextPrompt(result),
+    prompt: lastReplyText(messages).includes(prompt) ? "" : prompt,
     usage: toTokenUsage(result.usage, suggestionModel),
   };
 }
@@ -317,9 +326,27 @@ export function toSessionTitle({
     : "";
 }
 
+function lastReplyText(messages: readonly ModelMessage[]): string {
+  const content = messages.findLast(
+    ({ role }) => role === "assistant",
+  )?.content;
+  if (content === undefined || typeof content === "string") {
+    return content ?? "";
+  }
+  return content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n");
+}
+
+/** Talk about the task of suggesting, or an answer from the assistant. */
+const NOT_FROM_THE_USER =
+  /\bnext (user )?(prompt|message)\b|^suggest(ion|ed)?\b.{0,20}:|^I(['’](ve|ll)| can(['’]t|not)?)\b/i;
+
 /**
- * The placeholder text to show for a generated suggestion. A suggestion cut
- * off by the token limit is half a sentence, so it is dropped rather than shown.
+ * The placeholder text to show for a generated suggestion, or none: a wrong
+ * one is worse. One cut off by the token limit is half a sentence. Without
+ * reasoning, the model sometimes thinks in its answer, which is then long or
+ * talks about the prompt it was asked for.
  */
 export function toRecommendedNextPrompt({
   text,
@@ -328,7 +355,13 @@ export function toRecommendedNextPrompt({
   text: string;
   finishReason: FinishReason;
 }) {
-  return finishReason === "stop" ? text.trim() : "";
+  const suggestion = text.trim();
+  return finishReason !== "stop" ||
+    suggestion.length > MAX_SUGGESTION_CHARS ||
+    suggestion.includes("\n") ||
+    NOT_FROM_THE_USER.test(suggestion)
+    ? ""
+    : suggestion;
 }
 
 // Message history spans modes, so the UI message type needs the full coding

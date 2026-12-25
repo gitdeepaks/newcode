@@ -54,6 +54,27 @@ export function anthropicMessage(text = "ok"): Response {
   });
 }
 
+/** A successful OpenAI Responses API reply with one text. */
+export function openaiResponse(text: string): Response {
+  return Response.json({
+    id: "resp_test",
+    object: "response",
+    created_at: 0,
+    model: "gpt-6-luna",
+    status: "completed",
+    output: [
+      {
+        id: "msg_test",
+        type: "message",
+        role: "assistant",
+        status: "completed",
+        content: [{ type: "output_text", text, annotations: [] }],
+      },
+    ],
+    usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+  });
+}
+
 /** An Anthropic API error reply. */
 export function anthropicError(
   status: number,
