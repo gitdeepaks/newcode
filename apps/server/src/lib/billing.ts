@@ -345,26 +345,23 @@ type PendingCharge = z.infer<typeof pendingChargeSchema>;
  * Each event is saved before it is sent, and cleared once Polar has it. So
  * charges that overlap, or that follow a crash or a lost answer, all send the
  * same event, which Polar counts once. Usage that arrives meanwhile gets the
- * next event. A failed send is logged and left for {@link chargeEarlierTurns}.
+ * next event. A failure is logged and left for {@link chargeEarlierTurns}.
  */
 export async function chargeTurn(turnId: string): Promise<void> {
-  let charge = await savePendingCharge(turnId);
-  while (charge !== null) {
-    try {
+  try {
+    let charge = await nextCharge(turnId);
+    while (charge !== null) {
       await getPaymentsService().ingestUsage(charge.event);
-    } catch (error) {
-      await logFailedCharge(turnId, error);
-      return;
+      await settleCharge(turnId, charge);
+      charge = await nextCharge(turnId);
     }
-    await settleCharge(turnId, charge);
-    charge = await savePendingCharge(turnId);
+  } catch (error) {
+    await logFailedCharge(turnId, error);
   }
 }
 
-/** The event to send next, the saved one first; null if nothing is new. */
-async function savePendingCharge(
-  turnId: string,
-): Promise<PendingCharge | null> {
+/** The saved charge, or else a new one, now saved; null if nothing is new. */
+async function nextCharge(turnId: string): Promise<PendingCharge | null> {
   return prisma.$transaction(async (db) => {
     // So the credits are for exactly these records, and only one is saved.
     await lockTurn(db, turnId);
@@ -423,7 +420,8 @@ async function savePendingCharge(
     };
     await db.turn.update({
       where: { id: turnId },
-      data: { pendingCharge: charge },
+      // The turn itself isn't active again, so it stays as abandoned as it was.
+      data: { pendingCharge: charge, updatedAt: turn.updatedAt },
     });
     return charge;
   });
@@ -456,13 +454,16 @@ async function settleCharge(
 
 async function logFailedCharge(turnId: string, error: unknown): Promise<void> {
   const message = error instanceof Error ? error.message : String(error);
-  const { sessionId } = await prisma.turn.findUniqueOrThrow({
+  const turn = await prisma.turn.findUnique({
     where: { id: turnId },
     select: { sessionId: true },
   });
+  if (turn === null) {
+    return;
+  }
   await prisma.sessionEvent.create({
     data: {
-      sessionId,
+      sessionId: turn.sessionId,
       kind: SessionEventKind.stream_error,
       payload: { message, source: "usage_ingestion" },
     },
