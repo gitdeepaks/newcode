@@ -7,6 +7,15 @@ here.
 
 ## State
 
+**Update, 2026-12-25: released as `v0.7.0`**, by the steps below. The migration
+is applied to production, and PRs #64 (`0fa9eb2`) and #65 (`c5d8e47`) are
+merged. The Neon branch `before-v0.7.0` is the restore point, with auto-delete
+set to Never. The CLI built from `master` was tried against production on GPT-6
+Luna: three explores ran at the same time and all finished, in one run (136
+seconds, 6 credits), and Esc stopped three more. Each of the five turns was
+charged once. A first try failed because the Mac went to sleep (open item 8).
+The rest of this section is from the day before.
+
 - Built, reviewed and tested, not merged. Two stacked branches, each with a PR:
   1. `feat/day-11-subagents` (from `master`): the database, the `task` tool,
      the server. No model gets `task` with only this one.
@@ -80,9 +89,8 @@ here.
 - The real CLI against the real server, on a throwaway Postgres 17 with a
   scripted model: results, billing (one charge per Turn) and Esc.
 - **Not tested**: a real `general` turn to its end, a model choosing `general` by
-  itself, three explores at once on a real model; the
-  migration on a copy of production's data; real Polar and Clerk; Linux; a click
-  on a card (the list, `/subagents`, is tested).
+  itself; the migration on a copy of production's data; real payments; Linux; a
+  click on a card (the list, `/subagents`, is tested).
 
 ## Open
 
@@ -112,7 +120,12 @@ here.
    parallel requests (in the ADR, accepted).
 7. **Results are lost** if the CLI is closed after Esc and before the next
    message (in the ADR, accepted).
-8. Open from Day 10: its list, with the flaky test helper (9) first.
+8. **Keep the computer awake while a turn runs**, for example with `caffeinate`
+   on macOS. Not built. On 2026-12-25 the Mac went to sleep while three explores
+   worked: all three failed with "The request to the server failed", and the
+   parent did the search itself (647 seconds and 10 credits, against 136 and 6
+   on the second try). The server had finished its side.
+9. Open from Day 10: its list, with the flaky test helper (9) first.
 
 ## Suggested skills
 
