@@ -4,19 +4,31 @@ import { z } from "zod";
 import { type CodingModelId, getCodingModel } from "./models";
 import {
   createCodingAgent,
+  generateRecommendedNextPrompt,
   getCodingProviderOptions,
   toRecommendedNextPrompt,
   toSessionTitle,
 } from "./server";
-import { anthropicMessage, scriptedFetch } from "./testing/fake-provider";
+import {
+  anthropicMessage,
+  openaiResponse,
+  scriptedFetch,
+} from "./testing/fake-provider";
 
 // The provider checks for a key before it calls fetch; the fake provider
 // never sends it anywhere.
 const savedAnthropicKey = process.env.ANTHROPIC_API_KEY;
+const savedOpenAIKey = process.env.OPENAI_API_KEY;
 beforeAll(() => {
+  process.env.OPENAI_API_KEY = "test-key";
   process.env.ANTHROPIC_API_KEY = "test-key";
 });
 afterAll(() => {
+  if (savedOpenAIKey === undefined) {
+    delete process.env.OPENAI_API_KEY;
+  } else {
+    process.env.OPENAI_API_KEY = savedOpenAIKey;
+  }
   if (savedAnthropicKey === undefined) {
     delete process.env.ANTHROPIC_API_KEY;
   } else {
@@ -238,7 +250,82 @@ describe("getCodingProviderOptions", () => {
   });
 });
 
+describe("generateRecommendedNextPrompt", () => {
+  const session: ModelMessage[] = [
+    { role: "user", content: "Change limit to 11 in box.ts" },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: "Changed limit to 11 in box.ts and verified it.",
+        },
+      ],
+    },
+  ];
+  const suggest = (text: string) => {
+    const { fetch, requests } = scriptedFetch([() => openaiResponse(text)]);
+    const suggested = generateRecommendedNextPrompt({
+      messages: session,
+      abortSignal: AbortSignal.timeout(5_000),
+      fetch,
+    });
+    return { suggested, requests };
+  };
+
+  // Before the session, the model went on with it as the assistant.
+  test("asks after the session, for what the user would write", async () => {
+    const { suggested, requests } = suggest("Add a test for limit.");
+
+    expect((await suggested).prompt).toBe("Add a test for limit.");
+    const { input } = z
+      .object({
+        input: z.array(
+          z.looseObject({ role: z.string(), content: z.unknown() }),
+        ),
+      })
+      .parse(JSON.parse(requests[0]?.body ?? ""));
+    expect(input.at(-1)?.role).toBe("user");
+    expect(JSON.stringify(input.at(-1))).toContain(
+      "Write the user's next message",
+    );
+  });
+
+  test("drops the last reply, written again", async () => {
+    const { suggested } = suggest("Changed limit to 11 in box.ts");
+
+    expect((await suggested).prompt).toBe("");
+  });
+});
+
 describe("toRecommendedNextPrompt", () => {
+  // All of them written by GPT-6 Luna, which thinks in its answer when it
+  // can't think before it.
+  test.each([
+    'We need answer exactly one useful next user prompt under 160 chars based coding convo. Suggest prompt likely ask run tests? Must only prompt text. Maybe "Please run the relevant tests and report whether they pass." Useful next.',
+    "Please suggest exactly one useful next user prompt, under 160 characters.",
+    "Please suggest exactly one useful next prompt related to box.ts, under 160 characters.",
+    "The assistant updated `limit` in `box.ts`. A useful next prompt: **“Verify that `limit` is 11.”**",
+    "Suggest: “Please verify that `box.ts` has `limit` set to `11`.”",
+    "I’ve already changed `limit` to `11` in `box.ts`.",
+    "I’ll check `box.ts` and update `limit` to `11` if needed.",
+    "I can’t proceed without reading the current files first.",
+    "Read box.ts.\n\nThen confirm that limit is 11.",
+    `Please check ${"every file and ".repeat(12)}the tests.`,
+  ])("drops what isn't a message the user would send: %s", (text) => {
+    expect(toRecommendedNextPrompt({ text, finishReason: "stop" })).toBe("");
+  });
+
+  test.each([
+    "Please run the relevant tests to verify the `limit` change.",
+    "Suggest a better name for `calcTotal`.",
+    "Can you show the diff for box.ts?",
+    "Change the system prompt so that it asks for JSON.",
+    "I want the limit to come from the config instead.",
+  ])("keeps a message the user could send: %s", (text) => {
+    expect(toRecommendedNextPrompt({ text, finishReason: "stop" })).toBe(text);
+  });
+
   test("returns the trimmed suggestion when the model finished normally", () => {
     expect(
       toRecommendedNextPrompt({
