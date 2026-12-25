@@ -8,7 +8,8 @@ import { router } from "../routes/router";
  * Runs the real app without a terminal: opens a session and takes `STEPS` one
  * by one. Each waits for the screen to show `until`, and no longer to show
  * `gone`. Then it waits for a text field to take input, types `input` and
- * presses enter; an empty `input` only presses it, at once. `typeAhead` is
+ * presses enter; an empty `input` only presses it, at once. `enters` presses it
+ * that many times, with no render between. `typeAhead` is
  * typed at once, whether or not a field takes it. `typeOn` is typed key by key,
  * without a pause, while a chat opens. `keys` are pressed instead, one after
  * the other, `quit` closes the app as Ctrl+C does, and `crash` ends
@@ -38,6 +39,7 @@ const { prompt, steps } = z
       z.object({
         until: z.string(),
         input: z.string().optional(),
+        enters: z.number().optional(),
         typeAhead: z.string().optional(),
         typeOn: z.string().optional(),
         gone: z.string().optional(),
@@ -167,6 +169,7 @@ for (const step of steps) {
   const {
     until,
     input,
+    enters = 1,
     typeAhead,
     typeOn,
     gone,
@@ -188,7 +191,12 @@ for (const step of steps) {
     }
     await act(() => screen.mockInput.typeText(input));
     await act(() => Bun.sleep(100));
-    await act(async () => screen.mockInput.pressEnter());
+    // One `act`, so React renders only after the last.
+    await act(async () => {
+      for (let count = 0; count < enters; count += 1) {
+        screen.mockInput.pressEnter();
+      }
+    });
   }
   if (typeAhead !== undefined) {
     await act(() => screen.mockInput.typeText(typeAhead));

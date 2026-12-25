@@ -94,6 +94,7 @@ type ScriptedReply =
 type Step = {
   until: string;
   input?: string;
+  enters?: number;
   typeAhead?: string;
   typeOn?: string;
   gone?: string;
@@ -1423,6 +1424,56 @@ test("no key is lost while a chat opens for a first message", async () => {
   expect(exitCode).toBe(0);
   expect(chatRequests[0]).toContain('"Hello"');
   expect(chatRequests[1]).toContain(`"${KEYS}!"`);
+}, 30_000);
+
+test.each([
+  ["nothing typed", ""],
+  ["a message", "Fix the login"],
+])(
+  "enter pressed twice at once opens one chat: %s",
+  async (_, input) => {
+    const { exitCode, chatRequests, startedSessions } = await runSession({
+      prompt: null,
+      replies: [says("Hello back"), says("And again")],
+      opensAfterMs: 300,
+      steps: [
+        { until: "Press Enter to open chat", input, enters: 2 },
+        input === ""
+          ? { until: "Send a message", gone: "opening…", input: "Hi" }
+          : { until: "Hello back", input: "Hi" },
+        { until: input === "" ? "Hello back" : "And again" },
+      ],
+    });
+
+    expect(exitCode).toBe(0);
+    expect(startedSessions).toBe(1);
+    expect(chatRequests).toHaveLength(input === "" ? 1 : 2);
+    expect(chatRequests[0]).toContain(`"${input === "" ? "Hi" : input}"`);
+  },
+  30_000,
+);
+
+test("after enter twice and a failed start, the message can be sent again", async () => {
+  const { exitCode, startedSessions } = await runSession({
+    prompt: null,
+    replies: [],
+    opensAfterMs: 300,
+    startsSessions: false,
+    steps: [
+      {
+        until: "Press Enter to open chat",
+        input: "Fix the login",
+        enters: 2,
+      },
+      { until: "Could not start a chat session", gone: "opening…" },
+      { until: "Fix the login", input: " bug" },
+      { until: "opening…" },
+      { until: "Fix the login bug", gone: "opening…" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(startedSessions).toBe(2);
 }, 30_000);
 
 test.each<[string, Step[]]>([

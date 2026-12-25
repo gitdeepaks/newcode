@@ -107,6 +107,10 @@ export function HomeScreen() {
   );
 
   const handleSubmitPrompt = async (prompt: string) => {
+    // A second Enter can come before the render that turns it off.
+    if (isOpeningRef.current) {
+      return;
+    }
     isOpeningRef.current = true;
     setOpening(true);
     typedAhead.keep("");
