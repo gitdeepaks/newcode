@@ -7,6 +7,8 @@
 
 ## 0. TL;DR
 
+> **Written 2026-12-08, before the sprint, and kept as history.** The four problems named in the first paragraph are fixed: see §1.4 (C1, C2, C5 and C7). §2.1 says what newcode has now.
+
 newcode has a good skeleton: typed Hono RPC, OpenTUI/React, AI SDK v7, a clean tool-spec registry, and a **cloud brain with local hands** (the agent runs on the server, tools run on the user's machine). opencode doesn't have that split. But the agent itself is badly held back today. It **forgets the task after about 6 tool calls**, **can't write more than about 1,000 tokens per step**, **runs `bash` and file writes with no approval**, and **bills 1 credit per HTTP round-trip, whatever the model**.
 
 **Since 2026-12-13, work follows the order in §5.1, not the day numbers.**
@@ -22,9 +24,11 @@ The first 15 days run in three weeks, and Day 16 is a capstone:
 
 ---
 
-## 1. Project notes: what exists today
+## 1. Project notes: what existed on 2026-12-08
 
 ### 1.1 Architecture
+
+> **History: as of 2026-12-08.** The split is the same today, but the tools, the config file and the billing in the drawing have changed. See the README, `AGENTS.md` and `docs/adr/`.
 
 ```
 ┌──────────────── apps/cli (OpenTUI + React 19) ────────────────┐
@@ -49,6 +53,8 @@ The first 15 days run in three weeks, and Day 16 is a capstone:
 
 ### 1.2 Inventory
 
+> **History: as of 2026-12-08, before the sprint.** It isn't updated, and its file and line numbers no longer match. For today, see §2.1 and the README.
+
 | Area           | State                                                                                                                                                                                           |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Size           | About 7.7k LOC of TS/TSX; both typechecks are clean (`check:server`, `check:cli`)                                                                                                               |
@@ -71,20 +77,22 @@ The first 15 days run in three weeks, and Day 16 is a capstone:
 
 ### 1.4 Critical defects found (fix first)
 
-| #   | Defect                                                                                                                | Where                                                  | Impact                                                                                                            |
-| --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| C1  | Context is cut to the **last 12 model messages**                                                                      | `apps/server/src/routes/chat.ts:45`                    | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop. **Seen in D1.5:** Sonnet fails `long-file` and `shapes-perimeter` by looping (input flat at about 3.3k tokens per request; on `long-file` the same `glob`/`read_file` calls at requests 3, 6, 9, 12; zero writes). The cause is `pruneMessages({ toolCalls: "before-last-2-messages" })`, not the 12-message window: with the window at 200 it still loops, and with tool-result pruning off it stops re-reading and starts writing |
-| C2  | **Workaround based on a premise current docs contradict.** `maxOutputTokens: 1024` for every model                     | `packages/ai/src/server.ts:89-93`                      | The cap truncates output (long files, long plans): 22 `length` stops on Haiku and 1 on Sonnet in the D1.5 baseline, and with C1's pruning off, Sonnet's `long-file` write was cut off on every attempt. The D1.5 429 check can't separate the theories: this account's tier is 10,000,000 input and 2,000,000 output tokens per minute (`anthropic-ratelimit-*-limit` headers), so no run came near a limit. Uncached input per round-trip remains the likely cause of 429s on a smaller tier (unconfirmed). Sonnet's 128,000 run fails the same way as its 1,024 run, because C1 stops it first |
-| C3  | **Deliberate workaround; refine.** `maxRetries: 0`                                                                    | `server.ts:94-97,117`                                  | Fails fast instead of blocking a turn for 3+ minutes on a 429 whose retry-after is about 100 s. The cost: transient 5xx and 529 overloaded errors also kill the turn |
-| C4  | Silent model aliasing (5.5/5.4 → 5.1)                                                                                 | `server.ts:39`                                         | Users pay for, and see, a model they aren't getting. A trust and legal risk                                       |
-| C5  | Flat `requireCredits(1)` and `credits: 1` **per HTTP round-trip**                                                     | `chat.ts:50,184`                                       | A 10-tool turn costs 10 credits on Nano and 10 on Pro. `minimumCredits` metadata is unused, so margins are random |
-| C6  | Placeholder suggestions call `gpt-6-luna` with no credit check                                                        | `chat.ts:258`                                          | Unmetered cost after every turn                                                                                   |
-| C7  | `bash`, `write_file` and `delete_file` run **with no approval**                                                       | `packages/ai/src/client.ts` → `runners.ts:510`         | One bad step can `rm -rf` or push. No undo exists                                                                 |
-| C8  | `bash` inherits the CLI's full env. In dev the CLI loads the root `.env` (DB URL, provider keys, Clerk/Polar secrets) | `apps/cli/package.json` `dev` script, `runners.ts:510` | The agent can `env` and stream secrets to the model                                                               |
-| C9  | Sonnet runs with `thinking: disabled`; no reasoning-effort control                                                    | `server.ts:65`                                         | Lower-quality coding on the flagship model                                                                        |
-| C10 | No AGENTS.md/CLAUDE.md loading and no environment block (OS, date, branch) in the system prompt                       | `packages/ai/src/instructions.ts`                      | The agent ignores project conventions                                                                             |
-| C11 | Debug commands `/info /success /warning /error` ship to users                                                         | `apps/cli/src/lib/prompt-commands.ts:50-62`            | Unprofessional                                                                                                    |
-| C12 | `chat-screen.tsx` is 583 lines and holds 15 refs plus 4 parallel Maps per message                                     | `apps/cli/src/screens/chat-screen.tsx`                 | Hard to extend; a shallow module. Message metadata belongs in UIMessage `metadata`                                |
+> **History: found on 2026-12-08, before the sprint.** The file and line numbers are from then. The "Now" column was checked against the code on 2026-12-25: all 12 are fixed, C9 with one part left.
+
+| #   | Defect                                                                                                                | Where                                                  | Impact                                                                                                            | Now |
+| --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | --- |
+| C1  | Context is cut to the **last 12 model messages**                                                                      | `apps/server/src/routes/chat.ts:45`                    | After about 6 tool calls the original user request falls out of context, so long tasks drift or loop. **Seen in D1.5:** Sonnet fails `long-file` and `shapes-perimeter` by looping (input flat at about 3.3k tokens per request; on `long-file` the same `glob`/`read_file` calls at requests 3, 6, 9, 12; zero writes). The cause is `pruneMessages({ toolCalls: "before-last-2-messages" })`, not the 12-message window: with the window at 200 it still loops, and with tool-result pruning off it stops re-reading and starts writing | **Fixed**, Day 2, PR #11: `buildModelContext` keeps the request and the current turn. Compaction followed on Day 4, PR #17 |
+| C2  | **Workaround based on a premise current docs contradict.** `maxOutputTokens: 1024` for every model                     | `packages/ai/src/server.ts:89-93`                      | The cap truncates output (long files, long plans): 22 `length` stops on Haiku and 1 on Sonnet in the D1.5 baseline, and with C1's pruning off, Sonnet's `long-file` write was cut off on every attempt. The D1.5 429 check can't separate the theories: this account's tier is 10,000,000 input and 2,000,000 output tokens per minute (`anthropic-ratelimit-*-limit` headers), so no run came near a limit. Uncached input per round-trip remains the likely cause of 429s on a smaller tier (unconfirmed). Sonnet's 128,000 run fails the same way as its 1,024 run, because C1 stops it first | **Fixed**, Day 2, PR #11: each model has its own `limits.maxOutputTokens`. Day 5's PR #24 also limits a reply to what the balance pays for |
+| C3  | **Deliberate workaround; refine.** `maxRetries: 0`                                                                    | `server.ts:94-97,117`                                  | Fails fast instead of blocking a turn for 3+ minutes on a 429 whose retry-after is about 100 s. The cost: transient 5xx and 529 overloaded errors also kill the turn | **Fixed**, Day 2, PR #11: the SDK's `maxRetries` stays 0, and `provider-retry.ts` retries up to 3 times after a 5xx or 529, and once after a short 429. Connection errors and timeouts: Day 4, PR #17 |
+| C4  | Silent model aliasing (5.5/5.4 → 5.1)                                                                                 | `server.ts:39`                                         | Users pay for, and see, a model they aren't getting. A trust and legal risk                                       | **Fixed**, Day 2, PR #11: every model is called by its own `apiModelId`. A retired model the user saved becomes its successor from the same provider, and the CLI shows the new name |
+| C5  | Flat `requireCredits(1)` and `credits: 1` **per HTTP round-trip**                                                     | `chat.ts:50,184`                                       | A 10-tool turn costs 10 credits on Nano and 10 on Pro. `minimumCredits` metadata is unused, so margins are random | **Fixed**, Day 5, PR #22: measured cost, charged once per turn. The 50% margin came in PR #24 |
+| C6  | Placeholder suggestions call `gpt-6-luna` with no credit check                                                        | `chat.ts:258`                                          | Unmetered cost after every turn                                                                                   | **Fixed**, Day 5, PR #22: a suggestion is checked against the credits and recorded. The session's next reply pays for it; without one it is never sent to Polar (`day-10.md`, open item 1) |
+| C7  | `bash`, `write_file` and `delete_file` run **with no approval**                                                       | `packages/ai/src/client.ts` → `runners.ts:510`         | One bad step can `rm -rf` or push. No undo exists                                                                 | **Fixed**: `/undo` in PR #30, questions before destructive commands on Day 6, PR #37, and the macOS sandbox in PR #42. By design (ADR-0016), file edits in the project still run without a question |
+| C8  | `bash` inherits the CLI's full env. In dev the CLI loads the root `.env` (DB URL, provider keys, Clerk/Polar secrets) | `apps/cli/package.json` `dev` script, `runners.ts:510` | The agent can `env` and stream secrets to the model                                                               | **Fixed**, Day 6, PR #37: commands see only the variables on a list (`shell-env.ts`) and the user's `passEnv`, and the CLI's `dev` script passes on only the CLI's settings |
+| C9  | Sonnet runs with `thinking: disabled`; no reasoning-effort control                                                    | `server.ts:65`                                         | Lower-quality coding on the flagship model                                                                        | **Fixed in part**, Day 2, PR #11: every model thinks, at medium effort. Users still can't choose the effort |
+| C10 | No AGENTS.md/CLAUDE.md loading and no environment block (OS, date, branch) in the system prompt                       | `packages/ai/src/instructions.ts`                      | The agent ignores project conventions                                                                             | **Fixed**, Day 3, PR #13: `discoverProjectContext` |
+| C11 | Debug commands `/info /success /warning /error` ship to users                                                         | `apps/cli/src/lib/prompt-commands.ts:50-62`            | Unprofessional                                                                                                    | **Fixed**, Day 10, PR #62: the commands are gone |
+| C12 | `chat-screen.tsx` is 583 lines and holds 15 refs plus 4 parallel Maps per message                                     | `apps/cli/src/screens/chat-screen.tsx`                 | Hard to extend; a shallow module. Message metadata belongs in UIMessage `metadata`                                | **Fixed**, Day 10, PR #62: the logic is in hooks, and message metadata is in the UIMessage. The file was under 250 lines then and is 300 now, after Day 11 |
 
 ---
 
@@ -96,39 +104,41 @@ Source: a read of `anomalyco/opencode` `dev` @ `dc1a644` (v2.4.6, 2026-12-08). A
 
 ### 2.1 Feature matrix
 
-| Capability                            | opencode V2                                                                                             | newcode today                                     | Closed on                              |
+The newcode column was checked against the code on **2026-12-25** (`c243865`, `v0.7.0`). The opencode column is a snapshot from 2026-12-08 and wasn't checked again. "Closed on" is the day the plan gave it.
+
+| Capability                            | opencode V2                                                                                             | newcode (2026-12-25) | Closed on                              |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
-| Agent loop                            | One persisted step per LLM call; crash-recovery claims; durable prompt inbox (steer/queue)              | Client-driven round-trips; 12-message window (C1) | D2 (inbox: backlog)                    |
-| Retries                               | 4 retries, jittered backoff, retry-after, resumes incomplete streams                                    | `maxRetries: 0`                                   | D2                                     |
-| Compaction                            | Structured rolling summary, background pre-compaction, tool-output head/tail spooling                   | None                                              | D4                                     |
-| Token/cost visibility                 | Sidebar context usage, `/usage`, `/stats`                                                               | Duration only                                     | D4                                     |
-| Billing                               | Zen/Go subscription gateway                                                                             | Flat 1 credit per round-trip (C5)                 | D5                                     |
-| Permissions                           | allow/ask/deny wildcard rules, last match wins, once/always/reject-with-feedback, MDM/enterprise policy | **None** (C7)                                     | D6                                     |
-| Snapshots / undo                      | Shadow git (**git projects only**), `/undo /redo /timeline`, revert staging                             | None                                              | D7 (works in non-git dirs too)         |
-| Edit tool                             | Exact match plus quote/whitespace fallbacks; Codex `*** Begin Patch`                                    | Exact match only                                  | D8                                     |
-| Diff viewer                           | Split/unified, file tree, hunk nav                                                                      | None                                              | D7/D8                                  |
-| Shell                                 | Background jobs, output spooled to file, persistent PTY pane                                            | Blocking, 60 s timeout, no streaming              | D9                                     |
-| **LSP diagnostics**                   | **None in V2** (TODO in `edit.ts:274`; V1 had it, so it is a regression)                                | None                                              | **D9 (a wedge)**                       |
-| Todo / question tools                 | Yes                                                                                                     | No                                                | D10                                    |
-| Sessions                              | Fork, rename, export/import, full-text `/find`, move across worktrees                                   | List and resume only                              | D10 (search: backlog)                  |
-| Subagents                             | Background jobs, follow-ups by sessionID, depth limit                                                   | No                                                | D11                                    |
-| Custom agents / commands              | Markdown in `.opencode/` **and `.claude/`, `.agents/`**; skills; goals; automations                     | 2 hard-coded modes                                | D12                                    |
-| System prompts                        | Per model family (anthropic, gpt…)                                                                      | One generic prompt                                | D3                                     |
-| AGENTS.md                             | Walks up; falls back to CLAUDE.md and `~/.claude/CLAUDE.md`                                             | None (C10)                                        | D3                                     |
-| MCP                                   | stdio plus HTTP/SSE, OAuth (DPoP), statuses, server instructions                                        | None                                              | D13                                    |
-| webfetch / websearch                  | Yes (Exa/Firecrawl/Parallel)                                                                            | No                                                | D13                                    |
-| Providers                             | 20+ plus OpenAI-compatible, models.dev, Copilot/ChatGPT OAuth                                           | Anthropic and OpenAI on our keys only             | D14                                    |
-| Local / offline                       | Local-first, BYOK                                                                                       | Requires our server, Postgres and Clerk           | D14                                    |
-| Headless                              | `opencode run` (rich flags), `serve`, in-process SDK, ACP                                               | None                                              | D15 (`serve`/SDK/ACP: backlog)         |
-| Install                               | Native binaries, `upgrade`, brew                                                                        | Requires Bun preinstalled                         | D15                                    |
-| Evals                                 | Simulation and http-recorder infra; no public scoreboard                                                | None                                              | D15                                    |
-| **Session sharing**                   | **Retired in V2** ("V2 has no sharing", #55716)                                                         | Sessions already server-side                      | **Backlog #5 (a wedge, cheap for us)** |
-| **GitHub agent**                      | **Not ported to V2**                                                                                    | None                                              | **Backlog #6 (a wedge)**               |
-| Images/PDF in prompt                  | Yes (clipboard paste)                                                                                   | No                                                | Backlog                                |
-| Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | Hard-coded keys                                   | Backlog                                |
-| Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | None                                              | Backlog                                |
-| Desktop / web / mobile pairing        | Yes                                                                                                     | No                                                | Backlog (not a priority)               |
-| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **0**                                             | D1 onward                              |
+| Agent loop                            | One persisted step per LLM call; crash-recovery claims; durable prompt inbox (steer/queue)              | **Yes.** The CLI drives the loop, and the model gets the whole turn within a token budget. Missing: a prompt inbox, and resuming a turn after a crash | D2 (inbox: backlog)                    |
+| Retries                               | 4 retries, jittered backoff, retry-after, resumes incomplete streams                                    | **Yes**, before a reply starts: up to 3 after a 5xx or 529, 1 after a short 429. Missing: resuming a reply that broke off | D2                                     |
+| Compaction                            | Structured rolling summary, background pre-compaction, tool-output head/tail spooling                   | **Yes.** Automatic and `/compact`, as a stored summary (ADR-0013). Long `bash` output keeps its start and end. Missing: compacting in the background | D4                                     |
+| Token/cost visibility                 | Sidebar context usage, `/usage`, `/stats`                                                               | **Yes.** Context, tokens and credits on screen, and `/usage` for the last week. Missing: statistics over longer times | D4                                     |
+| Billing                               | Zen/Go subscription gateway                                                                             | **Yes.** Measured cost, charged once per turn, and `/budget` (ADR-0005). Partial: the checkout is still in Polar's test mode | D5                                     |
+| Permissions                           | allow/ask/deny wildcard rules, last match wins, once/always/reject-with-feedback, MDM/enterprise policy | **Yes.** allow/ask/deny rules, last match wins, once/session/project/no with feedback, `/permissions`, `--yolo`; also an OS sandbox, on macOS only. Missing: company-wide policy | D6                                     |
+| Snapshots / undo                      | Shadow git (**git projects only**), `/undo /redo /timeline`, revert staging                             | **Yes**, also without a git project: `/undo`, `/redo`, `/revert`. Needs git installed. Missing: a timeline | D7 (works in non-git dirs too)         |
+| Edit tool                             | Exact match plus quote/whitespace fallbacks; Codex `*** Begin Patch`                                    | **Yes.** Tolerant matching, `multi_edit`, `apply_patch` for GPT models, and a file must be read first (ADR-0018) | D8                                     |
+| Diff viewer                           | Split/unified, file tree, hunk nav                                                                      | **Partial.** Unified diffs under each edit, and `/diff` for a turn. Missing: split view, file tree, jumping between hunks | D7/D8                                  |
+| Shell                                 | Background jobs, output spooled to file, persistent PTY pane                                            | **Partial.** Live output, Esc stops it, background commands, long output in a file. Missing: a persistent terminal pane | D9                                     |
+| **LSP diagnostics**                   | **None in V2** (TODO in `edit.ts:274`; V1 had it, so it is a regression)                                | **Yes, for TypeScript and JavaScript.** Errors come back with each edit, from `bun check` or `typescript-language-server` (ADR-0019). Missing: other languages | **D9 (a wedge)**                       |
+| Todo / question tools                 | Yes                                                                                                     | **Yes**, both. A model may skip the list on quick jobs | D10                                    |
+| Sessions                              | Fork, rename, export/import, full-text `/find`, move across worktrees                                   | **Partial.** Names, `/rename`, `/fork`, `/export`, delete. Missing: import, full-text search, moving between worktrees | D10 (search: backlog)                  |
+| Subagents                             | Background jobs, follow-ups by sessionID, depth limit                                                   | **Yes.** `explore`, up to 3 at once, and `general`, alone; one level deep, 10 a turn (ADR-0002). Missing: running in the background, follow-ups | D11                                    |
+| Custom agents / commands              | Markdown in `.opencode/` **and `.claude/`, `.agents/`**; skills; goals; automations                     | **No.** Build and Plan modes and two subagents, all built in | D12                                    |
+| System prompts                        | Per model family (anthropic, gpt…)                                                                      | **Partial.** One for Anthropic and one for OpenAI, with the same rules; not one per model | D3                                     |
+| AGENTS.md                             | Walks up; falls back to CLAUDE.md and `~/.claude/CLAUDE.md`                                             | **Yes.** From the git root down to the folder, with `CLAUDE.md` as the fallback. `~/.claude/CLAUDE.md` only if the user turns it on | D3                                     |
+| MCP                                   | stdio plus HTTP/SSE, OAuth (DPoP), statuses, server instructions                                        | **No** | D13                                    |
+| webfetch / websearch                  | Yes (Exa/Firecrawl/Parallel)                                                                            | **No** | D13                                    |
+| Providers                             | 20+ plus OpenAI-compatible, models.dev, Copilot/ChatGPT OAuth                                           | **Partial.** 7 models from Anthropic and OpenAI, on our keys only. The effort is fixed at medium | D14                                    |
+| Local / offline                       | Local-first, BYOK                                                                                       | **No.** It needs our server, Postgres and Clerk | D14                                    |
+| Headless                              | `opencode run` (rich flags), `serve`, in-process SDK, ACP                                               | **No** | D15 (`serve`/SDK/ACP: backlog)         |
+| Install                               | Native binaries, `upgrade`, brew                                                                        | **Partial.** One install command for macOS and Linux x64, but Bun has to be there. Missing: a binary of its own, `upgrade`, brew, Windows | D15                                    |
+| Evals                                 | Simulation and http-recorder infra; no public scoreboard                                                | **Partial.** 14 tasks, run by hand (`evals/`, `docs/results.md`). Missing: runs in CI, a public scoreboard | D15                                    |
+| **Session sharing**                   | **Retired in V2** ("V2 has no sharing", #55716)                                                         | **No.** Sessions are already on our server | **Backlog #5 (a wedge, cheap for us)** |
+| **GitHub agent**                      | **Not ported to V2**                                                                                    | **No** | **Backlog #6 (a wedge)**               |
+| Images/PDF in prompt                  | Yes (clipboard paste)                                                                                   | **No** | Backlog                                |
+| Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | **No.** Fixed keys, and a list of slash commands | Backlog                                |
+| Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | **No** | Backlog                                |
+| Desktop / web / mobile pairing        | Yes                                                                                                     | **No** | Backlog (not a priority)               |
+| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 1,722 tests in 91 files, in CI on every PR | D1 onward                              |
 
 ### 2.2 opencode's weak spots (from source and the issue tracker)
 
@@ -274,6 +284,8 @@ Not found on skills.sh for our stack: MCP client building, CLI release, evals. F
 - `newcode-route`: a new Hono route keeping the `AppType` chain, `zValidator`, typed errors and an `app.request()` test. Write it on D5.
 - `newcode-eval`: how to add an eval task and fixture. Write it on D15.
 
+Status on 2026-12-25: `newcode-tool` is written. `newcode-route` isn't, though Day 5 is over; `newcode-eval` is for Day 15.
+
 Each one encodes this repo's conventions, so the agent can't drift from them.
 
 ---
@@ -291,9 +303,9 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D6 🔥 ✅ | Permissions        | allow/ask/deny policy and approval dialog; env scrubbing                                 | C7 C8          |
 | D7 🔥 ✅ core | Checkpoints    | Shadow-git snapshots, `/undo` `/redo`, revert to message; launch-lite (deferred)         | C7             |
 | D8 ✅   | Edit engine          | Fuzzy-tolerant edits, `multi_edit`, diff view                                            | —              |
-| D9     | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
+| D9 ✅   | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10 ✅  | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
-| D11 🔥 | Subagents            | `task` tool with child sessions; parallel `explore`, `general` alone                     | —              |
+| D11 🔥 ✅ | Subagents            | `task` tool with child sessions; parallel `explore`, `general` alone                     | —              |
 | D12    | Agents and workflows | Markdown custom agents and commands; built-in grill/spec/tickets/tdd/review; verify gate | —              |
 | D13 🔥 | MCP and web          | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry                           | —              |
 | D14 🔥 | Local mode           | BYOK plus `DirectChatTransport` plus SQLite `SessionStore`                               | —              |
@@ -306,16 +318,24 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-1. **Code safety.** Built 2026-12-13 (`fix/code-safety`). The four decisions in `docs/handoffs/day-04.md`:
+**Status on 2026-12-25 (`v0.7.0`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. The next steps are in item 7.
+
+1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
    - the eval runner runs tools one at a time, like the CLI, and a test proves the CLI does;
    - `move-module` gets a typecheck script and a real Haiku 5.5 baseline.
-2. **`/undo`** (from Day 7). Built 2026-12-13 (`feat/undo`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. `/redo`, "revert to here" and `/diff` followed in PR #45 (`3be7231`, 2026-12-16), as ADR-0014 now says, and were released in `v0.4.0` (2026-12-16). Launch-lite (Day 7, item 5) is deferred, not done: backlog 19 must land before it.
-3. **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and built as it says.
-4. **Permissions** (Day 6). Complete: built 2026-12-14, and its acceptance demo passed by hand with `v0.3.0` on 2026-12-15, as decided in `docs/adr/0016-ask-before-what-cannot-be-undone.md`. Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
-5. **Release `v0.2.0`.** Published 2026-12-14. The notes are in `docs/releases/v0.2.0.md`.
-6. **An OS-level sandbox** for `bash` and Checks: `sandbox-exec` on macOS, bubblewrap on Linux. Next after the release, because today's permission checks read commands and aren't a sandbox (`day-06.md`, backlog 4). Decided in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`. macOS is built (`packages/ai/src/sandbox`) and released in `v0.3.0` (2026-12-15). Linux comes next and stays experimental until `git commit` and `git rebase` work inside bubblewrap; its warning on Ubuntu 24.04 must say how to allow `bwrap`, and a seccomp filter for abstract sockets is version 2. Commits and pushes go through `git_commit` and `git_push` (built); backlog: `git_fetch` and `git_pull` on the same pattern, so fetches over SSH work without leaving the sandbox (2026-12-15).
-7. **Then:**
+2. ✅ **`/undo`** (from Day 7). Built 2026-12-13 and merged in PR #30 (`de02713`), as decided in `docs/adr/0014-undo-a-turn-from-shadow-git-snapshots.md`. One command reverts every file the agent changed in a turn. `/redo`, "revert to here" and `/diff` followed in PR #45 (`3be7231`, 2026-12-16), as ADR-0014 now says, and were released in `v0.4.0` (2026-12-16). Launch-lite (Day 7, item 5) is deferred, not done. Backlog 19, which it waited for, landed in PR #57.
+3. ✅ **Honest "done"** (from Day 12, item 4, and `day-04.md`, backlog 4). A turn doesn't end after edits without a check, and the user sees what was verified, e.g. "Ran bun test: 12 passed. No typecheck script found." If nothing could be checked, it says so. An ADR first here too: decided in `docs/adr/0015-check-a-turn-before-calling-it-done.md`, and merged in PR #32 (`9f2be5f`, 2026-12-13).
+4. ✅ **Permissions** (Day 6). Complete: built 2026-12-14, and its acceptance demo passed by hand with `v0.3.0` on 2026-12-15, as decided in `docs/adr/0016-ask-before-what-cannot-be-undone.md`. Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
+5. ✅ **Release `v0.2.0`.** Published 2026-12-14. The notes are in `docs/releases/v0.2.0.md`.
+6. **An OS-level sandbox** (✅ macOS; Linux not built) for `bash` and Checks: `sandbox-exec` on macOS, bubblewrap on Linux. Next after the release, because today's permission checks read commands and aren't a sandbox (`day-06.md`, backlog 4). Decided in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`. macOS is built (`packages/ai/src/sandbox`) and released in `v0.3.0` (2026-12-15). Linux isn't built yet; once it is, it stays experimental until `git commit` and `git rebase` work inside bubblewrap; its warning on Ubuntu 24.04 must say how to allow `bwrap`, and a seccomp filter for abstract sockets is version 2. Commits and pushes go through `git_commit` and `git_push` (built); backlog: `git_fetch` and `git_pull` on the same pattern, so fetches over SSH work without leaving the sandbox (2026-12-15).
+7. **Next, in this order** (set 2026-12-25):
+   1. `fix/charge-turn-race`: two charges of one turn at once can lose usage (`day-11.md`, open item 1).
+   2. `feat/cli-version-and-awake`: `newcode --version`, and keeping a Mac awake while a turn runs (`day-11.md`, open item 8).
+   3. `test/flaky-cli-helper`: the CLI test helper that types too early (`day-10.md`, open item 9) and the diagnostics test that fails under load (`day-11.md`, open item 2).
+   4. Line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5).
+   5. Day 12.
+8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
    - a Windows test;
@@ -631,7 +651,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 >
 > - Items 1 to 4 delivered: the shadow-git store (`packages/ai/src/checkpoints`, `openCheckpoints`); snapshots around every tool call that can change files; `/undo`, `/redo`, and "revert to here" from a click on a message or `/revert`; `/diff` in OpenTUI's `<diff>` view. Clicking a message to revert was tried by hand in a real terminal on 2026-12-16.
 > - Differs from the plan (ADR-0014): the store lives in `packages/ai`, not the CLI; "revert to here" undoes files only, so the turn's messages stay and are marked, not removed; `/redo` works until the next message; the next message tells the model which turns and files were undone.
-> - **Item 5, launch-lite, is deferred, not done.** Backlog 19 (reading `~/.claude/CLAUDE.md` opt-in, off by default) must land before it.
+> - **Item 5, launch-lite, is deferred, not done.** Backlog 19 (reading `~/.claude/CLAUDE.md` opt-in, off by default) had to land before it, and did in PR #57 (2026-12-19).
 
 **Goal:** any agent change can be reverted in one keystroke, git repo or not.
 
@@ -744,7 +764,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ---
 
-### Day 11: Subagents 🔥
+### Day 11: Subagents 🔥 ✅ Complete
 
 > **Status: complete (2026-12-25).** Built 2026-12-24, merged to `master` in PRs #64 (`0fa9eb2`) and #65 (`c5d8e47`) and released in `v0.7.0` (2026-12-25). The acceptance below is met. It asked for three explores at first; the runs below used two, which was accepted. Before the release, three ran at the same time on GPT-6 Luna and all finished, in one run (136 seconds, 6 credits). Details in `docs/handoffs/day-11.md`. The decisions are in `docs/adr/0002-subagents-as-child-sessions.md`, which wins over this section. What changed from the first plan, and why:
 >
@@ -766,7 +786,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 6. **A progress card** for each subagent, and a way to open its session to read it.
 7. **A fix that this needs**: a reopened session with an unanswered tool call can be continued.
 
-**Not today:** `general` in parallel, stopping one subagent, following up with one, agents from Markdown files (Day 12), credit reservations (§5.1, item 7: one design for every turn).
+**Not today:** `general` in parallel, stopping one subagent, following up with one, agents from Markdown files (Day 12), credit reservations (§5.1, item 8: one design for every turn).
 
 **Seams and tests:** the scheduler; `runSubagent` with a fake transport; creating and running a child through the server's routes on the test database; the real CLI screen against a scripted server.
 
@@ -984,7 +1004,7 @@ Open product questions for you:
 
 ## 9. Scorecard (measure at the end of D16)
 
-| Metric                                      | Today (est.)                       | Target                     |
+| Metric                                      | On 2026-12-08 (est.)                       | Target                     |
 | ------------------------------------------- | ---------------------------------- | -------------------------- |
 | Tests                                       | 0                                  | ≥ 150, CI-enforced         |
 | Eval pass rate (10 tasks, Sonnet)           | D1.5 baseline in `docs/results.md` (5 tasks) | ≥ 70%            |
