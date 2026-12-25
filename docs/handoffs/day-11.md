@@ -140,12 +140,31 @@ deleted. They cost $0.0014 together, and the eval run $0.05.
    parent did the search itself (647 seconds and 10 credits, against 136 and 6
    on the second try). The server had finished its side.
 9. Open from Day 10: its list, without the flaky test helper (9), which is done.
-10. **The input grew since 2026-12-15.** On the 12 eval tasks that both full
-    Haiku runs have, input tokens went from 448,356 to 719,868. `move-module`
-    made 66 tool calls against 8, and `shapes-perimeter` 25 against 3, six of
-    them edits to files it hadn't read (ADR-0018). It is one run each, with
-    everything from Days 5 to 11 in between, so the cause isn't known. Running
-    the tasks on older commits would show it.
+10. **The input grew since 2026-12-15: the cause is known.** On the 12 eval tasks
+    that both full Haiku runs have, input tokens went from 448,356 to 719,868.
+    About 70% of the rise is the fixed part of each request (the system prompt
+    and the tools), and about 30% is more requests (63 to 73). The fixed part,
+    by Anthropic's token counter:
+
+    | After | Tokens | Added |
+    | --- | --- | --- |
+    | 2026-12-15 (`7d541e5`) | 3,967 | |
+    | The sandbox, `git_commit`, `git_push` (#42) | 4,619 | 652 |
+    | The edit engine, `multi_edit` (#51) | 5,220 | 601 |
+    | `diagnostics`, `bash_output`, long output (#53, #54) | 5,861 | 641 |
+    | `todo_write`, `question` (#62) | 6,697 | 836 |
+    | Line numbers, the `grep` limit (#71) | 6,787 | 90 |
+
+    The extra requests start at #51, whose rule to read before an edit
+    (ADR-0018) also refuses edits. In `shapes-perimeter`, the mean of 3 runs went
+    from 29,531 tokens before it to 55,715 after it (59,051 on `master`).
+    `move-module` depends on whether Haiku writes one script or reads and edits
+    each file, on every commit, so 3 runs don't show a cause there.
+    `perf/smaller-tool-schemas` takes 434 tokens of schema boilerplate out of
+    every request (6,787 to 6,353; with `task`, as users have it, 7,373 to 6,915).
+    To decide: a refused edit could give the file's
+    text in its answer, which would save a request, but changes ADR-0018.
+    The runs cost $0.30. The rest of the fixed part is tools that do something.
 11. **A message typed while a chat is still opening is lost.** It happened once,
     to a script that typed 3 s after Enter on the home screen.
 

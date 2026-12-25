@@ -1,4 +1,4 @@
-import { tool } from "ai";
+import { jsonSchema, tool, zodSchema } from "ai";
 import type { z } from "zod";
 import type { Diagnostics } from "../diagnostics/diagnostics";
 import type { FileReads } from "../edits/file-reads";
@@ -78,11 +78,35 @@ export type ToolRunner<TSpec extends ToolSpec> = (
   options?: ToolOptions,
 ) => Promise<ToolOutput<TSpec>>;
 
+/**
+ * A tool's input as the model gets it. The SDK's schema has its version and
+ * the largest safe integer, which say nothing to a model but are paid for in
+ * every request: about 430 tokens over the tools of Build mode.
+ */
+function inputSchemaFor<TInput>(schema: z.ZodType<TInput>) {
+  const { jsonSchema: full, validate } = zodSchema(schema);
+  return jsonSchema<TInput>(
+    async () => {
+      const sent: Awaited<typeof full> = JSON.parse(
+        JSON.stringify(await full, withoutBoilerplate),
+      );
+      return sent;
+    },
+    validate === undefined ? {} : { validate },
+  );
+}
+
+function withoutBoilerplate(key: string, value: unknown): unknown {
+  return key === "$schema" || value === Number.MAX_SAFE_INTEGER
+    ? undefined
+    : value;
+}
+
 export function defineAiTool<TSpec extends ToolSpec>(spec: TSpec) {
   const { description, inputSchema, outputSchema, providerOptions } = spec;
   return tool({
     description,
-    inputSchema,
+    inputSchema: inputSchemaFor(inputSchema),
     outputSchema,
     ...(providerOptions === undefined ? {} : { providerOptions }),
     ...(spec.toModelOutput === undefined
