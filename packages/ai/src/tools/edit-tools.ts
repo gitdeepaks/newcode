@@ -4,6 +4,7 @@ import { realPathOf } from "../checkpoints/tool-files";
 import { applyEdits, type Edit, type EditError } from "../edits/edit-engine";
 import { describeChange } from "../edits/file-diff";
 import type { FileReads, StaleRead } from "../edits/file-reads";
+import { hasLineNumbers } from "../edits/line-numbers";
 import { applyHunks, type HunkError, parsePatch } from "../edits/patch";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
@@ -139,6 +140,7 @@ export async function applyPatch(
             `${operation.path} already exists: update it with *** Update File instead. Nothing was changed.`,
           );
         }
+        assertNoLineNumbers(operation.content, null, operation.path);
         files.push({
           path: displayPath(workspaceRoot, abs),
           action: "added",
@@ -266,6 +268,19 @@ export function assertSeen(
   const seen = reads?.check(realPath, content);
   if (seen !== undefined && !seen.ok) {
     throw new Error(staleMessage(seen.error, file));
+  }
+}
+
+/** Throws if a file's new content came with read_file's line numbers. */
+export function assertNoLineNumbers(
+  content: string,
+  before: string | null,
+  file: string,
+): void {
+  if (hasLineNumbers(content, before)) {
+    throw new Error(
+      `The content for ${file} starts its lines with the line numbers of read_file, which aren't part of a file. Send it without them. If the file should have such numbers, write it with bash. Nothing was changed.`,
+    );
   }
 }
 

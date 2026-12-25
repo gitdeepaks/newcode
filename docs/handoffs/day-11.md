@@ -107,15 +107,15 @@ The rest of this section is from the day before.
    three subagents at once gave "bind message supplies 5 parameters, but
    prepared statement requires 4" on PGlite, and none on real Postgres in 8
    runs. Test parallel requests on a Postgres in Docker.
-4. **Does `grep` need a smaller output limit?** One wide `grep` put about 28,700
-   tokens into the conversation, and another took an explore to 80,000 and a
-   compaction. The limit is 500 matches (`GREP_MAX_MATCHES` in `runners.ts`),
-   whatever their length; `read_file` stops at 6 KB.
-5. **Some line numbers in the merged answer were wrong**, such as
-   `toAuthSession` at 221 instead of 245. In that run they were already wrong in
-   the explore's report, and the parent copied them. Still to find out: why. A
-   first suspect is that `read_file` returns text without line numbers, so the
-   model counts lines itself.
+4. **Done 2026-12-25** (`feat/read-lines-and-grep-limit`): `grep` stops at about
+   4,000 tokens, cuts long lines around the match, and says what it left out and
+   how to narrow the search. One wide `grep` on this repository went from 22,700
+   tokens (90,786 characters) to 4,000 (16,065), estimated at 4 characters a
+   token.
+5. **Done 2026-12-25** (the same branch): `read_file` gives the model line
+   numbers. Before, it counted lines itself, and some numbers in its answers
+   were wrong. Numbers copied into an edit are taken off (ADR-0018). Not tried
+   with a real model yet.
 6. **A server that is called directly** can go past a child's request limit with
    parallel requests (in the ADR, accepted).
 7. **Results are lost** if the CLI is closed after Esc and before the next

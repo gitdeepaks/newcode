@@ -11,6 +11,7 @@ import {
   splitLines,
   toLf,
 } from "./line-match";
+import { withoutCopiedNumbers, withoutStrayNumbers } from "./line-numbers";
 
 /** One replacement the model asks for. */
 export type Edit = {
@@ -62,7 +63,7 @@ export function applyEdits(
   let replacements = 0;
   const matchedBy: MatchedBy[] = [];
   for (const [index, edit] of edits.entries()) {
-    const applied = applyEdit(current, inEndings(edit, endings), index);
+    const applied = applyNumbered(current, inEndings(edit, endings), index);
     if (!applied.ok) {
       return applied;
     }
@@ -94,6 +95,39 @@ function inEndings(edit: Edit, endings: LineEndings): Edit {
         oldString: toLf(edit.oldString),
         newString: toLf(edit.newString),
       };
+}
+
+/** Applies an edit, without line numbers the model copied into it. */
+function applyNumbered(
+  content: string,
+  edit: Edit,
+  index: number,
+): Result<AppliedEdit, EditError> {
+  const lines = {
+    oldLines: edit.oldString.split("\n"),
+    newLines: edit.newString.split("\n"),
+  };
+  const newLines = withoutStrayNumbers(lines, content.split("\n"));
+  const asGiven = applyEdit(
+    content,
+    { ...edit, newString: newLines.join("\n") },
+    index,
+  );
+  if (asGiven.ok || asGiven.error.kind !== "not_found") {
+    return asGiven;
+  }
+  const plain = withoutCopiedNumbers(lines);
+  return plain === null
+    ? asGiven
+    : applyEdit(
+        content,
+        {
+          ...edit,
+          oldString: plain.oldLines.join("\n"),
+          newString: plain.newLines.join("\n"),
+        },
+        index,
+      );
 }
 
 type AppliedEdit = {

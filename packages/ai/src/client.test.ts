@@ -99,6 +99,7 @@ describe("read_file", () => {
       content: "a\nb\nc",
       totalLines: 3,
       truncated: false,
+      startLine: 1,
     });
   });
 
@@ -111,7 +112,12 @@ describe("read_file", () => {
       limit: 2,
     });
 
-    expect(output).toEqual({ content: "c\nd", totalLines: 5, truncated: true });
+    expect(output).toEqual({
+      content: "c\nd",
+      totalLines: 5,
+      truncated: true,
+      startLine: 3,
+    });
   });
 
   test("caps returned content at 6 KB", async () => {

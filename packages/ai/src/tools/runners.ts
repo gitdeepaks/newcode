@@ -11,8 +11,9 @@ import { realPathOf } from "../checkpoints/tool-files";
 import { describeChange } from "../edits/file-diff";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
-import { assertSeen, displayPath } from "./edit-tools";
+import { assertNoLineNumbers, assertSeen, displayPath } from "./edit-tools";
 import { changeFile, replaceFile } from "./file-writes";
+import { GREP_MAX_PER_FILE } from "./model-output";
 import { ripgrepPath } from "./ripgrep";
 import type {
   DeleteFileInput,
@@ -55,16 +56,28 @@ export async function readFile(
   const offset = input.offset ?? 0;
   const limit = input.limit ?? READ_DEFAULT_LIMIT;
 
-  const slice = lines.slice(offset, offset + limit);
-  let truncated = offset + limit < totalLines || offset > 0;
-  let content = slice.join("\n");
-
-  if (content.length > READ_MAX_BYTES) {
-    content = content.slice(0, READ_MAX_BYTES);
-    truncated = true;
+  const asked = lines.slice(offset, offset + limit);
+  const shown: string[] = [];
+  let size = 0;
+  for (const line of asked) {
+    size += line.length + 1;
+    if (size > READ_MAX_BYTES + 1) break;
+    shown.push(line);
+  }
+  // Between lines, unless the first alone is too long.
+  const [first] = asked;
+  const lineCut = shown.length === 0 && first !== undefined;
+  if (lineCut) {
+    shown.push(first.slice(0, READ_MAX_BYTES));
   }
 
-  return { content, totalLines, truncated };
+  return {
+    content: shown.join("\n"),
+    totalLines,
+    truncated: lineCut || offset > 0 || offset + shown.length < totalLines,
+    startLine: offset + 1,
+    ...(lineCut ? { lineCut } : {}),
+  };
 }
 
 // write_file -----------------------------------------------------------------
@@ -82,6 +95,7 @@ export async function writeFile(
     if (existing !== null) {
       assertSeen(reads, realPath, existing, input.path);
     }
+    assertNoLineNumbers(input.content, existing, input.path);
     await replaceFile(realPath, input.content);
     reads?.saw(realPath, input.content);
     return existing;
@@ -305,7 +319,11 @@ function toWorkspaceRelativePath(
 
 // grep -----------------------------------------------------------------------
 
-const GREP_MAX_MATCHES = 500;
+/** In all, about 4,000 tokens: the output stays in the conversation. */
+const GREP_MAX_CHARS = 16_000;
+const GREP_MAX_LINE_CHARS = 200;
+/** Files named among those whose matches are left out. */
+const GREP_NAMED_FILES = 10;
 
 export async function grep(
   workspaceRoot: string,
@@ -317,11 +335,14 @@ export async function grep(
 
   const args = [
     "--line-number",
+    "--column",
     "--no-heading",
     // Left out by default when the target is a single file.
     "--with-filename",
+    "--null",
     "--color=never",
-    "--max-count=50",
+    // One more than is given, to know that there are more.
+    `--max-count=${GREP_MAX_PER_FILE + 1}`,
   ];
   if (input.caseInsensitive) args.push("--ignore-case");
   if (input.glob) args.push("--glob", input.glob);
@@ -345,31 +366,85 @@ export async function grep(
   }
 
   const matches: GrepOutput["matches"] = [];
-  let truncated = false;
+  const perFile = new Map<string, number>();
+  const leftOut = new Map<string, number>();
+  const cappedFiles: string[] = [];
+  let size = 0;
   for (const raw of stdout.split("\n")) {
-    if (!raw) continue;
-    if (matches.length >= GREP_MAX_MATCHES) {
-      truncated = true;
-      break;
+    const match = parseRgLine(raw, workspaceRoot);
+    if (match === null) continue;
+    const count = (perFile.get(match.path) ?? 0) + 1;
+    perFile.set(match.path, count);
+    if (count > GREP_MAX_PER_FILE) {
+      cappedFiles.push(match.path);
+      continue;
     }
-    const parsed = parseRgLine(raw);
-    if (parsed) matches.push(parsed);
+    size += match.text.length + 8 + (count === 1 ? match.path.length : 0);
+    if (size > GREP_MAX_CHARS) {
+      leftOut.set(match.path, (leftOut.get(match.path) ?? 0) + 1);
+    } else {
+      matches.push(match);
+    }
   }
 
-  return { matches, truncated };
+  const files = [...leftOut].map(([path, matches]) => ({ path, matches }));
+  return {
+    matches,
+    truncated: files.length > 0 || cappedFiles.length > 0,
+    ...(files.length === 0
+      ? {}
+      : {
+          omitted: {
+            matches: files.reduce((sum, file) => sum + file.matches, 0),
+            fileCount: files.length,
+            files: files
+              .sort((a, b) => b.matches - a.matches)
+              .slice(0, GREP_NAMED_FILES),
+          },
+        }),
+    ...(cappedFiles.length === 0
+      ? {}
+      : { cappedFiles: cappedFiles.slice(0, GREP_NAMED_FILES) }),
+  };
 }
 
-function parseRgLine(line: string): GrepOutput["matches"][number] | null {
-  // Format: "path:line:text"
-  const firstColon = line.indexOf(":");
-  if (firstColon === -1) return null;
-  const secondColon = line.indexOf(":", firstColon + 1);
-  if (secondColon === -1) return null;
-  const path = line.slice(0, firstColon);
-  const lineNumber = Number(line.slice(firstColon + 1, secondColon));
-  if (!Number.isInteger(lineNumber) || lineNumber < 1) return null;
-  const text = line.slice(secondColon + 1);
-  return { path, line: lineNumber, text };
+function parseRgLine(
+  raw: string,
+  workspaceRoot: string,
+): GrepOutput["matches"][number] | null {
+  // Format: "path\0line:column:text"
+  const parsed = /^([^\0]+)\0(\d+):(\d+):(.*)$/s.exec(raw);
+  const [, file, line, column, text] = parsed ?? [];
+  if (
+    file === undefined ||
+    line === undefined ||
+    column === undefined ||
+    text === undefined
+  ) {
+    return null;
+  }
+  return {
+    path: displayPath(workspaceRoot, file),
+    line: Number(line),
+    text: cutAround(text, Number(column) - 1),
+  };
+}
+
+/** A long line's part around the match, which starts at `matchByte`. */
+function cutAround(text: string, matchByte: number): string {
+  if (text.length <= GREP_MAX_LINE_CHARS) {
+    return text;
+  }
+  const match = Buffer.from(text).subarray(0, matchByte).toString().length;
+  const from = Math.max(
+    0,
+    Math.min(
+      match - GREP_MAX_LINE_CHARS / 4,
+      text.length - GREP_MAX_LINE_CHARS,
+    ),
+  );
+  const to = from + GREP_MAX_LINE_CHARS;
+  return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
 // git_status -----------------------------------------------------------------

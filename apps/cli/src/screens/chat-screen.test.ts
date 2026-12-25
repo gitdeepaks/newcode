@@ -491,6 +491,42 @@ test("an edit waits for a read; its diff shows collapsed, and ctrl+o shows it al
   });
 }, 30_000);
 
+test("an edit copied with read_file's line numbers changes the file without them", async () => {
+  await Bun.write(join(workspace, "a.ts"), "one\n\ttwo\nthree\n");
+  const { exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(toolCall("call_1", "read_file", { path: "a.ts" })),
+      calls(
+        toolCall("call_2", "edit_file", {
+          path: "a.ts",
+          oldString: "2\t\ttwo\n3\tthree",
+          newString: "2\t\t2\n3\tthree",
+        }),
+      ),
+      calls(toolCall("call_3", "grep", { pattern: "t" })),
+      says("Edited"),
+    ],
+    steps: [{ until: "Edited" }],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(await Bun.file(join(workspace, "a.ts")).text()).toBe(
+    "one\n\t2\nthree\n",
+  );
+  const outputs = toolOutputsById(chatRequests);
+  // Sent plain; the server adds the numbers for the model.
+  expect(outputs.call_1).toMatchObject({
+    content: "one\n\ttwo\nthree\n",
+    startLine: 1,
+  });
+  expect(outputs.call_2).toMatchObject({ replacements: 1 });
+  expect(outputs.call_3).toEqual({
+    matches: [{ path: "a.ts", line: 3, text: "three" }],
+    truncated: false,
+  });
+}, 30_000);
+
 test("an edit to a file the user changed since the read is refused, and the change kept", async () => {
   await Bun.write(join(workspace, "a.ts"), "let a = 1;\n");
   const { output, exitCode } = await runSession({

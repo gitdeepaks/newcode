@@ -7,6 +7,7 @@ import {
   lineEndingsOf,
   toLf,
 } from "./line-match";
+import { withoutCopiedNumbers, withoutStrayNumbers } from "./line-numbers";
 
 /**
  * A patch in the format OpenAI's models are trained on for `apply_patch`
@@ -211,9 +212,13 @@ export function applyHunks(
   let cursor = 0;
 
   for (const [index, given] of hunks.entries()) {
-    let hunk = given;
+    let hunk = { ...given, newLines: withoutStrayNumbers(given, lines) };
     if (hunk.context !== null) {
-      const found = seek(lines, [hunk.context], cursor, false);
+      const context = [hunk.context];
+      const plain = withoutCopiedNumbers({ oldLines: context, newLines: [] });
+      const found =
+        seek(lines, context, cursor, false) ??
+        (plain && seek(lines, plain.oldLines, cursor, false));
       if (found === null) {
         return {
           ok: false,
@@ -233,6 +238,11 @@ export function applyHunks(
       continue;
     }
     let start = seek(lines, hunk.oldLines, cursor, hunk.atEndOfFile);
+    const plain = start === null ? withoutCopiedNumbers(hunk) : null;
+    if (plain !== null) {
+      hunk = { ...hunk, ...plain };
+      start = seek(lines, hunk.oldLines, cursor, hunk.atEndOfFile);
+    }
     // Models put a blank line after a hunk, which reads as one of the file's.
     while (start === null && endsWithBlank(hunk)) {
       hunk = withoutLastLine(hunk);
@@ -244,7 +254,7 @@ export function applyHunks(
         error: {
           hunk: index,
           reason: "lines not found",
-          closest: closestLines(lines, given.oldLines),
+          closest: closestLines(lines, (plain ?? given).oldLines),
         },
       };
     }

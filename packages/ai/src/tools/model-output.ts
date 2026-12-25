@@ -1,12 +1,15 @@
 import { nameFiles } from "../checkpoints/undo-note";
+import { numberLines } from "../edits/line-numbers";
 import { getSubagentConfig } from "../subagents/registry";
 import type {
   ApplyPatchOutput,
   DiagnosticsOutput,
   EditFileOutput,
   FileChangeOutput,
+  GrepOutput,
   PatchedFile,
   QuestionOutput,
+  ReadFileOutput,
   TaskOutput,
   TodoWriteOutput,
   WriteFileOutput,
@@ -40,6 +43,59 @@ Example:
 *** End Patch
 
 Paths are relative to the workspace root, never absolute. Read a file before updating, moving or deleting it in this session: a file you haven't read, or that changed since, is refused. Small differences in whitespace and indentation are tolerated. Nothing is changed unless every section applies.`;
+
+export function describeRead(output: ReadFileOutput): string {
+  const { content, totalLines, truncated, startLine, lineCut } = output;
+  if (startLine === undefined) {
+    return truncated
+      ? `${content}\n\n(Part of a file of ${totalLines} lines.)`
+      : content;
+  }
+  if (startLine > totalLines) {
+    return `(Nothing there: the file has ${totalLines} lines.)`;
+  }
+  if (content === "" && totalLines === 1) {
+    return "(The file is empty.)";
+  }
+  const lines = content.split("\n");
+  const last = startLine + lines.length - 1;
+  const text = numberLines(lines, startLine);
+  if (!truncated) {
+    return text;
+  }
+  const cut =
+    lineCut === true ? ` Line ${last} is longer than this and was cut.` : "";
+  const next = last < totalLines ? ` To read on, pass offset: ${last}.` : "";
+  return `${text}\n\n(Lines ${startLine} to ${last} of ${totalLines}.${cut}${next})`;
+}
+
+/** Matches grep gives of one file, so that no file fills the output. */
+export const GREP_MAX_PER_FILE = 50;
+
+export function describeGrep(output: GrepOutput): string {
+  const { matches, omitted, cappedFiles = [] } = output;
+  if (matches.length === 0) {
+    return "No matches.";
+  }
+  const byFile = Map.groupBy(matches, ({ path }) => path);
+  const parts = [...byFile].map(([path, found]) =>
+    [path, ...found.map(({ line, text }) => `${line}\t${text}`)].join("\n"),
+  );
+  if (cappedFiles.length > 0) {
+    parts.push(
+      `Only the first ${GREP_MAX_PER_FILE} matches of a file are given: ${cappedFiles.join(", ")} ${cappedFiles.length === 1 ? "has" : "have"} more.`,
+    );
+  }
+  if (omitted !== undefined) {
+    const { files, fileCount } = omitted;
+    const named = files.map(({ path, matches }) => `${path} (${matches})`);
+    const others = fileCount - files.length;
+    parts.push(
+      `Left out: ${omitted.matches} more matches in ${fileCount} ${fileCount === 1 ? "file" : "files"}: ${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}. Narrow it with \`path\`, \`glob\` or a longer pattern.`,
+    );
+  }
+  return parts.join("\n\n");
+}
 
 export function describeEdit(output: EditFileOutput): string {
   const { replacements, matchedBy = [], change, diagnostics } = output;
