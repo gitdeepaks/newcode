@@ -253,7 +253,8 @@ A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET
 
 - **The sandbox is macOS only.** On Linux, newcode asks before any command that isn't known to only read.
 - **Linux is hardly tried.** The tests run on it, and each release is started there once, but we haven't used it there by hand. There is no build for Linux on ARM or for Windows.
-- **Subagents are new.** Their limits, such as 10 in a turn, are estimates. Three explores at once and a long `general` run haven't been tested with a real model.
+- **Subagents are new.** Their limits, such as 10 in a turn, are estimates. On GPT-6 Luna, three explores ran at the same time and all finished, in one run (136 seconds, 6 credits). A `general` run to its end hasn't been tested with a real model.
+- **Sleep breaks a turn's connections.** If your computer goes to sleep during a turn, subagents end with "failed: The request to the server failed", and the main agent goes on without their reports, which can take longer and cost more. A reply of the main agent stops with an error; send another message to go on. Keep the computer awake during long turns.
 - **Permission questions know common commands only.** Read [Permissions](#permissions) before you use `--yolo`.
 - **`/undo` restores files only**, not commits, installs or migrations.
 - **Payments are in test mode.** Credits you buy today may not carry over when that changes.

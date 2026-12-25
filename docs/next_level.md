@@ -746,7 +746,7 @@ Rule semantics: **last match wins**, combined effects use `deny > ask > allow`, 
 
 ### Day 11: Subagents 🔥
 
-> **Status: built 2026-12-24, not merged or released.** The acceptance below is met. It asked for three explores at first; real runs used two, which was accepted. Details in `docs/handoffs/day-11.md`. The decisions are in `docs/adr/0002-subagents-as-child-sessions.md`, which wins over this section. What changed from the first plan, and why:
+> **Status: complete (2026-12-25).** Built 2026-12-24, merged to `master` in PRs #64 (`0fa9eb2`) and #65 (`c5d8e47`) and released in `v0.7.0` (2026-12-25). The acceptance below is met. It asked for three explores at first; the runs below used two, which was accepted. Before the release, three ran at the same time on GPT-6 Luna and all finished, in one run (136 seconds, 6 credits). Details in `docs/handoffs/day-11.md`. The decisions are in `docs/adr/0002-subagents-as-child-sessions.md`, which wins over this section. What changed from the first plan, and why:
 >
 > - "Permissions and billing are reused with no special path" was wrong. Permissions are decided in the CLI, and a budget covers one session, so both need work.
 > - `Session.parentId` already means a fork (Day 10), so `Session.agent` tells a child session from one.
