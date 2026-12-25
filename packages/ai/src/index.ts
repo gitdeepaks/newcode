@@ -24,6 +24,7 @@ export {
 } from "./checks/result";
 export { type ChecksRule, checksRuleSchema } from "./checks/rule";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
+export { withCallsAnswered } from "./context/unanswered-calls";
 export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
 export { trimDiff } from "./edits/file-diff";
 export {
@@ -86,6 +87,16 @@ export {
   MIN_CONTINUED_REPLY_TOKENS,
   MIN_REPLY_TOKENS,
 } from "./reply-limit";
+export {
+  getSubagentConfig,
+  SUBAGENT_LIMITS,
+  type SubagentName,
+  subagentModelId,
+  subagentNames,
+  subagentSchema,
+  subagentsIn,
+  subagentTools,
+} from "./subagents/registry";
 export {
   allCodingTools,
   getCodingToolsForMode,

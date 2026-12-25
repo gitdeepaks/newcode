@@ -307,7 +307,7 @@ test("a suggestion is paid for by the next turn, in the same charge", async () =
 });
 
 test("starting a turn takes credits for a short reply, and says so", async () => {
-  // About 4,020 tokens × $2.50/M + 8,000 × $10/M = $0.09: just over 9 credits.
+  // About 7,020 tokens × $2.50/M + 8,000 × $10/M = $0.09: just over 9 credits.
   polar.setGranted(9);
 
   const res = await chat([user("u1")]);
@@ -324,13 +324,13 @@ test("starting a turn takes credits for a short reply, and says so", async () =>
 });
 
 test("the balance sets how long a reply can get", async () => {
-  // 10 credits buy $0.10 of Sonnet. Less about $0.01 for what is sent, the
-  // rest pays for just over 8,350 tokens.
+  // 10 credits buy $0.10 of Sonnet. Less about $0.018 for what is sent, the
+  // rest pays for just over 8,200 tokens.
   polar.setGranted(10);
   replies = [says(1_000, 10)];
   await readReply(await chat([user("u1")]));
-  expect(lastRequest.max_tokens).toBeGreaterThanOrEqual(8_350);
-  expect(lastRequest.max_tokens).toBeLessThan(8_450);
+  expect(lastRequest.max_tokens).toBeGreaterThanOrEqual(8_200);
+  expect(lastRequest.max_tokens).toBeLessThan(8_300);
 
   polar.setGranted(1_000);
   replies = [says(1_000, 10)];
@@ -975,4 +975,45 @@ test("a fork of a deleted session goes on as before", async () => {
       modelId: "claude-sonnet-5-5",
     }),
   );
+});
+
+const storedMessagesSchema = z.object({
+  messages: z.array(z.object({ payload: z.unknown() })),
+});
+
+test("a session closed during a tool call opens again, and goes on", async () => {
+  replies = [
+    () =>
+      streamedReply(
+        {
+          tool: "write_file",
+          toolCallId: "call_1",
+          input: { path: "a.ts", content: "x" },
+        },
+        { input: 1_000, output: 10 },
+      ),
+    says(1_000, 10),
+  ];
+  await readReply(await chat([user("u1")]));
+
+  // The CLI was closed before it sent the result, and opens the session.
+  const opened = storedMessagesSchema.parse(
+    await (await app.request(`/sessions/${sessionId}/messages`)).json(),
+  );
+  const messages = opened.messages.map(({ payload }) => payload);
+  expect(partsOf(messages[1]).parts.at(-1)).toMatchObject({
+    type: "tool-write_file",
+    state: "output-error",
+    errorText: expect.stringContaining("No result was recorded."),
+  });
+  await validateCodingAgentMessages(messages);
+
+  await readReply(
+    await post(`/chat/${sessionId}`, {
+      messages: [...messages, user("u2", "Go on")],
+      mode: "build",
+      modelId: "claude-sonnet-5-5",
+    }),
+  );
+  expect(lastRequest.messages).toContain("No result was recorded.");
 });

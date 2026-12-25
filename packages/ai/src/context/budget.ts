@@ -78,9 +78,10 @@ const ESTIMATE_SHORTFALL = 1.7;
 /**
  * The system prompt without project context, and the tools: about 5,450
  * measured with Haiku once the build mode had diagnostics (Day 9), and about
- * 650 more for todo_write, question and their rules, by their size (Day 10).
+ * 650 more for todo_write, question and their rules, by their size (Day 10),
+ * and 570 for task and its rules (Day 11).
  */
-const BASE_PROMPT_TOKENS = 6_500;
+const BASE_PROMPT_TOKENS = 7_000;
 
 /**
  * The most tokens a call is likely to be billed for, to set money aside for

@@ -5,6 +5,7 @@ import type { FileReads } from "../edits/file-reads";
 import type { Sandbox } from "../sandbox/sandbox";
 import type { BackgroundCommands } from "./background-commands";
 import type { AskUser } from "./question";
+import type { RunTask } from "./task";
 
 export type ToolSpec<TInput = unknown, TOutput = unknown> = {
   description: string;
@@ -55,6 +56,8 @@ export type ToolOptions = ToolCallWatch & {
   diagnostics?: Diagnostics;
   /** Puts `question` to the user. Without it, the model decides itself. */
   askUser?: AskUser;
+  /** Runs a subagent. Without it, `task` can't. */
+  runTask?: RunTask;
 };
 
 export type ToolHandler<TSpec extends ToolSpec> = (

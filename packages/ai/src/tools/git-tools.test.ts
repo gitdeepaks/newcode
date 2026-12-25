@@ -6,6 +6,7 @@ import {
   readFile,
   realpath,
   rm,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import { withoutGitEnv } from "@newcode/shared";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
 import { bash } from "./bash";
 import { commandOfGitTool, gitCommit, gitPush } from "./git-tools";
+import { gitDiff, gitStatus } from "./runners";
 
 const isMac = process.platform === "darwin";
 
@@ -460,4 +462,18 @@ describe.if(isMac)("in the sandbox (ADR-0017)", () => {
       }).exitCode,
     ).not.toBe(0);
   });
+});
+
+test("git_status and git_diff leave the index alone, so they can run side by side", async () => {
+  const { workspace } = await makeRepo();
+  // Touched, not changed: git would refresh what the index knows of it.
+  const later = new Date(Date.now() + 60_000);
+  await utimes(path.join(workspace, "a.ts"), later, later);
+  const index = () => readFile(path.join(workspace, ".git", "index"));
+  const before = await index();
+
+  expect((await gitStatus(workspace, {})).clean).toBe(true);
+  expect((await gitDiff(workspace, { staged: false })).diff).toBe("");
+
+  expect((await index()).equals(before)).toBe(true);
 });

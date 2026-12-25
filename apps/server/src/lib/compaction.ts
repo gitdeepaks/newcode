@@ -21,7 +21,11 @@ import {
   toChatError,
   toModelHistory,
 } from "newcode-ai/server";
-import { createSessionTally, recordSideUsage } from "./billing";
+import {
+  createSessionTally,
+  recordChildUsage,
+  recordSideUsage,
+} from "./billing";
 import { lockIfLive } from "./live-session";
 import { fromDbMode } from "./mode-mapping";
 import { locateCompaction, type StoredCompaction } from "./stored-compaction";
@@ -82,13 +86,17 @@ export type StoreCompactionResult =
   | { ok: false; reason: "nothing_to_compact" }
   | { ok: false; reason: "failed"; error: ChatError };
 
-/** Summarizes a session's older history and stores the result. */
+/**
+ * Summarizes a session's older history and stores the result. For a
+ * subagent's session, `paidBy` is its parent's session and turn.
+ */
 export async function compactStoredSession({
   session,
   history,
   model,
   mode,
   minSummarizedTokens,
+  paidBy = null,
   abortSignal,
 }: {
   session: { id: string };
@@ -96,6 +104,7 @@ export async function compactStoredSession({
   model: CodingModelConfig;
   mode: Mode;
   minSummarizedTokens?: number;
+  paidBy?: { sessionId: string; turnId: string } | null;
   abortSignal: AbortSignal;
 }): Promise<StoreCompactionResult> {
   const result = await compactSession({
@@ -132,7 +141,10 @@ export async function compactStoredSession({
   }
   const id = generateId();
   const cost = { modelId: result.modelId, costUsd: result.usage.costUsd };
-  const sessionCredits = await createSessionTally(session.id, null);
+  const sessionCredits = await createSessionTally(
+    paidBy === null ? session.id : paidBy.sessionId,
+    null,
+  );
   const message: CodingAgentUIMessage = {
     id,
     role: "system",
@@ -148,9 +160,20 @@ export async function compactStoredSession({
     },
   };
   await prisma.$transaction(async (db) => {
+    // First, also for the order of locks: see `recordChildUsage`.
+    if (paidBy === null) {
+      await recordSideUsage(db, session.id, "compaction", result);
+    } else {
+      await recordChildUsage(
+        db,
+        { sessionId: session.id, parentTurnId: paidBy.turnId },
+        "compaction",
+        result.modelId,
+        [{ usage: result.usage, estimated: false }],
+      );
+    }
     // A session deleted meanwhile still pays for its summary, but keeps none.
     if (!(await lockIfLive(db, session.id))) {
-      await recordSideUsage(db, session.id, "compaction", result);
       return;
     }
     await db.message.create({
@@ -164,7 +187,6 @@ export async function compactStoredSession({
         usage: result.usage,
       },
     });
-    await recordSideUsage(db, session.id, "compaction", result);
   });
   return {
     ok: true,

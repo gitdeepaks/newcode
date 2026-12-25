@@ -46,7 +46,12 @@ type PlannedCall = {
 };
 
 export type Admission =
-  | { ok: true; spendableCredits: number }
+  | {
+      ok: true;
+      spendableCredits: number;
+      /** What `spendableCredits` is the rest of. */
+      limitedBy: "balance" | "budget";
+    }
   | { ok: false; refusal: Refusal };
 
 /**
@@ -86,6 +91,34 @@ export async function admitTurn(
   return refusal === null ? admission : { ok: false, refusal };
 }
 
+/**
+ * Whether a subagent's next request may go ahead (ADR-0002). Its parent's
+ * session pays, so the parent's budget holds before every one of them. A
+ * refusal ends only the subagent: the parent's turn goes on, and is charged
+ * when that ends.
+ */
+export async function admitChildRequest(
+  parent: BilledSession,
+  call: Omit<PlannedCall, "replyTokens">,
+): Promise<Admission> {
+  const request = { ...call, replyTokens: MIN_CONTINUED_REPLY_TOKENS };
+  const admission = await admitForCredits(parent.userId, request);
+  if (!admission.ok || parent.budgetCredits === null) {
+    return admission;
+  }
+  const spentCredits = await sessionSpentCredits(parent.id);
+  const left = parent.budgetCredits - spentCredits;
+  if (left < creditsForCall(request)) {
+    return {
+      ok: false,
+      refusal: budgetExceeded(parent.budgetCredits, spentCredits),
+    };
+  }
+  return left < admission.spendableCredits
+    ? { ok: true, spendableCredits: left, limitedBy: "budget" }
+    : admission;
+}
+
 /** The check for spending that isn't a turn: `/compact`, suggestions, titles. */
 export async function admitSideCall(
   session: BilledSession,
@@ -106,7 +139,7 @@ async function admitForCredits(
   const { spendableCredits } = await creditBalance(userId);
   const requiredCredits = creditsForCall(call);
   return spendableCredits >= requiredCredits
-    ? { ok: true, spendableCredits }
+    ? { ok: true, spendableCredits, limitedBy: "balance" }
     : {
         ok: false,
         refusal: {
@@ -139,12 +172,16 @@ async function refuseForBudget(
   const spentCredits = await sessionSpentCredits(session.id);
   return spentCredits < session.budgetCredits
     ? null
-    : {
-        kind: "budget_exceeded",
-        budgetCredits: session.budgetCredits,
-        spentCredits,
-        message: "Session budget reached",
-      };
+    : budgetExceeded(session.budgetCredits, spentCredits);
+}
+
+function budgetExceeded(budgetCredits: number, spentCredits: number): Refusal {
+  return {
+    kind: "budget_exceeded",
+    budgetCredits,
+    spentCredits,
+    message: "Session budget reached",
+  };
 }
 
 /** Credits the session's turns have come to, charged or not. */
@@ -159,6 +196,7 @@ export async function sessionSpentCredits(sessionId: string): Promise<number> {
 /**
  * Counts what a session has come to while a turn runs: its other turns, what
  * this one and any waiting side usage have used, and the `request` passed in.
+ * What a turn's subagents used is on the turn, so it counts too.
  */
 export async function createSessionTally(
   sessionId: string,
@@ -170,8 +208,10 @@ export async function createSessionTally(
       _sum: { credits: true },
     }),
     costByModel(prisma, {
-      sessionId,
-      OR: [{ turnId: null }, ...(turnId === null ? [] : [{ turnId }])],
+      OR: [
+        { sessionId, turnId: null },
+        ...(turnId === null ? [] : [{ turnId }]),
+      ],
     }),
   ]);
   return (request) =>
@@ -228,10 +268,58 @@ export async function recordReplyUsage(
       where: { sessionId, turnId: null },
       data: { turnId: id },
     });
-    await db.turn.update({
-      where: { id },
-      data: { credits: creditsForUsage(await costByModel(db, { turnId: id })) },
+    await updateTurnCredits(db, id);
+  });
+}
+
+/**
+ * Records what a subagent's calls used on its parent's turn, compactions
+ * too: it has no turn of its own. The turn keeps its mode and model, and is
+ * charged when the parent ends it.
+ *
+ * Takes the turn's row before the session's, like every other writer of
+ * both, so it must come first in a transaction.
+ */
+export async function recordChildUsage(
+  db: Prisma.TransactionClient,
+  child: { sessionId: string; parentTurnId: string },
+  kind: "reply" | "compaction",
+  modelId: CodingModelId,
+  calls: readonly { usage: TokenUsage; estimated: boolean }[],
+): Promise<void> {
+  const used = calls.filter(({ usage }) => usage.costUsd > 0);
+  if (used.length === 0) {
+    return;
+  }
+  const { sessionId, parentTurnId: turnId } = child;
+  await lockTurn(db, turnId);
+  for (const call of used) {
+    await addRecord(db, sessionId, {
+      ...call,
+      modelId,
+      kind: UsageKind[kind],
+      turnId,
     });
+  }
+  await updateTurnCredits(db, turnId);
+}
+
+/** Holds the turn's row until the transaction ends. */
+export async function lockTurn(
+  db: Prisma.TransactionClient,
+  turnId: string,
+): Promise<void> {
+  await db.$queryRaw`SELECT "id" FROM "Turn" WHERE "id" = ${turnId} FOR UPDATE`;
+}
+
+/** Rounds up once for the whole turn. Its row must be locked. */
+async function updateTurnCredits(
+  db: Prisma.TransactionClient,
+  id: string,
+): Promise<void> {
+  await db.turn.update({
+    where: { id },
+    data: { credits: creditsForUsage(await costByModel(db, { turnId: id })) },
   });
 }
 

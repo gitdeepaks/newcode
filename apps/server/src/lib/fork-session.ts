@@ -2,7 +2,7 @@ import { MessageRole, prisma, toJsonPayload } from "@newcode/db";
 import { generateId } from "ai";
 import { isEmptyMessage } from "newcode-ai";
 import { z } from "zod";
-import { liveSession } from "./live-session";
+import { ownSession } from "./live-session";
 import { SESSION_TITLE_SELECT, sessionTitle } from "./session-title";
 
 /** The longest title a session can have. */
@@ -44,7 +44,7 @@ export async function forkSession({
   upToMessageId?: string | undefined;
 }): Promise<ForkResult> {
   const parent = await prisma.session.findFirst({
-    where: liveSession(sessionId, userId),
+    where: ownSession(sessionId, userId),
     select: { id: true, ...SESSION_TITLE_SELECT },
   });
   if (parent === null) {

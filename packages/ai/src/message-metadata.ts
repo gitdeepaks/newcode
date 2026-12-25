@@ -22,10 +22,11 @@ export const messageMetadataSchema = z.object({
   sessionCredits: z.number().int().nonnegative().optional(),
   /**
    * Set when a limit ended the reply before the model did: the user's
-   * balance, or the most the model can write. The turn ends there, and a tool
-   * call the limit cut into was not run.
+   * balance, the most the model can write, or, for a subagent, what is left
+   * of its parent's budget. The turn ends there, and a tool call the limit
+   * cut into was not run.
    */
-  cutOffBy: z.enum(["balance", "model_limit"]).optional(),
+  cutOffBy: z.enum(["balance", "model_limit", "budget"]).optional(),
   /**
    * The compaction the model saw when it produced `contextTokens`; null for
    * none. A count from before the latest compaction is out of date.
@@ -38,6 +39,11 @@ export const messageMetadataSchema = z.object({
    */
   mode: modeSchema.optional(),
   modelId: z.string().min(1).optional(),
+  /**
+   * Set on a subagent's reply to its last request, in which it had to write
+   * its report whether its work was done or not.
+   */
+  isLastRequest: z.literal(true).optional(),
   /** From the user's message to the end of the reply's latest model call. */
   durationMs: z.number().int().nonnegative().optional(),
   /** Only on a compaction message. */

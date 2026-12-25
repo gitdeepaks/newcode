@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { subagentSchema } from "../subagents/registry";
 import {
   APPLY_PATCH_DESCRIPTION,
   describeAnswer,
   describeDiagnostics,
   describeEdit,
   describePatch,
+  describeTask,
   describeTodos,
   describeWrite,
 } from "./model-output";
@@ -569,6 +571,58 @@ export const questionOutput = z.object({
 export type QuestionInput = z.infer<typeof questionInput>;
 export type QuestionOutput = z.infer<typeof questionOutput>;
 
+// task -----------------------------------------------------------------------
+
+export const taskInput = z.object({
+  agent: subagentSchema,
+  description: z
+    .string()
+    .min(1)
+    .describe("3 to 8 words naming the work, shown to the user."),
+  prompt: z
+    .string()
+    .min(1)
+    .describe(
+      "The complete brief: the goal, what is already known, the paths that matter, and what to report back.",
+    ),
+});
+
+/** How a subagent ended, as newcode saw it: never read from its text. */
+export const taskOutcomeSchema = z.enum([
+  "completed",
+  "request_limit",
+  "out_of_credits",
+  "over_budget",
+  "failed",
+  "stopped",
+]);
+
+export const taskOutput = z.object({
+  agent: subagentSchema,
+  outcome: taskOutcomeSchema,
+  /** What went wrong, for `failed`. */
+  reason: z.string().optional(),
+  /** Its report, or what it had written when it ended early. */
+  text: z.string(),
+  /** Whether part of the text was left out. */
+  cut: z.boolean(),
+  /** The child session, which the user can open. */
+  sessionId: z.string().min(1),
+  /** For an agent that could change files: what changed meanwhile. */
+  files: z
+    .object({
+      paths: z.array(z.string()),
+      /** More than `paths` when the list was cut. */
+      total: z.number().int().nonnegative(),
+      mayHaveMissed: z.boolean(),
+    })
+    .optional(),
+});
+
+export type TaskInput = z.infer<typeof taskInput>;
+export type TaskOutcome = z.infer<typeof taskOutcomeSchema>;
+export type TaskOutput = z.infer<typeof taskOutput>;
+
 export const toolSpecs = {
   read_file: {
     description:
@@ -677,6 +731,13 @@ export const toolSpecs = {
     inputSchema: questionInput,
     outputSchema: questionOutput,
     toModelOutput: describeAnswer,
+  },
+  task: {
+    description:
+      "Give a self-contained piece of work to a subagent. It works in a session of its own, so this conversation gets only its report. `explore` reads and searches, fast and cheap: use it first when the answer is spread over files you don't know yet, and not for a single fact that one search finds. `general` can also edit files and run commands: use it, in build mode only, for a separate piece of work whose details you don't need here. A subagent sees the project's instructions but nothing of this conversation, so make `prompt` a complete brief. Explores called next to each other in one step run at the same time. Any other call waits until they are done, so put it before them.",
+    inputSchema: taskInput,
+    outputSchema: taskOutput,
+    toModelOutput: describeTask,
   },
   bash: {
     description:

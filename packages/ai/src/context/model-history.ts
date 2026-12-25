@@ -1,4 +1,4 @@
-import { convertToModelMessages, type ModelMessage } from "ai";
+import { convertToModelMessages, isToolUIPart, type ModelMessage } from "ai";
 import { formatUndoNote } from "../checkpoints/undo-note";
 import { checksMessage } from "../checks/note";
 import type { Checks } from "../checks/result";
@@ -7,6 +7,7 @@ import type { Mode } from "../modes";
 import type { CodingAgentUIMessage } from "../server";
 import { allCodingTools } from "../tools/registry";
 import { modeChangeNote } from "./mode-change-note";
+import { NO_RESULT_RECORDED } from "./unanswered-calls";
 
 /**
  * Converts stored messages to model messages, and says where each came
@@ -26,6 +27,9 @@ import { modeChangeNote } from "./mode-change-note";
  * A `data-undo` part, from a message sent after `/undo`, becomes a note too.
  * A `data-checks` part splits the reply it is in: what came of checking the
  * turn goes between what the model wrote before and after it.
+ *
+ * A tool call without a result gets one that says so: the turn was stopped
+ * before it was sent, and providers refuse a call without a result.
  */
 export async function toModelHistory(
   messages: readonly CodingAgentUIMessage[],
@@ -59,7 +63,7 @@ export async function toModelHistory(
       if (parts.length > 0) {
         converted.push(
           ...(await convertToModelMessages<CodingAgentUIMessage>(
-            [{ ...noted, parts }],
+            [{ ...noted, parts: parts.map(answered) }],
             {
               tools: allCodingTools,
               convertDataPart: (part) =>
@@ -84,6 +88,12 @@ export async function toModelHistory(
 }
 
 type Parts = CodingAgentUIMessage["parts"];
+
+function answered(part: Parts[number]): Parts[number] {
+  return isToolUIPart(part) && part.state === "input-available"
+    ? { ...part, state: "output-error", errorText: NO_RESULT_RECORDED }
+    : part;
+}
 
 /** The parts up to each check result, with that result, then the rest. */
 function splitAtChecks(

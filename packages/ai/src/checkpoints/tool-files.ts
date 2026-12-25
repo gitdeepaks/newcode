@@ -27,6 +27,8 @@ const CHANGES = {
   bash_output: "nothing",
   todo_write: "nothing",
   question: "nothing",
+  // Each of the subagent's own calls is recorded (ADR-0002).
+  task: "nothing",
 } satisfies Record<
   ToolName,
   "nothing" | "its file" | "the files of its patch" | "anything"

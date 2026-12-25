@@ -36,7 +36,7 @@ export function createUsageMeter({
   model,
   previousUsage,
   sessionCredits,
-  limitedByBalance,
+  limitedBy,
   compactionId,
   context,
 }: {
@@ -44,8 +44,8 @@ export function createUsageMeter({
   previousUsage: TokenUsage;
   /** The session's credits, given what this request has cost. */
   sessionCredits: (request: ModelCost) => number;
-  /** Whether the balance, not the model, set how long a reply can get. */
-  limitedByBalance: boolean;
+  /** What set how long a reply can get, if not the model itself. */
+  limitedBy: "balance" | "budget" | null;
   compactionId: string | null;
   /** The size of the history sent, for calls that end without a count. */
   context: {
@@ -76,7 +76,7 @@ export function createUsageMeter({
         costUsd: requestUsage.costUsd,
       }),
       ...(finishReason === "length"
-        ? { cutOffBy: limitedByBalance ? "balance" : "model_limit" }
+        ? { cutOffBy: limitedBy === null ? "model_limit" : limitedBy }
         : {}),
       compactionId,
     };

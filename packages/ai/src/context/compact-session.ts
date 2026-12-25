@@ -14,8 +14,7 @@ import {
 import {
   type CodingModelConfig,
   type CodingModelId,
-  type CodingModelProvider,
-  getCodingModel,
+  cheapModel,
 } from "../models";
 import { createRetryingFetch } from "../provider-retry";
 import { type TokenUsage, toTokenUsage } from "../usage";
@@ -84,19 +83,11 @@ export type CompactionResult =
   | { ok: false; reason: "nothing_to_compact" }
   | { ok: false; reason: "failed"; error: unknown };
 
-/**
- * The cheap model that summarizes a session: from the provider the user
- * already chose, so their code goes to no one new.
- */
-const COMPACTION_MODEL_IDS = {
-  anthropic: "claude-haiku-5-5",
-  openai: "gpt-6-luna",
-} satisfies Record<CodingModelProvider, CodingModelId>;
-
+/** The cheap model that summarizes a session. */
 export function compactionModel(
   sessionModel: Pick<CodingModelConfig, "provider">,
 ): CodingModelConfig {
-  return getCodingModel(COMPACTION_MODEL_IDS[sessionModel.provider]);
+  return cheapModel(sessionModel);
 }
 
 /**

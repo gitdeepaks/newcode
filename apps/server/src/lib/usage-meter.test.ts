@@ -9,7 +9,7 @@ import { getCodingModel, type ModelCost, NO_USAGE } from "newcode-ai";
 import { createUsageMeter } from "./usage-meter";
 
 const NO_CONTEXT = { tokens: 0, seenTokens: 0 };
-const NO_LIMIT = { sessionCredits: () => 0, limitedByBalance: false };
+const NO_LIMIT = { sessionCredits: () => 0, limitedBy: null };
 
 function usage(input: number, output: number): LanguageModelUsage {
   return {
@@ -62,7 +62,7 @@ test("adds each call to the reply and the session, and reports the last call's s
       outputTokens: 20_000,
       costUsd: 0.5,
     },
-    limitedByBalance: false,
+    limitedBy: null,
     sessionCredits: (request) => {
       sessionCosts.push(request);
       return 7;
@@ -110,23 +110,27 @@ test("a request that never reached the model leaves the totals alone", () => {
 });
 
 test.each([
-  { limitedByBalance: true, cutOffBy: "balance" },
-  { limitedByBalance: false, cutOffBy: "model_limit" },
-])("a reply that hits its limit says whose it was: $cutOffBy", (example) => {
-  const meter = createUsageMeter({
-    model: getCodingModel("claude-sonnet-5-5"),
-    previousUsage: NO_USAGE,
-    sessionCredits: () => 0,
-    limitedByBalance: example.limitedByBalance,
-    compactionId: null,
-    context: NO_CONTEXT,
-  });
+  { limitedBy: "balance", cutOffBy: "balance" },
+  { limitedBy: "budget", cutOffBy: "budget" },
+  { limitedBy: null, cutOffBy: "model_limit" },
+] as const)(
+  "a reply that hits its limit says whose it was: $cutOffBy",
+  (example) => {
+    const meter = createUsageMeter({
+      model: getCodingModel("claude-sonnet-5-5"),
+      previousUsage: NO_USAGE,
+      sessionCredits: () => 0,
+      limitedBy: example.limitedBy,
+      compactionId: null,
+      context: NO_CONTEXT,
+    });
 
-  expect(meter.track(finished(10, 10))?.cutOffBy).toBeUndefined();
-  expect(meter.track(finished(10, 10, "length"))?.cutOffBy).toBe(
-    example.cutOffBy,
-  );
-});
+    expect(meter.track(finished(10, 10))?.cutOffBy).toBeUndefined();
+    expect(meter.track(finished(10, 10, "length"))?.cutOffBy).toBe(
+      example.cutOffBy,
+    );
+  },
+);
 
 describe("interruptedUsage", () => {
   function meter() {

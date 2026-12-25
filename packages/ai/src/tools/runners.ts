@@ -472,7 +472,8 @@ export async function gitDiff(
   workspaceRoot: string,
   input: GitDiffInput,
 ): Promise<GitDiffOutput> {
-  const args = ["diff"];
+  // `git diff` has its own switch for not writing the index: see `runGit`.
+  const args = ["-c", "diff.autoRefreshIndex=false", "diff"];
   if (input.staged) args.push("--staged");
   if (input.path) {
     args.push("--", resolveWithinWorkspace(workspaceRoot, input.path));
@@ -493,13 +494,16 @@ function capGitDiffBytes(diff: string): GitDiffOutput {
 // Spawns that can run git name `process.env`, which is what they would get
 // anyway, so that tests can take git's variables out of it: the default is the
 // environment this process started with (see `scripts/test-preload.ts`).
+//
+// Only for commands that read. Git may still write what it learned to the
+// index, which would get in the way of a commit at the same moment: not here.
 async function runGit(
   workspaceRoot: string,
   args: string[],
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const proc = Bun.spawn(["git", ...args], {
     cwd: workspaceRoot,
-    env: process.env,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
     stdout: "pipe",
     stderr: "pipe",
   });
