@@ -94,11 +94,12 @@ The rest of this section is from the day before.
 
 ## Open
 
-1. **Two `chargeTurn` calls for one Turn can lose usage** (older than Day 11;
-   the next small PR). Both read the Turn, and both use the event id
-   `<turn>:<chargedCredits>`. Polar ignores the second, but its usage is marked
-   as reported, and `chargedCredits` can end up higher than what Polar counted. The fix must not hold a database transaction open during
-   the call to Polar.
+1. **Done 2026-12-25** (`fix/charge-turn-race`): two `chargeTurn` calls for one
+   Turn could lose usage, and so could a retry after Polar's answer was lost.
+   An event is now saved before it is sent (ADR-0005). It brings a migration,
+   `20261225180000_turn_pending_charge`. On a Postgres in Docker, with parallel
+   charges and random failures, the old code was right in 1 of 20 runs and the
+   new code in 20 of 20.
 2. **Done 2026-12-25** (`test/flaky-cli-helper`): the diagnostics test "an edit
    gets its errors from the language server" failed under heavy load, because it
    gave the server 1.5 s for its first start. It now waits up to 25 s. What
@@ -131,5 +132,4 @@ The rest of this section is from the day before.
 
 ## Suggested skills
 
-`diagnosing-bugs` for open item 1, `prisma-client-api` for 1, `retro`
-before Day 12.
+`newcode-tool` for open items 4 and 5, `retro` before Day 12.

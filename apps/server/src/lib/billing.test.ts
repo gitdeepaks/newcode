@@ -1,13 +1,14 @@
 import { beforeEach, expect, test } from "bun:test";
 import { startTestDatabase } from "@newcode/db/testing";
 import type { IngestUsageInput } from "@newcode/payments";
+import { getCodingModel } from "newcode-ai";
 import { createFakePolar } from "../testing/fake-polar";
 
 // The real queries; only Polar is stood in for.
 await startTestDatabase();
 const { prisma } = await import("@newcode/db");
 const { setPaymentsService } = await import("./payments");
-const { chargeTurn, recordReplyUsage } = await import("./billing");
+const { admitTurn, chargeTurn, recordReplyUsage } = await import("./billing");
 
 const USER = "user_1";
 const TURN = "u1";
@@ -76,7 +77,7 @@ function holdFirstAnswer() {
   return { received: received.promise, answer: answered.resolve };
 }
 
-test.failing("two charges at once, with usage arriving between them, charge all of it once", async () => {
+test("two charges at once, with usage arriving between them, charge all of it once", async () => {
   await useTenCredits();
   const { received, answer } = holdFirstAnswer();
   const first = chargeTurn(TURN);
@@ -91,7 +92,7 @@ test.failing("two charges at once, with usage arriving between them, charge all 
   expect(await creditsOnBothSides()).toEqual(ALL_CHARGED);
 });
 
-test.failing("an event Polar got, but whose answer was lost, is sent again as it was", async () => {
+test("an event Polar got, but whose answer was lost, is sent again as it was", async () => {
   await useTenCredits();
   const sent: IngestUsageInput[] = [];
   setPaymentsService({
@@ -110,5 +111,78 @@ test.failing("an event Polar got, but whose answer was lost, is sent again as it
   await chargeTurn(TURN);
 
   expect(sent[1]).toEqual(sent[0]);
+  expect(await creditsOnBothSides()).toEqual(ALL_CHARGED);
+});
+
+test("while Polar is down the event waits; the next turn sends it, then the usage that came since", async () => {
+  await useTenCredits();
+  polar.setDown(true);
+  await chargeTurn(TURN);
+  const { pendingCharge } = await prisma.turn.findUniqueOrThrow({
+    where: { id: TURN },
+  });
+  expect(pendingCharge).toMatchObject({ event: { eventId: "u1:0" } });
+
+  await useTenCredits();
+  await chargeTurn(TURN);
+  polar.setDown(false);
+  await admitTurn({ id: sessionId, userId: USER, budgetCredits: null }, "u2", {
+    model: getCodingModel("claude-sonnet-5-5"),
+    contextTokens: 1_000,
+  });
+
+  expect(
+    polar.events.map(({ eventId, credits }) => [eventId, credits]),
+  ).toEqual([
+    ["u1:0", 10],
+    ["u1:10", 10],
+  ]);
+  expect(await creditsOnBothSides()).toEqual(ALL_CHARGED);
+});
+
+/** Runs a charge that stops for good at Polar, as when the server crashes. */
+async function chargeAndCrash({ isCounted }: { isCounted: boolean }) {
+  const reached = Promise.withResolvers<IngestUsageInput>();
+  setPaymentsService({
+    ...polar.service,
+    async ingestUsage(event) {
+      if (isCounted) {
+        await polar.service.ingestUsage(event);
+      }
+      reached.resolve(event);
+      await new Promise<never>(() => {});
+    },
+  });
+  void chargeTurn(TURN);
+  const event = await reached.promise;
+  setPaymentsService(polar.service);
+  return event;
+}
+
+test.each([
+  ["once the event is saved, before it is sent", false],
+  ["once Polar has the event, before that is noted", true],
+])("a crash %s loses nothing", async (_, isCounted) => {
+  await useTenCredits();
+  const event = await chargeAndCrash({ isCounted });
+  await useTenCredits();
+
+  await chargeTurn(TURN);
+
+  expect(polar.events[0]).toEqual(event);
+  expect(await creditsOnBothSides()).toEqual(ALL_CHARGED);
+});
+
+test("a crash once the charge is noted leaves only what came since", async () => {
+  await useTenCredits();
+  await chargeTurn(TURN);
+  await useTenCredits();
+  // The next event is saved, but the crash comes before it is sent.
+  await chargeAndCrash({ isCounted: false });
+
+  await chargeTurn(TURN);
+  await chargeTurn(TURN);
+
+  expect(polar.events.map(({ eventId }) => eventId)).toEqual(["u1:0", "u1:10"]);
   expect(await creditsOnBothSides()).toEqual(ALL_CHARGED);
 });
