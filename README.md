@@ -2,20 +2,25 @@
 
 A coding agent for your terminal. It reads and edits your project, runs commands and checks its own work, and you can undo its file changes.
 
-The models are called through the newcode server, which also stores your sessions and counts credits. The tools run on your machine. What you write, and what the agent reads or runs, is sent to the server and the model provider.
+You describe a change in plain words. The agent finds the code, makes the change and tells you what it did.
 
-## Highlights
+The tools run on your machine. The models are called through the newcode server, which also stores your sessions and counts credits. **What you write, and what the agent reads and the output of its commands, is sent to that server and to the model provider** (Anthropic or OpenAI).
+
+newcode is young. Read [Limits](#limits) before you rely on it.
+
+## Why Use It
 
 - **Undo for every turn.** `/undo`, `/redo` and `/diff` cover the agent's file changes, also those its shell commands made, with or without a git repository.
 - **Checked before it says done.** After a turn that changed files, newcode runs the project's own lint, typecheck and tests, and sends failures back to the agent.
 - **Type errors at once.** An edit to TypeScript or JavaScript comes back to the agent with the file's type errors.
 - **Asks before it destroys.** Commands that delete, discard or reach outside the project need your yes. On macOS they also run in a sandbox.
+- **Subagents for wide searches.** The agent can send helpers to search the project, up to three at once. Only their reports come back, so the conversation stays small.
 - **Live output.** You see commands as they run, can stop them with Esc, and can leave a dev server running in the background.
 - **Costs you can see.** Context, tokens and credits are on screen, and `/budget` caps a session.
 
 ## Install
 
-You need macOS (Apple silicon or Intel) or Linux (x64), and [Bun](https://bun.sh) 1.3.3 or newer. Bun 1.5 or newer is recommended: type errors after edits need it.
+You need macOS (Apple silicon or Intel) or Linux (x64), git for `/undo`, and [Bun](https://bun.sh) 1.3.3 or newer. Bun 1.5 or newer is recommended: type errors after edits need it.
 
 ```bash
 curl -fsSL https://bun.sh/install | bash
@@ -38,19 +43,41 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.6.0/install.sh | NEWCODE_VERSION=v0.6.0 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.0/install.sh | NEWCODE_VERSION=v0.7.0 sh
 ```
 
 ## Getting Started
 
-Start newcode in your project, and sign in with `/login`:
+Start newcode in your project:
 
 ```bash
 cd my-project
 newcode
 ```
 
-Type what you want done. `/init` writes an `AGENTS.md` that tells the agent how your project works.
+1. Type `/login`. Your browser opens, and you sign in there.
+2. Type `/usage` to see your credits. If you have none, `/upgrade` opens the checkout. See [Credits](#credits).
+
+### A first example
+
+1. Press Tab for Plan mode, which can't change files, and ask about your project:
+
+   ```text
+   Where do we read the settings, and which ones have no default?
+   ```
+
+2. Press Tab again for Build mode, and ask for a small change:
+
+   ```text
+   Give the port a default of 3000, and add a test for it.
+   ```
+
+   The agent edits the files. Then newcode asks if it may run your project's checks.
+3. Type `/diff` to see what changed. If you don't want it, type `/undo`.
+
+`/init` writes an `AGENTS.md` that tells the agent how your project works.
+
+### Keys
 
 | Key | What it does |
 | --- | --- |
@@ -75,6 +102,7 @@ The server gives the agent only the tools of the selected mode.
 | Command | Description |
 | --- | --- |
 | `/init` | Write an `AGENTS.md` for this project. |
+| `/subagents` | Open the session of a subagent that has finished, to read what it did. |
 | `/undo` | Put back the files the agent changed in its last turn. |
 | `/redo` | Take back the last `/undo`, until your next message. |
 | `/revert` | Undo the file changes of a message's turn and every later one. |
@@ -100,6 +128,21 @@ The server gives the agent only the tools of the selected mode.
 | --- | --- |
 | Anthropic | Claude Opus 5.5, Claude Sonnet 5.5, Claude Haiku 5.5 |
 | OpenAI | GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna |
+
+## Subagents
+
+A subagent works on one piece of the task in a session of its own, and only its report goes back to the main agent. The agent decides when to use one. You can also ask for it.
+
+| Subagent | What it does |
+| --- | --- |
+| `explore` | Searches and reads, and can't change anything. Up to three run at the same time, on the cheapest model of your provider. |
+| `general` | Does a separate piece of work, edits included, on the model you picked. It runs alone, and only in Build mode. |
+
+Each one has a card that shows what it is doing. When the turn is over, `/subagents` opens its session to read. Esc stops the subagents along with the turn.
+
+`general` asks for the same permissions as the main agent, and `/undo` covers its changes too. What subagents use is part of the turn's credits.
+
+In a test on this repository, one wide search added about 30,200 tokens to the conversation without subagents, and 4,088 with two explores. That was one run of each, not a benchmark. Some line numbers in the answers were wrong, so check them. The design is in `docs/adr/0002-subagents-as-child-sessions.md`.
 
 ## Commands and Checks
 
@@ -149,7 +192,7 @@ On macOS, the agent's commands and the Checks run in a sandbox that the system e
 
 When the sandbox stops something the task needs, the agent asks you to run that command outside it. The agent commits and pushes with tools of their own, `git_commit` and `git_push`, which run git outside the sandbox, so signed commits and SSH remotes work, and run the project's hooks inside it. They never amend or force, and a push is asked about as before. A fetch over SSH has to ask to leave.
 
-It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (Linux for now, Windows, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
+It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 
 - `/permissions` shows what you allowed and takes it back.
 - `newcode --yolo` never asks. A few commands are refused even then, such as `sudo` or deleting your home folder, and no command leaves the sandbox.
@@ -200,9 +243,20 @@ The model, the theme and your answers for each project are saved there too.
 
 ## Credits
 
-You pay with credits. A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET_GROSS_MARGIN` in `packages/ai/src/models.ts`), at $0.02 a credit, rounded up to whole credits and charged once when the turn ends. A turn the model never answers costs nothing. The balance limits how long a reply can get, so a turn can start with a few credits; the CLI warns when that limit applies, and says so if it cuts a reply off.
+You pay with credits, sold in packs of 1,000 for $20. **The checkout is in test mode today**: it takes test cards, and no real money.
+
+A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET_GROSS_MARGIN` in `packages/ai/src/models.ts`), at $0.02 a credit, rounded up to whole credits and charged once when the turn ends. A turn the model never answers costs nothing. The balance limits how long a reply can get, so a turn can start with a few credits; the CLI warns when that limit applies, and says so if it cuts a reply off.
 
 `/budget 50` caps a session at 50 credits, and `/usage` shows the last week's credits by model and session. The reasoning is in `docs/adr/0005-charge-measured-cost-once-per-turn.md`.
+
+## Limits
+
+- **The sandbox is macOS only.** On Linux, newcode asks before any command that isn't known to only read.
+- **Linux is hardly tried.** The tests run on it, and each release is started there once, but we haven't used it there by hand. There is no build for Linux on ARM or for Windows.
+- **Subagents are new.** Their limits, such as 10 in a turn, are estimates. Three explores at once and a long `general` run haven't been tested with a real model.
+- **Permission questions know common commands only.** Read [Permissions](#permissions) before you use `--yolo`.
+- **`/undo` restores files only**, not commits, installs or migrations.
+- **Payments are in test mode.** Credits you buy today may not carry over when that changes.
 
 # Development
 
@@ -230,16 +284,16 @@ newcode is a Bun workspace:
 
 ## Setup
 
-Install the dependencies, which also generates the Prisma client:
-
-```bash
-bun install
-```
-
 Copy the example settings and fill them in. Keep secrets in `.env`, and don't commit it:
 
 ```bash
 cp .env.example .env
+```
+
+Then install the dependencies. This also generates the Prisma client, which fails if `DATABASE_URL` is empty in `.env`:
+
+```bash
+bun install
 ```
 
 Create the tables:
@@ -335,7 +389,7 @@ bun link --cwd apps/cli
 Then `newcode` starts your build in any folder. Build again after a change. To remove the link:
 
 ```bash
-bun unlink @newcode/cli
+bun unlink --cwd apps/cli
 ```
 
 ## Publishing a CLI Release
@@ -344,15 +398,16 @@ The simplest release path is the manual GitHub Actions workflow in `.github/work
 
 To publish a release:
 
-1. Write the release notes in `docs/releases/<tag>.md`, merge everything to `master` and wait for CI.
-2. Deploy the server first, and check that it runs that commit. An older server can reject what a newer CLI sends.
-3. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
-4. Fill in:
-   - the tag, like `v0.6.0`
+1. Write the release notes in `docs/releases/<tag>.md`.
+2. If there are new migrations, first create a restore point: a Neon branch of the production database. Set auto-delete to **Never**, or Neon deletes it after 1 day. Then apply the migrations with `bun run db:deploy`. This comes before the merge, because a merge to `master` deploys the server and nothing runs its migrations.
+3. Merge everything to `master`, wait for CI, and check that the server runs that commit. An older server can reject what a newer CLI sends.
+4. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
+5. Fill in:
+   - the tag, like `v0.7.0`
    - the deployed API URL, like `https://api.example.com`
    - the Clerk Frontend API URL (`CLERK_FRONTEND_API`) and OAuth client id (`CLERK_OAUTH_CLIENT_ID`) of the instance that the deployed server uses. They end up in the CLI, so they aren't secrets. Never enter the Clerk secret key.
    - the redirect URI, which is right as it is unless you changed it in Clerk
-5. Run the workflow. Each build starts the packaged CLI before it is uploaded.
+6. Run the workflow. Each build starts the packaged CLI before it is uploaded.
 
 The workflow builds and publishes these release assets:
 

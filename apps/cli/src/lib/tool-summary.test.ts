@@ -204,3 +204,46 @@ describe("formatToolSummary", () => {
     ).toBe("[tool: question] asking: Which database? → SQLite");
   });
 });
+
+describe("task", () => {
+  const input = {
+    agent: "general",
+    description: "Rename the helper",
+    prompt: "...",
+  };
+  const ended = {
+    agent: "general",
+    outcome: "completed",
+    text: "Done",
+    cut: false,
+    sessionId: "child",
+  };
+  const summaryOf = (output: object) =>
+    formatToolSummary({
+      name: "task",
+      state: "output-available",
+      input,
+      output: { ...ended, ...output },
+    });
+
+  test("says who does what while it runs", () => {
+    expect(
+      formatToolSummary({ name: "task", state: "input-available", input }),
+    ).toBe("[tool: task] general: Rename the helper");
+  });
+
+  test("says how it ended, and how many files changed", () => {
+    expect(summaryOf({})).toBe(
+      "[tool: task] general: Rename the helper → done",
+    );
+    expect(
+      summaryOf({ files: { paths: ["a.ts"], total: 1, mayHaveMissed: false } }),
+    ).toEndWith("→ done, 1 file changed");
+    expect(
+      summaryOf({ outcome: "failed", reason: "The request failed." }),
+    ).toEndWith("→ failed: The request failed.");
+    expect(summaryOf({ outcome: "over_budget" })).toEndWith(
+      "→ stopped: the session's budget is used up",
+    );
+  });
+});

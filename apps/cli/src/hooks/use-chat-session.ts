@@ -1,12 +1,18 @@
 import { useChat } from "@ai-sdk/react";
-import { type ChatAddToolOutputFunction, DefaultChatTransport } from "ai";
+import {
+  type ChatAddToolOutputFunction,
+  DefaultChatTransport,
+  isToolUIPart,
+} from "ai";
 import {
   type CodingModelId,
   describeChatError,
   type Mode,
   parseChatError,
+  type SubagentName,
 } from "newcode-ai";
 import {
+  createCallSchedule,
   createOnToolCall,
   discoverProjectContext,
   type TurnEnd,
@@ -22,6 +28,7 @@ import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
 import { sandbox } from "../lib/sandbox";
 import { nameSession } from "../lib/sessions";
+import { subagentRuns } from "../lib/subagent-runs";
 import { backgroundCommands, diagnostics } from "../lib/tool-services";
 import { turnEnd } from "../lib/turn-end";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -30,6 +37,7 @@ import { useCompactSession } from "./use-compact-session";
 import { useFileReads } from "./use-file-reads";
 import { usePermissions } from "./use-permissions";
 import { useSessionBudget } from "./use-session-budget";
+import { useSubagents } from "./use-subagents";
 import { areChecksAllowed, useTurnChecks } from "./use-turn-checks";
 import { useUndo } from "./use-undo";
 
@@ -50,6 +58,11 @@ export function useChatSession({
 }) {
   const navigate = useNavigate();
   const [hydrated, setHydrated] = useState(false);
+  /** Set if this is a subagent's session, which is only to read. */
+  const [subagent, setSubagent] = useState<{
+    agent: SubagentName;
+    parentId: string;
+  } | null>(null);
   /** From the user's message until the checks after the last reply are done. */
   const [turnOpen, setTurnOpen] = useState(false);
   const latestRef = useRef({ mode, modelId });
@@ -59,13 +72,19 @@ export function useChatSession({
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
   const namedRef = useRef(false);
 
-  const transport = useMemo(() => {
-    // Discovered once per session: the system prompt, and so the prompt
-    // cache, stay the same across the session's requests.
-    const projectContext = discoverProjectContext({
+  // The turn under way. Once it is closed, nothing goes on by itself: the AI
+  // SDK would take a subagent's late result for the end of the step.
+  const turnRef = useRef({ id: "", isClosed: true });
+
+  // Discovered once per session: the system prompt, and so the prompt cache,
+  // stay the same across the session's requests.
+  const [projectContext] = useState(() =>
+    discoverProjectContext({
       workspaceRoot,
       readClaudeMd: configService.readsClaudeMd(),
-    });
+    }),
+  );
+  const transport = useMemo(() => {
     const runsChecks = areChecksAllowed();
     return new DefaultChatTransport<CodingAgentUIMessage>({
       api: client.chat[":sessionId"].$url({ param: { sessionId } }).toString(),
@@ -76,10 +95,11 @@ export function useChatSession({
         ...latestRef.current,
         projectContext: await projectContext,
         runsChecks,
+        runsSubagents: true,
       }),
       headers: getAuthHeaders,
     });
-  }, [sessionId]);
+  }, [sessionId, projectContext]);
 
   const undo = useUndo(sessionId);
   const { checkpoints, refreshTurns } = undo;
@@ -90,6 +110,18 @@ export function useChatSession({
   const permissions = usePermissions(sessionId);
   const reads = useFileReads(sessionId);
   const askUser = useAskUser();
+  // Outlives a change of mode, which makes `onToolCall` again.
+  const [schedule] = useState(() => createCallSchedule());
+  const runTask = useSubagents({
+    sessionId,
+    getParent: () => ({
+      ...latestRef.current,
+      turnId: turnRef.current.id,
+      projectContext,
+    }),
+    checkpoints,
+    permissions,
+  });
 
   // `onToolCall` runs every time the agent calls a tool, but `addToolOutput`
   // is returned by the same `useChat` we're configuring — so we wire them
@@ -104,11 +136,13 @@ export function useChatSession({
         mode,
         sandbox,
         reads,
+        schedule,
         checkpoints,
         permissions,
         background: backgroundCommands,
         diagnostics,
         askUser,
+        runTask,
         watchCall: runningTools.watch,
         getPassEnv: configService.getPassEnv,
         getAddToolOutput: () => {
@@ -117,7 +151,7 @@ export function useChatSession({
           return fn;
         },
       }),
-    [mode, reads, checkpoints, permissions, askUser],
+    [mode, reads, schedule, checkpoints, permissions, askUser, runTask],
   );
 
   const {
@@ -131,7 +165,8 @@ export function useChatSession({
   } = useChat<CodingAgentUIMessage>({
     id: sessionId,
     transport,
-    sendAutomaticallyWhen: shouldContinueTurn,
+    sendAutomaticallyWhen: ({ messages }) =>
+      !turnRef.current.isClosed && shouldContinueTurn({ messages }),
     onToolCall,
     onFinish: ({ message, messages, finishReason, isAbort, isError }) => {
       const end = turnEnd({ message, isAbort, isError, finishReason });
@@ -166,12 +201,23 @@ export function useChatSession({
   addToolOutputRef.current = addToolOutput;
   messagesRef.current = messages;
 
+  /** Ends what still runs for the turn, and lets nothing go on from it. */
+  function closeTurn() {
+    turnRef.current.isClosed = true;
+    runningTools.stop();
+  }
+
   /** Checks what the turn changed. A failure sends the model on. */
   async function endTurn(
     replyId: string,
     messages: readonly CodingAgentUIMessage[],
     end: TurnEnd,
   ) {
+    const turn = turnRef.current;
+    if (end !== "model") {
+      // Subagents outlive the reply that started them.
+      closeTurn();
+    }
     if (end === "stopped") {
       // The user can go on at once, also while a tool is still finishing.
       setTurnOpen(false);
@@ -206,6 +252,10 @@ export function useChatSession({
         if (checks.sentBack) {
           // The server stores the reply again as it goes on.
           await stored;
+          if (turn.isClosed) {
+            // Esc, after the checks were done.
+            return;
+          }
           // With no message, this sends the conversation as it stands.
           void sendMessage();
           return;
@@ -217,7 +267,8 @@ export function useChatSession({
         duration: 9000,
       });
     }
-    if (end !== "stopped") {
+    // The user may have stopped this one and begun the next.
+    if (end !== "stopped" && turnRef.current === turn) {
       setTurnOpen(false);
     }
   }
@@ -262,7 +313,9 @@ export function useChatSession({
         data.messages.map((message) => message.payload),
       );
       if (cancelled) return;
-      setMessages(messages);
+      setMessages(subagentRuns.withResults(messages));
+      // Servers from before subagents don't say.
+      setSubagent(data.subagent ?? null);
       setHydrated(true);
     }
 
@@ -288,6 +341,7 @@ export function useChatSession({
       const isFixRound = messagesRef.current.at(-1)?.role === "assistant";
       offerToRaiseBudget({ ...chatError, isFixRound }, () => {
         setTurnOpen(true);
+        turnRef.current.isClosed = false;
         // With no message, this sends the conversation as it stands: the
         // refused message is still its last.
         void sendMessage();
@@ -304,6 +358,7 @@ export function useChatSession({
     setTurnOpen(true);
     // Named here, so its Turn can be found by it for "revert to here".
     const messageId = crypto.randomUUID();
+    turnRef.current = { id: messageId, isClosed: false };
     checkpoints.beginTurn(text, messageId);
     const parts: CodingAgentUIMessage["parts"] = [{ type: "text", text }];
     const undone = checkpoints.takeNote();
@@ -316,21 +371,30 @@ export function useChatSession({
   const isReplying = status === "submitted" || status === "streaming";
   const isBusy = isReplying || turnOpen;
 
-  /** Stops the running tool, then the reply. */
+  /** Stops the running tools, then the reply. */
   function stopTurn() {
-    if (!isReplying) {
-      // A tool call never got its result.
+    // The tools first: the stream ends only after their results.
+    closeTurn();
+    void stop();
+    const reply = messages.at(-1);
+    const waitsForTools =
+      reply?.role === "assistant" &&
+      reply.parts.some(
+        (part) => isToolUIPart(part) && part.state === "input-available",
+      );
+    if (!isReplying && waitsForTools) {
+      // The reply is over, and only its subagents were still at work.
+      void endTurn(reply.id, messages, "stopped");
+    } else if (!isReplying) {
       setTurnOpen(false);
     }
-    // The tool first: the stream ends only after its result.
-    runningTools.stop();
-    void stop();
   }
 
   return {
     messages,
     status,
     hydrated,
+    subagent,
     turnOpen,
     isBusy,
     submit,

@@ -65,6 +65,23 @@ export function unfinishedToolCall(
   return { name: getToolName(part), path: path.success ? path.data : null };
 }
 
+/** Why, and what to do about it. */
+const CUT_OFFS: Record<
+  NonNullable<ReturnType<typeof cutOffBy>>,
+  readonly string[]
+> = {
+  balance: [
+    "Reply cut off: your credits ran low.",
+    "Top up with /upgrade, then ask it to continue.",
+  ],
+  model_limit: [
+    "Reply cut off: it reached the model's longest reply.",
+    "Ask it to continue in smaller steps.",
+  ],
+  // Only in a subagent's session, which can't be continued.
+  budget: ["Reply cut off: the session's budget ran low."],
+};
+
 const FILE_CHANGING_TOOLS = new Set([
   "write_file",
   "edit_file",
@@ -92,15 +109,6 @@ export function describeCutOff(
         ? `${path ?? "The file"} was not changed.`
         : `${name} was not run.`;
     });
-  const [reason, nextStep] =
-    limit === "balance"
-      ? [
-          "Reply cut off: your credits ran low.",
-          "Top up with /upgrade, then ask it to continue.",
-        ]
-      : [
-          "Reply cut off: it reached the model's longest reply.",
-          "Ask it to continue in smaller steps.",
-        ];
-  return [reason, ...notRun, nextStep].join(" ");
+  const [reason, ...nextSteps] = CUT_OFFS[limit];
+  return [reason, ...notRun, ...nextSteps].join(" ");
 }

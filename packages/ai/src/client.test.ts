@@ -18,9 +18,17 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
+import type { UIMessage } from "ai";
 import { ZodError } from "zod";
-import { createFileReads, createRunTool, type FileReads } from "./client";
+import {
+  createCallSchedule,
+  createFileReads,
+  createOnToolCall,
+  createRunTool,
+  type FileReads,
+} from "./client";
 import type { TaskOutput } from "./tools/specs";
+import type { RunTask } from "./tools/task";
 
 // Characterization tests for the CLI-side tool runtime: they pin today's
 // behaviour so later refactors (edit engine, permissions, checkpoints) can't
@@ -996,5 +1004,117 @@ describe("todo_write and question", () => {
         options: [{ label: "Postgres" }],
       }),
     ).rejects.toBeInstanceOf(ZodError);
+  });
+});
+
+describe("the calls of one step", () => {
+  /** Hands them over as the AI SDK does: the next once `onToolCall` returns. */
+  async function runStep(
+    calls: { id: string; tool: string; input: unknown }[],
+    options: {
+      runTask: RunTask;
+      stop?: AbortSignal;
+    },
+  ) {
+    const results: { id: string; result: unknown }[] = [];
+    const onToolCall = createOnToolCall<UIMessage>({
+      workspaceRoot: workspace,
+      mode: "build",
+      sandbox: { isOn: false, reason: "tests" },
+      reads,
+      schedule: createCallSchedule(),
+      checkpoints: { record: (_tool, _input, run) => run() },
+      permissions: { check: async () => ({ outsideSandbox: false }) },
+      runTask: options.runTask,
+      watchCall: () => ({ signal: options.stop, done() {} }),
+      getAddToolOutput: () => (result) => {
+        results.push({
+          id: result.toolCallId,
+          result:
+            result.state === "output-error" ? result.errorText : result.output,
+        });
+      },
+    });
+    for (const { id, tool, input } of calls) {
+      await onToolCall({
+        toolCall: { toolCallId: id, toolName: tool, input },
+      });
+    }
+    return results;
+  }
+  const explore = (id: string) => ({
+    id,
+    tool: "task",
+    input: { agent: "explore", description: id, prompt: "Look" },
+  });
+  const ended = (text: string): TaskOutput => ({
+    agent: "explore",
+    outcome: "completed",
+    text,
+    cut: false,
+    sessionId: "child",
+  });
+
+  test("explores overlap, and an edit after them waits for both", async () => {
+    let running = 0;
+    let most = 0;
+    let seenByExplores: boolean[] = [];
+
+    const results = await runStep(
+      [
+        explore("A"),
+        explore("B"),
+        {
+          id: "write",
+          tool: "write_file",
+          input: { path: "new.ts", content: "x" },
+        },
+      ],
+      {
+        runTask: async ({ description }) => {
+          running += 1;
+          most = Math.max(most, running);
+          await Bun.sleep(description === "A" ? 40 : 10);
+          seenByExplores = [
+            ...seenByExplores,
+            await Bun.file(path.join(workspace, "new.ts")).exists(),
+          ];
+          running -= 1;
+          return ended(description);
+        },
+      },
+    );
+
+    expect(most).toBe(2);
+    expect(seenByExplores).toEqual([false, false]);
+    expect(results.map(({ id }) => id)).toEqual(["B", "A", "write"]);
+  });
+
+  test("a call that waits when the user stops never runs", async () => {
+    const stop = new AbortController();
+
+    const results = await runStep(
+      [
+        explore("A"),
+        {
+          id: "write",
+          tool: "write_file",
+          input: { path: "new.ts", content: "x" },
+        },
+      ],
+      {
+        stop: stop.signal,
+        runTask: async () => {
+          stop.abort();
+          return ended("what it had");
+        },
+      },
+    );
+
+    expect(results.at(-1)).toEqual({
+      id: "write",
+      result: "Not run. The user stopped the turn.",
+    });
+    expect(await Bun.file(path.join(workspace, "new.ts")).exists()).toBe(false);
   });
 });

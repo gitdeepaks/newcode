@@ -10,7 +10,8 @@ acting on it. More on what was built is in the Day 10 status in
 **Update, 2026-12-23: released as `v0.6.0`**, by the steps below. Both
 migrations are applied to production, PR #62 is merged (`775b74d`), Railway runs
 that commit, and the installed CLI was tried against it. The Neon branch
-`before-v0.6.0` is the restore point; it doesn't delete itself. The rest of this
+`before-v0.6.0` was the restore point. **Corrected 2026-12-25: it no longer
+exists.** Neon deletes a new branch after 1 day by default. The rest of this
 section is from the day before.
 
 - PR #62 is approved, not merged. Nothing is deployed, and neither migration
@@ -69,7 +70,8 @@ The tag is `v0.6.0`. Stop at the first step that fails.
    install section, on this branch, so that there is one merge. The release
    workflow fails without the notes. Update PR #62's description too: it still
    says that nothing was tried by hand. Wait for CI.
-2. **Make a restore point** of the production database in Neon (a branch).
+2. **Make a restore point** of the production database in Neon (a branch), with
+   auto-delete set to Never.
 3. **Look before migrating**, from this branch:
    `cd packages/db && bunx --bun prisma migrate status`. It must list exactly
    two as not applied: `20261222000000_session_forks_and_titles` and

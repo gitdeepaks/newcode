@@ -10,11 +10,13 @@ import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { ChatFooter, chatFooterHeight } from "../components/chat/chat-footer";
 import { ChatTranscript } from "../components/chat/chat-transcript";
+import { OpenSubagentContext } from "../components/chat/subagent-card";
 import { todosToShow } from "../components/chat/todo-panel";
 import { ContextMeter } from "../components/context-meter";
 import { PromptTextArea } from "../components/prompt-text-area";
 import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useChatSession } from "../hooks/use-chat-session";
+import { useOpenSubagent } from "../hooks/use-open-subagent";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useRecommendedPrompt } from "../hooks/use-recommended-prompt";
 import { useSessionCommands } from "../hooks/use-session-commands";
@@ -24,7 +26,10 @@ import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { noSandboxWarning } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
-import { chatLocationStateSchema } from "../routes/state";
+import {
+  type ChatLocationState,
+  chatLocationStateSchema,
+} from "../routes/state";
 
 const MAX_CONTENT_WIDTH = 120;
 const HORIZONTAL_PADDING = 4;
@@ -54,13 +59,24 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const [hasSent, setHasSent] = useState(false);
   const sentRoutePromptRef = useRef(false);
   const session = useChatSession({ sessionId, mode, modelId });
-  const { messages, status, hydrated, turnOpen, isBusy, compacting, undo } =
-    session;
+  const {
+    messages,
+    status,
+    hydrated,
+    subagent,
+    turnOpen,
+    isBusy,
+    compacting,
+    undo,
+  } = session;
+  // Also if its messages couldn't be loaded, and so it doesn't say.
+  const isReadOnly = subagent !== null || routeState.openedFrom !== undefined;
   const suggestions = useRecommendedPrompt({
     sessionId,
     messages,
     ready:
       hydrated &&
+      !isReadOnly &&
       status === "ready" &&
       !turnOpen &&
       !shouldContinueTurn({ messages }),
@@ -69,6 +85,25 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   });
 
   const runSessionCommand = useSessionCommands({ sessionId, messages, mode });
+  const { openSubagent, pickSubagent } = useOpenSubagent({
+    sessionId,
+    messages,
+    mode,
+    isBusy: isBusy || compacting || undo.undoing,
+  });
+
+  /** From a subagent's session, back to where it was opened. */
+  function goBack() {
+    // A fork's cards open the original's subagents, so it may not be the
+    // parent.
+    const from = routeState.openedFrom ?? subagent?.parentId;
+    if (from === undefined) {
+      navigate("/");
+      return;
+    }
+    const state: ChatLocationState = { prompt: "", mode };
+    navigate(`/sessions/${from}`, { state });
+  }
 
   function submit(text: string) {
     suggestions.expect();
@@ -101,18 +136,29 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         return void undo.showDiff();
       case "/revert":
         return undo.pickRevert(messages);
+      case "/subagents":
+        return pickSubagent();
       default:
         return runSessionCommand(command) || handleCommand(command);
     }
   }
 
+  /** A click that ends a selection of text is for copying. */
+  function isSelectingText(): boolean {
+    return (renderer.getSelection()?.getSelectedText() ?? "") !== "";
+  }
+
   function selectMessage(messageId: string) {
-    // A click that ends a selection of text is for copying.
-    const selected = renderer.getSelection()?.getSelectedText() ?? "";
-    if (selected !== "" || isBusy || compacting || undo.undoing) {
+    if (isSelectingText() || isBusy || compacting || undo.undoing) {
       return;
     }
     undo.openRevert(messages, messageId);
+  }
+
+  function openFromCard(childId: string) {
+    if (!isSelectingText()) {
+      void openSubagent(childId);
+    }
   }
 
   const latestMetadata = messages.findLast(
@@ -127,7 +173,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       latestMetadata === undefined
         ? FRESH_CONTEXT_TOKENS
         : latestMetadata.contextTokens,
-    ready: hydrated && !isBusy && !compacting,
+    ready: hydrated && !isReadOnly && !isBusy && !compacting,
   });
 
   useTuiLayer({
@@ -142,7 +188,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         } else if (compacting) {
           session.cancelCompact();
         } else {
-          navigate("/");
+          goBack();
         }
         return true;
       }
@@ -151,6 +197,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         return true;
       }
       if (
+        isReadOnly ||
         isBusy ||
         compacting ||
         key.name !== "tab" ||
@@ -195,48 +242,58 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       height={height}
       backgroundColor={theme.bg}
     >
-      <ChatTranscript
-        width={width}
-        height={Math.max(
-          1,
-          height - chatFooterHeight({ todos: shownTodos, notice }),
-        )}
-        contentWidth={contentWidth}
-        messages={messages}
-        mode={mode}
-        modelId={modelId}
-        streaming={status === "streaming"}
-        turnOpen={turnOpen}
-        turns={undo.turns}
-        diffsExpanded={diffsExpanded}
-        busy={busy}
-        onSelectMessage={selectMessage}
-      />
+      <OpenSubagentContext value={openFromCard}>
+        <ChatTranscript
+          width={width}
+          height={Math.max(
+            1,
+            height - chatFooterHeight({ todos: shownTodos, notice }),
+          )}
+          contentWidth={contentWidth}
+          messages={messages}
+          mode={mode}
+          modelId={modelId}
+          streaming={status === "streaming"}
+          turnOpen={turnOpen}
+          turns={undo.turns}
+          diffsExpanded={diffsExpanded}
+          busy={busy}
+          onSelectMessage={isReadOnly ? null : selectMessage}
+        />
+      </OpenSubagentContext>
       <ChatFooter
         width={width}
         contentWidth={contentWidth}
         todos={shownTodos}
         notice={notice}
       >
-        <PromptTextArea
-          width={contentWidth}
-          clearOnSubmit
-          disabled={isBusy || compacting || undo.undoing || !hydrated}
-          placeholder={suggestions.suggestion || "Send a message…"}
-          mode={mode}
-          modelId={modelId}
-          status={
-            latestMetadata === undefined ? null : (
-              <ContextMeter metadata={latestMetadata} modelId={modelId} />
-            )
-          }
-          onSubmitPrompt={submit}
-          onPromptChange={suggestions.onPromptChange}
-          onAcceptPlaceholder={
-            suggestions.suggestion === "" ? undefined : suggestions.accept
-          }
-          onCommand={handleChatCommand}
-        />
+        {isReadOnly ? (
+          <box width={contentWidth} paddingX={2}>
+            <text fg={theme.textMuted}>
+              {`The ${subagent === null ? "" : `${subagent.agent} `}subagent's session, to read only · esc back`}
+            </text>
+          </box>
+        ) : (
+          <PromptTextArea
+            width={contentWidth}
+            clearOnSubmit
+            disabled={isBusy || compacting || undo.undoing || !hydrated}
+            placeholder={suggestions.suggestion || "Send a message…"}
+            mode={mode}
+            modelId={modelId}
+            status={
+              latestMetadata === undefined ? null : (
+                <ContextMeter metadata={latestMetadata} modelId={modelId} />
+              )
+            }
+            onSubmitPrompt={submit}
+            onPromptChange={suggestions.onPromptChange}
+            onAcceptPlaceholder={
+              suggestions.suggestion === "" ? undefined : suggestions.accept
+            }
+            onCommand={handleChatCommand}
+          />
+        )}
       </ChatFooter>
     </box>
   );

@@ -1,4 +1,4 @@
-import type { ToolRunner } from "./definition";
+import type { ToolCallWatch, ToolRunner } from "./definition";
 import type { TaskInput, TaskOutput, toolSpecs } from "./specs";
 
 /**
@@ -7,7 +7,7 @@ import type { TaskInput, TaskOutput, toolSpecs } from "./specs";
  */
 export type RunTask = (
   task: TaskInput,
-  signal?: AbortSignal,
+  call: Pick<ToolCallWatch, "signal" | "toolCallId">,
 ) => Promise<TaskOutput>;
 
 /**
@@ -22,5 +22,6 @@ export const task: ToolRunner<(typeof toolSpecs)["task"]> = async function task(
   if (options.runTask === undefined) {
     throw new Error("Subagents can't run here. Do the work yourself.");
   }
-  return options.runTask(input, options.signal);
+  const { signal, toolCallId } = options;
+  return options.runTask(input, { signal, toolCallId });
 };
