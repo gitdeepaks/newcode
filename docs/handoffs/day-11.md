@@ -110,7 +110,7 @@ The rest of this section is from the day before.
 4. **Done 2026-12-25** (`feat/read-lines-and-grep-limit`): `grep` stops at about
    4,000 tokens, cuts long lines around the match, and says what it left out and
    how to narrow the search. One wide `grep` on this repository went from 22,700
-   tokens (90,786 characters) to 4,000 (16,065), estimated at 4 characters a
+   tokens (90,786 characters) to 3,900 (15,613), estimated at 4 characters a
    token.
 5. **Done 2026-12-25** (the same branch): `read_file` gives the model line
    numbers. Before, it counted lines itself, and some numbers in its answers
