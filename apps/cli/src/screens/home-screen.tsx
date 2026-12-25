@@ -5,7 +5,7 @@ import {
   getNextMode,
   type Mode,
 } from "newcode-ai";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PromptTextArea } from "../components/prompt-text-area";
 
 import { useBalanceNotice } from "../hooks/use-balance-notice";
@@ -34,9 +34,12 @@ export function HomeScreen() {
   const { modelId } = useModelSelection();
   const { width } = useTerminalDimensions();
   const [mode, setMode] = useState<Mode>(DEFAULT_MODE);
-  const [pending, setPending] = useState(false);
-  // A chat is opening without a message, so what is typed now is for it.
-  const [openingEmpty, setOpeningEmpty] = useState(false);
+  // A chat is opening, so what is typed now is for it. The ref is for keys that
+  // come before the next render.
+  const [opening, setOpening] = useState(false);
+  const isOpeningRef = useRef(false);
+  // The message of each chat that couldn't be opened, for a prompt of its own.
+  const [failed, setFailed] = useState({ count: 0, message: "" });
   const [authStatus, setAuthStatus] = useState<AuthStatus>({
     status: "checking",
   });
@@ -74,14 +77,14 @@ export function HomeScreen() {
   const lowBalance = useBalanceNotice({
     modelId,
     contextTokens: FRESH_CONTEXT_TOKENS,
-    ready: authStatus.status === "signed-in" && !pending,
+    ready: authStatus.status === "signed-in" && !opening,
   });
 
   useTuiLayer({
     onKey: useCallback(
       ((key) => {
         if (
-          pending ||
+          opening ||
           key.name !== "tab" ||
           key.shift ||
           key.ctrl ||
@@ -94,7 +97,7 @@ export function HomeScreen() {
         setMode((currentMode) => getNextMode(currentMode));
         return true;
       }) satisfies TuiLayerKeyHandler,
-      [pending],
+      [opening],
     ),
   });
 
@@ -104,16 +107,23 @@ export function HomeScreen() {
   );
 
   const handleSubmitPrompt = async (prompt: string) => {
-    setPending(true);
-    setOpeningEmpty(prompt === "");
+    isOpeningRef.current = true;
+    setOpening(true);
     typedAhead.keep("");
     // Once it opened one, this screen goes; until then it still takes text.
     if (!(await startSession({ prompt, mode }))) {
-      typedAhead.keep("");
-      setPending(false);
-      setOpeningEmpty(false);
+      setOpening(false);
+      setFailed(({ count }) => ({ count: count + 1, message: prompt }));
     }
   };
+
+  /** The message that couldn't be sent, and what was typed since. */
+  function takeBack(): string {
+    isOpeningRef.current = false;
+    return [failed.message, typedAhead.take()]
+      .filter((text) => text !== "")
+      .join("\n");
+  }
 
   return (
     <box flexDirection="column" flexGrow={1}>
@@ -148,11 +158,13 @@ export function HomeScreen() {
           </text>
 
           <PromptTextArea
+            key={failed.count}
             width={contentWidth}
-            disabled={pending && !openingEmpty}
-            opening={openingEmpty}
+            clearOnSubmit
+            opening={opening}
+            takeTypedAhead={takeBack}
             onPromptChange={(text) => {
-              if (openingEmpty) {
+              if (isOpeningRef.current) {
                 typedAhead.keep(text);
               }
             }}

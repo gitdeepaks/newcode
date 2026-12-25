@@ -9,8 +9,9 @@ import { router } from "../routes/router";
  * by one. Each waits for the screen to show `until`, and no longer to show
  * `gone`. Then it waits for a text field to take input, types `input` and
  * presses enter; an empty `input` only presses it, at once. `typeAhead` is
- * typed at once, whether or not a field takes it. `keys` are pressed instead,
- * one after the other, `quit` closes the app as Ctrl+C does, and `crash` ends
+ * typed at once, whether or not a field takes it. `typeOn` is typed key by key,
+ * without a pause, while a chat opens. `keys` are pressed instead, one after
+ * the other, `quit` closes the app as Ctrl+C does, and `crash` ends
  * it as `kill -9` does. The first prompt is sent by opening the session, as
  * from the home screen; without one the app starts on the home screen. Prints
  * the screen at the end of every step.
@@ -38,6 +39,7 @@ const { prompt, steps } = z
         until: z.string(),
         input: z.string().optional(),
         typeAhead: z.string().optional(),
+        typeOn: z.string().optional(),
         gone: z.string().optional(),
         keys: z.array(keySchema).optional(),
         quit: z.boolean().optional(),
@@ -100,6 +102,27 @@ async function waitForTextField(): Promise<boolean> {
   return screen.renderer.currentFocusedEditor !== null;
 }
 
+/**
+ * Types the first half on the home screen and the rest from the moment the app
+ * goes to the chat. A key each time a timer fires, so that some come between
+ * React's commit and the effects after it, as they do from a real terminal. Not in `act`, which would do all of
+ * React's work before the next key.
+ */
+async function typeWhileOpening(text: string) {
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
+  const half = Math.floor(text.length / 2);
+  for (const [index, key] of [...text].entries()) {
+    while (index === half && router.state.location.pathname === "/") {
+      await nextTurn();
+    }
+    screen.mockInput.pressKey(key);
+    await nextTurn();
+  }
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+}
+
+const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 async function press(key: z.infer<typeof keySchema>) {
   // A lone escape is only known for one after a moment without more input.
   await act(() => Bun.sleep(100));
@@ -145,6 +168,7 @@ for (const step of steps) {
     until,
     input,
     typeAhead,
+    typeOn,
     gone,
     keys = [],
     quit = false,
@@ -168,6 +192,9 @@ for (const step of steps) {
   }
   if (typeAhead !== undefined) {
     await act(() => screen.mockInput.typeText(typeAhead));
+  }
+  if (typeOn !== undefined) {
+    await typeWhileOpening(typeOn);
   }
   for (const key of keys) {
     await press(key);

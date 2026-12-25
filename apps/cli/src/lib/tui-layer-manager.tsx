@@ -5,8 +5,8 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -100,7 +100,9 @@ export function useTuiLayer(options?: {
 
   const { focusedLayerId, registerLayer } = context;
 
-  useEffect(() => {
+  // In the same commit: a key that comes between a text field and its focus
+  // reaches no field, and is lost.
+  useLayoutEffect(() => {
     return registerLayer({
       id,
       takesFocus,
