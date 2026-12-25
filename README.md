@@ -43,7 +43,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.0/install.sh | NEWCODE_VERSION=v0.7.0 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.1/install.sh | NEWCODE_VERSION=v0.7.1 sh
 ```
 
 ## Getting Started
@@ -142,7 +142,7 @@ Each one has a card that shows what it is doing. When the turn is over, `/subage
 
 `general` asks for the same permissions as the main agent, and `/undo` covers its changes too. What subagents use is part of the turn's credits.
 
-In a test on this repository, one wide search added about 30,200 tokens to the conversation without subagents, and 4,088 with two explores. That was one run of each, not a benchmark. Some line numbers in the answers were wrong, so check them. The design is in `docs/adr/0002-subagents-as-child-sessions.md`.
+In a test on this repository, one wide search added about 30,200 tokens to the conversation without subagents, and 4,088 with two explores. That was one run of each, not a benchmark. Some line numbers in the answers were wrong; since `v0.7.1` the agent gets them with every line it reads. The design is in `docs/adr/0002-subagents-as-child-sessions.md`.
 
 ## Commands and Checks
 
