@@ -43,7 +43,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.2/install.sh | NEWCODE_VERSION=v0.7.2 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.3/install.sh | NEWCODE_VERSION=v0.7.3 sh
 ```
 
 ## Getting Started
