@@ -5,7 +5,7 @@ import {
   getModeConfig,
   type Mode,
 } from "newcode-ai";
-import { type ReactNode, useCallback, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import { z } from "zod";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
@@ -29,6 +29,10 @@ type PromptTextAreaProps = {
   onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
   clearOnSubmit?: boolean;
   disabled?: boolean;
+  /** Takes text, but Enter does nothing yet: the chat isn't there. Says so. */
+  opening?: boolean;
+  /** What was typed before this prompt was there. Asked for once. */
+  takeTypedAhead?: () => string;
   width?: number;
   placeholder?: string;
   mode?: Mode;
@@ -45,6 +49,8 @@ export function PromptTextArea({
   onCommand,
   clearOnSubmit = false,
   disabled = false,
+  opening = false,
+  takeTypedAhead,
   width = 82,
   placeholder = "Ask anything…",
   mode,
@@ -111,7 +117,7 @@ export function PromptTextArea({
   const { isFocused } = useTuiLayer({ onKey: handleKey, takesFocus: true });
 
   function handleSubmit() {
-    if (disabled) {
+    if (disabled || opening) {
       return;
     }
 
@@ -140,7 +146,7 @@ export function PromptTextArea({
   }
 
   function handleCommandSelect(index: number) {
-    if (disabled) {
+    if (disabled || opening) {
       return;
     }
 
@@ -176,6 +182,19 @@ export function PromptTextArea({
     fileMentionMenu.updatePrompt(prompt);
     onPromptChange?.(prompt);
   }
+
+  // Only once, for a new prompt: later text is the user's own.
+  const didTakeRef = useRef(false);
+  useEffect(() => {
+    if (didTakeRef.current) {
+      return;
+    }
+    didTakeRef.current = true;
+    const typed = takeTypedAhead?.() ?? "";
+    if (typed !== "") {
+      replacePrompt(typed);
+    }
+  });
 
   function handlePromptChange(prompt: string) {
     commandMenu.updatePrompt(prompt);
@@ -289,7 +308,7 @@ export function PromptTextArea({
               ) : null}
               {sandbox.isOn ? null : <span fg={theme.warn}> · no sandbox</span>}
             </text>
-            {status}
+            {opening ? <text fg={theme.textMuted}>opening…</text> : status}
           </box>
         ) : null}
       </box>

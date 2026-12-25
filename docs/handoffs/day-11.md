@@ -147,7 +147,12 @@ deleted. They cost $0.0014 together, and the eval run $0.05.
     everything from Days 5 to 11 in between, so the cause isn't known. Running
     the tasks on older commits would show it.
 11. **A message typed while a chat is still opening is lost.** It happened once,
-    to a script that typed 3 s after Enter on the home screen.
+    to a script that typed 3 s after Enter on the home screen. **Fixed
+    2026-12-25** (`fix/typing-while-chat-opens`): both prompts were disabled
+    until the chat was there, so they had no focus. They now take text, and show
+    "opening…" until Enter works. In a real terminal, with a server that took
+    1.4 s, 88 keys typed without a pause were all kept in 3 of 3 runs; before,
+    30 were.
 
 ## Suggested skills
 

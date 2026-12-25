@@ -6,13 +6,14 @@ import { router } from "../routes/router";
 
 /**
  * Runs the real app without a terminal: opens a session and takes `STEPS` one
- * by one. Each waits for the screen to show `until`, then for a text field to
- * take input, types `input` and presses enter; an empty `input` only presses
- * it, at once. `keys` are pressed instead, one after the other, `quit` closes
- * the app as Ctrl+C does, and `crash` ends it as `kill -9` does. The first
- * prompt is sent by opening the session, as from the home screen; without one
- * the app starts on the home screen. Prints the screen at the end of every
- * step.
+ * by one. Each waits for the screen to show `until`, and no longer to show
+ * `gone`. Then it waits for a text field to take input, types `input` and
+ * presses enter; an empty `input` only presses it, at once. `typeAhead` is
+ * typed at once, whether or not a field takes it. `keys` are pressed instead,
+ * one after the other, `quit` closes the app as Ctrl+C does, and `crash` ends
+ * it as `kill -9` does. The first prompt is sent by opening the session, as
+ * from the home screen; without one the app starts on the home screen. Prints
+ * the screen at the end of every step.
  *
  * Tests run this as a child process, because the CLI reads its server,
  * workspace and sign-in when it loads.
@@ -36,6 +37,8 @@ const { prompt, steps } = z
       z.object({
         until: z.string(),
         input: z.string().optional(),
+        typeAhead: z.string().optional(),
+        gone: z.string().optional(),
         keys: z.array(keySchema).optional(),
         quit: z.boolean().optional(),
         crash: z.boolean().optional(),
@@ -59,10 +62,12 @@ const screen = await testRender(<App />, { width: 100, height: 40 });
  */
 const NO_SANDBOX_QUESTION = "isn't known to only read, and there is no sandbox";
 
-async function waitFor(text: string): Promise<boolean> {
+async function waitFor(text: string, gone?: string): Promise<boolean> {
+  const isThere = (frame: string) =>
+    frame.includes(text) && (gone === undefined || !frame.includes(gone));
   const deadline = Date.now() + 15_000;
   let frame = "";
-  while (!frame.includes(text) && Date.now() < deadline) {
+  while (!isThere(frame) && Date.now() < deadline) {
     await act(() => Bun.sleep(20));
     await screen.renderOnce();
     frame = screen.captureCharFrame();
@@ -76,7 +81,7 @@ async function waitFor(text: string): Promise<boolean> {
     }
   }
   console.log(frame);
-  return frame.includes(text);
+  return isThere(frame);
 }
 
 /**
@@ -135,8 +140,17 @@ async function holdCtrlD() {
   await act(() => Bun.sleep(400));
 }
 
-for (const { until, input, keys = [], quit = false, crash } of steps) {
-  if (!(await waitFor(until))) {
+for (const step of steps) {
+  const {
+    until,
+    input,
+    typeAhead,
+    gone,
+    keys = [],
+    quit = false,
+    crash,
+  } = step;
+  if (!(await waitFor(until, gone))) {
     console.error(`The screen never showed: ${until}`);
     process.exit(1);
   }
@@ -151,6 +165,9 @@ for (const { until, input, keys = [], quit = false, crash } of steps) {
     await act(() => screen.mockInput.typeText(input));
     await act(() => Bun.sleep(100));
     await act(async () => screen.mockInput.pressEnter());
+  }
+  if (typeAhead !== undefined) {
+    await act(() => screen.mockInput.typeText(typeAhead));
   }
   for (const key of keys) {
     await press(key);
