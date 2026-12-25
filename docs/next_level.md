@@ -318,7 +318,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-25 (`v0.7.2`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. In item 7, only Day 12 is left.
+**Status on 2026-12-25 (`v0.7.3`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. In item 7, only Day 12 is left.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -335,7 +335,8 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    3. ✅ `test/flaky-cli-helper`: the CLI test helper that typed too early (`day-10.md`, open item 9) and the diagnostics test that failed under load (`day-11.md`, open item 2). Merged in PR #69 (`ee777fc`).
    4. ✅ `feat/read-lines-and-grep-limit`: line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5). Merged in PR #71 (`caa2bfa`), released in `v0.7.1`. One wide `grep` went from about 22,700 tokens to 3,900, and Haiku passed 14 of 14 eval tasks for $0.05.
    5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
-   6. Day 12.
+   6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
+   7. Day 12.
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -970,6 +971,7 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 19. **Done 2026-12-19 in PR #57 (`fb928ae`), released in `v0.5.0`; launch-lite can start**: `"readClaudeMd": true` in the user's `config.json`, off by default. **Make reading `~/.claude/CLAUDE.md` opt-in. Do this before Day 7's launch-lite, which is deferred until it lands.** In hosted mode D3's project context sends the user's personal Claude Code file to our server and the model provider, which a user installing newcode may not expect. Add a setting, off by default, in newcode's own config (it fits with D6's config files). The user's own config must hold it, because a repo's `newcode.json` is untrusted (D6) and must not be able to turn it on. `~/.config/newcode/AGENTS.md`, which is newcode's own file, stays on by default. Update `discoverProjectContext` (the `~/.claude/CLAUDE.md` fallback) and its test, and say in the README which files are sent.
 20. **A flaky permissions test on macOS.** `bypasses.test.ts`, "rm is found wherever bash would run it", case `echo 'rm y' | source -- /dev/stdin`, fails at times and stops a commit in the pre-commit hook (seen once, 2026-12-19). macOS's bash 3.2 reads nothing from `source /dev/stdin` while the pipe is still empty: 0 of 30 runs worked when it was written late, 30 of 30 when it was filled first. The permission check itself is right. Make the case wait until the pipe is filled, and keep the check on the command as it is.
 21. **Tell users when a newer version exists, and flag security releases** (added 2026-12-19). Nothing in the CLI does, so a fix reaches only those who read the release notes: `v0.2.0` to `v0.4.0` send files that a repository links to, and their users aren't told that `v0.5.0` fixes it. At the start, without delaying it, look up the latest release; if it is newer, say so with the install command, and say it more strongly if a release since the user's own fixed a security problem. The CLI knows its own version since `feat/cli-version-and-awake`: the release build embeds the tag. Decide how a release is marked as a security fix, and how to turn the lookup off. Versions already out can't be reached this way. `newcode upgrade` (Day 15, item 2) then does the upgrade; `/upgrade` is taken by the credit checkout.
+22. **Take text in the prompt while a reply is running** (added 2026-12-25). Today the prompt is off until the reply ends, and keys typed then are lost. It should take text all the time, and Enter should wait until the reply ends. Smaller than item 7, which also sends the message during the turn or queues it.
 
 ---
 

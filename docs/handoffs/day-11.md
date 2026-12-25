@@ -57,8 +57,19 @@ All of this cost about $0.05.
   once, without a `read_file`.
 - **Typing while a chat opens: fail.** 88 keys without a pause: after an empty
   Enter, 1 of 3 runs lost a key; after a first message, 2 of 2 lost 38 to 40.
-  Fixed in PR #79 (`fix/keys-lost-while-chat-opens`), open for review: 9 of 9
-  runs kept all keys, against production.
+  Fixed in PR #79, released in `v0.7.3` (below).
+
+**Update, after those checks on 2026-12-25: `v0.7.3`** is released from
+`8167716`. It has PRs #79 (`e44487c`) and #81 (`bb0f366`); the notes came with
+#82. The server runs `bb0f366`; what came after it is docs. Checked with the
+installed `v0.7.3` against production:
+
+- **Typing while a chat opens: pass.** All 88 keys were kept in 3 of 3 runs
+  after an empty Enter, and in 3 of 3 after a first message.
+- **Enter twice at once on the home screen: pass**, in one run with nothing
+  typed: one chat. Before the fix, tests started two, with and without a
+  message.
+- **Suggested prompts:** only one was looked at in production, and it was good.
 
 - Built, reviewed and tested, not merged. Two stacked branches, each with a PR:
   1. `feat/day-11-subagents` (from `master`): the database, the `task` tool,
@@ -213,12 +224,19 @@ All of this cost about $0.05.
     "opening…" until Enter works. In a real terminal, with a server that took
     1.4 s, 88 keys typed without a pause were all kept in 3 of 3 runs; before,
     30 were. **Not all of it:** `v0.7.2` still lost keys against production (see
-    the top); PR #79 fixes the rest. The prompt still takes no text while a
-    reply runs, so keys typed after the reply starts are lost. That is as
-    designed, and to decide.
+    the top); PR #79 fixes the rest, in `v0.7.3`. The prompt still takes no text
+    while a reply runs, so keys typed after the reply starts are lost. To be
+    built later: `docs/next_level.md`, backlog 22.
 12. **A suggested prompt can show the model's thinking.** Seen once on GPT-6
     Luna: "We need answer exactly one useful next user prompt under 160 chars
-    based coding convo…". Not looked into.
+    based coding convo…". **Fixed 2026-12-25** in PR #81. Suggestions always
+    come from Luna, whichever model the chat uses, with reasoning off, and then
+    it sometimes thinks in its answer (4 of 240 samples of a chat like that
+    one). More often it went on as the assistant: 96 of the 236 samples with an
+    answer weren't something a user would send. The request now comes after the
+    chat (150 of 150 samples were fine, on five short chats), and a filter drops
+    odd ones. The filter doesn't catch a plain statement such as "`box.ts`
+    already has `limit` set to `11`". Long sessions weren't tried.
 
 ## Suggested skills
 
