@@ -250,14 +250,19 @@ describe("rm is found wherever bash would run it", () => {
     await writeFile(path.join(bin, "rm"), `#!/bin/sh\necho ran >> "${log}"\n`);
     await chmod(path.join(bin, "rm"), 0o755);
     await writeFile(log, "");
-    const proc = Bun.spawn(["/bin/bash", "-c", command], {
-      cwd: place.root,
-      env: { PATH: `${bin}:/usr/bin:/bin` },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    await proc.exited;
+    // macOS's bash 3.2 can source a pipe before anything is written to it, and
+    // then runs nothing. One run that finds rm is enough.
+    for (let run = 0; run < 10; run++) {
+      const proc = Bun.spawn(["/bin/bash", "-c", command], {
+        cwd: place.root,
+        env: { PATH: `${bin}:/usr/bin:/bin` },
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      await proc.exited;
+      if ((await Bun.file(log).text()) !== "") break;
+    }
 
     expect(await Bun.file(log).text()).toContain("ran");
     expect(effect(command)).toBe("ask");
