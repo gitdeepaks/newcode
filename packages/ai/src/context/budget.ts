@@ -76,11 +76,9 @@ export function estimateContextTokens(
 const ESTIMATE_SHORTFALL = 1.7;
 
 /**
- * The system prompt without project context, and the tools: about 5,450
- * measured with Haiku once the build mode had diagnostics (Day 9), and about
- * 650 more for todo_write, question and their rules, by their size (Day 10),
- * 570 for task and its rules (Day 11), and 90 for line numbers in read_file
- * and what grep leaves out.
+ * The system prompt without project context, and the tools: 6,915 by
+ * Anthropic's token counter for Haiku in build mode, with `task`
+ * (2026-12-25). Count again after adding a tool.
  */
 const BASE_PROMPT_TOKENS = 7_000;
 

@@ -161,7 +161,8 @@ deleted. They cost $0.0014 together, and the eval run $0.05.
     `move-module` depends on whether Haiku writes one script or reads and edits
     each file, on every commit, so 3 runs don't show a cause there.
     `perf/smaller-tool-schemas` takes 434 tokens of schema boilerplate out of
-    every request (6,787 to 6,353). To decide: a refused edit could give the file's
+    every request (6,787 to 6,353; with `task`, as users have it, 7,373 to 6,915).
+    To decide: a refused edit could give the file's
     text in its answer, which would save a request, but changes ADR-0018.
     The runs cost $0.30. The rest of the fixed part is tools that do something.
 11. **A message typed while a chat is still opening is lost.** It happened once,
