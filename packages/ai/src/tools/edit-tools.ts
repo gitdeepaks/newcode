@@ -81,6 +81,8 @@ function describeEditError(
             : " Read the file again and copy oldString from it.";
       return `oldString not found in ${file}${which}, even ignoring whitespace and indentation.${closest}`;
     }
+    case "line_numbers":
+      return lineNumbersMessage(`newString for ${file}${which}`);
     case "ambiguous":
       return `oldString matches ${error.lines.length} places in ${file}${which}, at lines ${listed(error.lines)}. Add the lines around the one you mean, or pass replaceAll: true to change them all.`;
   }
@@ -242,6 +244,9 @@ async function commit(
 }
 
 function describeHunkError(error: HunkError, file: string): string {
+  if (error.reason === "line numbers") {
+    return lineNumbersMessage(`Change ${error.hunk + 1} of ${file}`);
+  }
   const what =
     error.reason === "context not found"
       ? `the line after @@ in change ${error.hunk + 1} isn't in ${file}`
@@ -278,10 +283,12 @@ export function assertNoLineNumbers(
   file: string,
 ): void {
   if (hasLineNumbers(content, before)) {
-    throw new Error(
-      `The content for ${file} starts its lines with the line numbers of read_file, which aren't part of a file. Send it without them. If the file should have such numbers, write it with bash. Nothing was changed.`,
-    );
+    throw new Error(lineNumbersMessage(`The content for ${file}`));
   }
+}
+
+function lineNumbersMessage(what: string): string {
+  return `${what} starts with the line numbers of read_file, which aren't part of a file. Send it without them. If the file should have such numbers, write them with bash. Nothing was changed.`;
 }
 
 function staleMessage(reason: StaleRead, file: string): string {

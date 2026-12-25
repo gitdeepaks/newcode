@@ -7,7 +7,7 @@ import {
   lineEndingsOf,
   toLf,
 } from "./line-match";
-import { withoutCopiedNumbers, withoutStrayNumbers } from "./line-numbers";
+import { withoutLineNumbers } from "./line-numbers";
 
 /**
  * A patch in the format OpenAI's models are trained on for `apply_patch`
@@ -36,7 +36,7 @@ export type Hunk = {
 
 export type HunkError = {
   hunk: number;
-  reason: "context not found" | "lines not found";
+  reason: "context not found" | "lines not found" | "line numbers";
   closest: { line: number; text: string } | null;
 };
 
@@ -212,13 +212,25 @@ export function applyHunks(
   let cursor = 0;
 
   for (const [index, given] of hunks.entries()) {
-    let hunk = { ...given, newLines: withoutStrayNumbers(given, lines) };
+    const plain = withoutLineNumbers(given, lines);
+    if (!plain.ok) {
+      return {
+        ok: false,
+        error: { hunk: index, reason: plain.error, closest: null },
+      };
+    }
+    let hunk = { ...given, ...plain.value };
     if (hunk.context !== null) {
-      const context = [hunk.context];
-      const plain = withoutCopiedNumbers({ oldLines: context, newLines: [] });
-      const found =
-        seek(lines, context, cursor, false) ??
-        (plain && seek(lines, plain.oldLines, cursor, false));
+      const context = withoutLineNumbers(
+        { oldLines: [hunk.context], newLines: [] },
+        lines,
+      );
+      const found = seek(
+        lines,
+        context.ok ? context.value.oldLines : [hunk.context],
+        cursor,
+        false,
+      );
       if (found === null) {
         return {
           ok: false,
@@ -238,11 +250,6 @@ export function applyHunks(
       continue;
     }
     let start = seek(lines, hunk.oldLines, cursor, hunk.atEndOfFile);
-    const plain = start === null ? withoutCopiedNumbers(hunk) : null;
-    if (plain !== null) {
-      hunk = { ...hunk, ...plain };
-      start = seek(lines, hunk.oldLines, cursor, hunk.atEndOfFile);
-    }
     // Models put a blank line after a hunk, which reads as one of the file's.
     while (start === null && endsWithBlank(hunk)) {
       hunk = withoutLastLine(hunk);
@@ -254,7 +261,7 @@ export function applyHunks(
         error: {
           hunk: index,
           reason: "lines not found",
-          closest: closestLines(lines, (plain ?? given).oldLines),
+          closest: closestLines(lines, plain.value.oldLines),
         },
       };
     }

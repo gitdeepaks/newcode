@@ -114,7 +114,8 @@ The rest of this section is from the day before.
    token.
 5. **Done 2026-12-25** (the same branch): `read_file` gives the model line
    numbers. Before, it counted lines itself, and some numbers in its answers
-   were wrong. Numbers copied into an edit are taken off (ADR-0018). Not tried
+   were wrong. Numbers copied into an edit are taken off, or the edit
+   is refused (ADR-0018). Not tried
    with a real model yet.
 6. **A server that is called directly** can go past a child's request limit with
    parallel requests (in the ADR, accepted).

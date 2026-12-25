@@ -69,11 +69,11 @@ export function describeRead(output: ReadFileOutput): string {
   return `${text}\n\n(Lines ${startLine} to ${last} of ${totalLines}.${cut}${next})`;
 }
 
-/** Matches grep gives of one file, so that no file fills the output. */
-export const GREP_MAX_PER_FILE = 50;
-
-export function describeGrep(output: GrepOutput): string {
-  const { matches, omitted, cappedFiles = [] } = output;
+export function describeGrep({
+  matches,
+  truncated,
+  omitted,
+}: GrepOutput): string {
   if (matches.length === 0) {
     return "No matches.";
   }
@@ -81,20 +81,22 @@ export function describeGrep(output: GrepOutput): string {
   const parts = [...byFile].map(([path, found]) =>
     [path, ...found.map(({ line, text }) => `${line}\t${text}`)].join("\n"),
   );
-  if (cappedFiles.length > 0) {
+  if (truncated) {
     parts.push(
-      `Only the first ${GREP_MAX_PER_FILE} matches of a file are given: ${cappedFiles.join(", ")} ${cappedFiles.length === 1 ? "has" : "have"} more.`,
-    );
-  }
-  if (omitted !== undefined) {
-    const { files, fileCount } = omitted;
-    const named = files.map(({ path, matches }) => `${path} (${matches})`);
-    const others = fileCount - files.length;
-    parts.push(
-      `Left out: ${omitted.matches} more matches in ${fileCount} ${fileCount === 1 ? "file" : "files"}: ${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}. Narrow it with \`path\`, \`glob\` or a longer pattern.`,
+      `${describeOmitted(omitted)} Narrow the search with \`path\`, \`glob\` or a longer pattern.`,
     );
   }
   return parts.join("\n\n");
+}
+
+function describeOmitted(omitted: GrepOutput["omitted"]): string {
+  if (omitted === undefined) {
+    return "More matches were left out.";
+  }
+  const { matches, fileCount, files } = omitted;
+  const named = files.map(({ path, matches }) => `${path} (${matches})`);
+  const others = fileCount - files.length;
+  return `Left out: ${matches} more matches in ${fileCount} ${fileCount === 1 ? "file" : "files"}: ${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}.`;
 }
 
 export function describeEdit(output: EditFileOutput): string {

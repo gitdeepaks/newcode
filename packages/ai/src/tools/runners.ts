@@ -13,7 +13,6 @@ import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
 import { assertNoLineNumbers, assertSeen, displayPath } from "./edit-tools";
 import { changeFile, replaceFile } from "./file-writes";
-import { GREP_MAX_PER_FILE } from "./model-output";
 import { ripgrepPath } from "./ripgrep";
 import type {
   DeleteFileInput,
@@ -319,6 +318,8 @@ function toWorkspaceRelativePath(
 
 // grep -----------------------------------------------------------------------
 
+/** Matches of one file, so that none fills the output. */
+const GREP_MAX_PER_FILE = 50;
 /** In all, about 4,000 tokens: the output stays in the conversation. */
 const GREP_MAX_CHARS = 16_000;
 const GREP_MAX_LINE_CHARS = 200;
@@ -341,8 +342,6 @@ export async function grep(
     "--with-filename",
     "--null",
     "--color=never",
-    // One more than is given, to know that there are more.
-    `--max-count=${GREP_MAX_PER_FILE + 1}`,
   ];
   if (input.caseInsensitive) args.push("--ignore-case");
   if (input.glob) args.push("--glob", input.glob);
@@ -354,8 +353,29 @@ export async function grep(
     stderr: "pipe",
   });
 
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
+  const matches: GrepOutput["matches"] = [];
+  const perFile = new Map<string, number>();
+  const leftOut = new Map<string, number>();
+  let size = 0;
+  /** Counts every match, but keeps only what is given. */
+  async function collect() {
+    for await (const raw of linesOf(proc.stdout)) {
+      const match = parseRgLine(raw, workspaceRoot);
+      if (match === null) continue;
+      const count = (perFile.get(match.path) ?? 0) + 1;
+      perFile.set(match.path, count);
+      const added =
+        match.text.length + 8 + (count === 1 ? match.path.length : 0);
+      if (count > GREP_MAX_PER_FILE || size + added > GREP_MAX_CHARS) {
+        leftOut.set(match.path, (leftOut.get(match.path) ?? 0) + 1);
+      } else {
+        size += added;
+        matches.push(match);
+      }
+    }
+  }
+  const [, stderr, exitCode] = await Promise.all([
+    collect(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
@@ -364,48 +384,38 @@ export async function grep(
   if (exitCode !== 0 && exitCode !== 1) {
     throw new Error(stderr.trim() || `ripgrep exited with code ${exitCode}`);
   }
-
-  const matches: GrepOutput["matches"] = [];
-  const perFile = new Map<string, number>();
-  const leftOut = new Map<string, number>();
-  const cappedFiles: string[] = [];
-  let size = 0;
-  for (const raw of stdout.split("\n")) {
-    const match = parseRgLine(raw, workspaceRoot);
-    if (match === null) continue;
-    const count = (perFile.get(match.path) ?? 0) + 1;
-    perFile.set(match.path, count);
-    if (count > GREP_MAX_PER_FILE) {
-      cappedFiles.push(match.path);
-      continue;
-    }
-    size += match.text.length + 8 + (count === 1 ? match.path.length : 0);
-    if (size > GREP_MAX_CHARS) {
-      leftOut.set(match.path, (leftOut.get(match.path) ?? 0) + 1);
-    } else {
-      matches.push(match);
-    }
+  if (leftOut.size === 0) {
+    return { matches, truncated: false };
   }
-
-  const files = [...leftOut].map(([path, matches]) => ({ path, matches }));
+  const files = [...leftOut]
+    .map(([path, matches]) => ({ path, matches }))
+    .sort((a, b) => b.matches - a.matches);
   return {
     matches,
-    truncated: files.length > 0 || cappedFiles.length > 0,
-    ...(files.length === 0
-      ? {}
-      : {
-          omitted: {
-            matches: files.reduce((sum, file) => sum + file.matches, 0),
-            fileCount: files.length,
-            files: files
-              .sort((a, b) => b.matches - a.matches)
-              .slice(0, GREP_NAMED_FILES),
-          },
-        }),
-    ...(cappedFiles.length === 0
-      ? {}
-      : { cappedFiles: cappedFiles.slice(0, GREP_NAMED_FILES) }),
+    truncated: true,
+    omitted: {
+      matches: files.reduce((sum, file) => sum + file.matches, 0),
+      fileCount: files.length,
+      files: files.slice(0, GREP_NAMED_FILES),
+    },
   };
+}
+
+/** Line by line, as a search can print far more than is kept. */
+async function* linesOf(stream: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let started: string[] = [];
+  for await (const chunk of stream) {
+    const [end = "", ...lines] = decoder
+      .decode(chunk, { stream: true })
+      .split("\n");
+    started.push(end);
+    for (const line of lines) {
+      yield started.join("");
+      started = [line];
+    }
+  }
+  yield started.join("");
 }
 
 function parseRgLine(

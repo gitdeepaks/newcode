@@ -11,7 +11,7 @@ import {
   splitLines,
   toLf,
 } from "./line-match";
-import { withoutCopiedNumbers, withoutStrayNumbers } from "./line-numbers";
+import { withoutLineNumbers } from "./line-numbers";
 
 /** One replacement the model asks for. */
 export type Edit = {
@@ -30,7 +30,9 @@ export type EditError =
       /** The file's line most like the first of `oldString`, if any is. */
       closest: { line: number; text: string } | null;
     }
-  | { kind: "ambiguous"; edit: number; lines: number[] };
+  | { kind: "ambiguous"; edit: number; lines: number[] }
+  /** Only `newString` has line numbers. */
+  | { kind: "line_numbers"; edit: number };
 
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
 
@@ -63,7 +65,15 @@ export function applyEdits(
   let replacements = 0;
   const matchedBy: MatchedBy[] = [];
   for (const [index, edit] of edits.entries()) {
-    const applied = applyNumbered(current, inEndings(edit, endings), index);
+    const plain = withoutCopiedNumbers(
+      current,
+      inEndings(edit, endings),
+      index,
+    );
+    if (!plain.ok) {
+      return plain;
+    }
+    const applied = applyEdit(current, plain.value, index);
     if (!applied.ok) {
       return applied;
     }
@@ -97,37 +107,29 @@ function inEndings(edit: Edit, endings: LineEndings): Edit {
       };
 }
 
-/** Applies an edit, without line numbers the model copied into it. */
-function applyNumbered(
+/** The edit without line numbers the model copied into it. */
+function withoutCopiedNumbers(
   content: string,
   edit: Edit,
   index: number,
-): Result<AppliedEdit, EditError> {
-  const lines = {
-    oldLines: edit.oldString.split("\n"),
-    newLines: edit.newString.split("\n"),
-  };
-  const newLines = withoutStrayNumbers(lines, content.split("\n"));
-  const asGiven = applyEdit(
-    content,
-    { ...edit, newString: newLines.join("\n") },
-    index,
+): Result<Edit, EditError> {
+  const plain = withoutLineNumbers(
+    {
+      oldLines: edit.oldString.split("\n"),
+      newLines: edit.newString.split("\n"),
+    },
+    content.split("\n"),
   );
-  if (asGiven.ok || asGiven.error.kind !== "not_found") {
-    return asGiven;
-  }
-  const plain = withoutCopiedNumbers(lines);
-  return plain === null
-    ? asGiven
-    : applyEdit(
-        content,
-        {
+  return plain.ok
+    ? {
+        ok: true,
+        value: {
           ...edit,
-          oldString: plain.oldLines.join("\n"),
-          newString: plain.newLines.join("\n"),
+          oldString: plain.value.oldLines.join("\n"),
+          newString: plain.value.newLines.join("\n"),
         },
-        index,
-      );
+      }
+    : { ok: false, error: { kind: "line_numbers", edit: index } };
 }
 
 type AppliedEdit = {

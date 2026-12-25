@@ -318,7 +318,7 @@ export const grepMatch = z.object({
 export const grepOutput = z.object({
   matches: z.array(grepMatch),
   truncated: z.boolean(),
-  /** Matches found but left out, for the size of the output. */
+  /** Matches found but left out. Older outputs only say `truncated`. */
   omitted: z
     .object({
       matches: z.number().int(),
@@ -327,8 +327,6 @@ export const grepOutput = z.object({
       files: z.array(z.object({ path: z.string(), matches: z.number().int() })),
     })
     .optional(),
-  /** Files with more matches than one file may give; the first few. */
-  cappedFiles: z.array(z.string()).optional(),
 });
 
 export type GrepInput = z.infer<typeof grepInput>;

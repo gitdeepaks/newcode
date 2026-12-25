@@ -3,8 +3,8 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRunTool } from "../client";
-import { createFileReads } from "../edits/file-reads";
-import { modelOutputOf } from "./registry";
+import { modelOutputOf } from "../tools/registry";
+import { createFileReads } from "./file-reads";
 
 let workspace: string;
 let runTool: ReturnType<typeof createRunTool>;
@@ -95,6 +95,12 @@ test("outputs stored before line numbers still reach the model", () => {
       truncated: false,
     }),
   ).toEqual({ type: "text", value: "a.js\n3\tx" });
+  expect(
+    modelOutputOf("grep", {
+      matches: [{ path: "a.js", line: 3, text: "x" }],
+      truncated: true,
+    }).value,
+  ).toContain("More matches were left out. Narrow the search");
 });
 
 describe("line numbers copied into an edit stay out of the file", () => {
@@ -103,22 +109,67 @@ describe("line numbers copied into an edit stay out of the file", () => {
     await runTool("read_file", { path: "a.js" });
   });
 
+  const FIXED = CODE.replace("a - b", "a + b");
   test.each([
-    ["in both", "2\t\treturn a - b;\n3\t}", "2\t\treturn a + b;\n3\t}"],
-    ["in oldString only", "2\t\treturn a - b;\n3\t}", "\treturn a + b;\n}"],
-    ["in newString only", "\treturn a - b;\n}", "2\t\treturn a + b;\n3\t}"],
-    ["in one line", "2\t\treturn a - b;", "2\t\treturn a + b;"],
+    ["in both", "2\t\treturn a - b;\n3\t}", "2\t\treturn a + b;\n3\t}", FIXED],
+    ["in oldString", "2\t\treturn a - b;\n3\t}", "\treturn a + b;\n}", FIXED],
+    ["in one line", "2\t\treturn a - b;", "2\t\treturn a + b;", FIXED],
     [
       "with a new line that has none",
-      "1\tfunction add(a, b) {\n2\t\treturn a - b;",
-      "1\tfunction add(a, b) {\n\t// Sum.\n2\t\treturn a + b;",
+      "2\t\treturn a - b;",
+      "\t// Sum.\n2\t\treturn a + b;",
+      FIXED.replace("\treturn", "\t// Sum.\n\treturn"),
     ],
-  ])("edit_file, %s", async (label, oldString, newString) => {
+    [
+      "with a new blank line",
+      "2\t\treturn a - b;\n3\t}",
+      "2\t\treturn a + b;\n3\n4\t}",
+      FIXED.replace(";\n}", ";\n\n}"),
+    ],
+  ])("edit_file, %s", async (_, oldString, newString, expected) => {
     await runTool("edit_file", { path: "a.js", oldString, newString });
-    const sum = label.includes("new line") ? "\t// Sum.\n" : "";
-    expect(await onDisk("a.js")).toBe(
-      `function add(a, b) {\n${sum}\treturn a + b;\n}\n\nadd(1, 2);\n`,
-    );
+    expect(await onDisk("a.js")).toBe(expected);
+  });
+
+  test.each([
+    ["a changed line", "\treturn a - b;", "2\t\treturn a + b;"],
+    ["a line that stays", "}\n", "3\t}\n4\t// End.\n"],
+    [
+      "lines numbered on purpose",
+      "}\n\nadd(1, 2);",
+      "1\t}\n2\t\n3\tadd(1, 2);",
+    ],
+  ])(
+    "numbers only in the new text are refused, not guessed at: %s",
+    async (_, oldString, newString) => {
+      const why = "starts with the line numbers of read_file";
+      await expect(
+        runTool("edit_file", { path: "a.js", oldString, newString }),
+      ).rejects.toThrow(why);
+      const added = newString
+        .trimEnd()
+        .split("\n")
+        .map((line) => `+${line}`);
+      await expect(
+        runTool("apply_patch", {
+          patch: `*** Begin Patch\n*** Update File: a.js\n@@ function add(a, b) {\n${added.join("\n")}\n*** End Patch`,
+        }),
+      ).rejects.toThrow(why);
+      expect(await onDisk("a.js")).toBe(CODE);
+    },
+  );
+
+  test("a numbered line isn't looked for in the middle of another", async () => {
+    await write("b.js", "a\nb 3\tx\nx\n");
+    await runTool("read_file", { path: "b.js" });
+    await expect(
+      runTool("edit_file", {
+        path: "b.js",
+        oldString: "3\tx",
+        newString: "3\ty",
+      }),
+    ).rejects.toThrow("oldString matches 2 places in b.js");
+    expect(await onDisk("b.js")).toBe("a\nb 3\tx\nx\n");
   });
 
   test("a blank line, whose tab models drop", async () => {
@@ -152,7 +203,7 @@ describe("line numbers copied into an edit stay out of the file", () => {
   });
 
   test("write_file and a patch's new file are refused, and say why", async () => {
-    const why = "starts its lines with the line numbers of read_file";
+    const why = "starts with the line numbers of read_file";
     const numbered = "1\tfunction add(a, b) {\n2\t\treturn a + b;\n3\t}\n";
     await expect(
       runTool("write_file", { path: "a.js", content: numbered }),
@@ -193,12 +244,18 @@ test("a file whose own lines start with numbers is edited as it is", async () =>
     oldString: "1\t1\tAda",
     newString: "1\t1\tEdsger",
   });
+  // Only one of the new lines has them.
+  await runTool("edit_file", {
+    path: "ids.tsv",
+    oldString: "2\t2\tGrace\n3\t3\tAlan",
+    newString: "2\t2\tGrace\n3\tKen",
+  });
   await runTool("write_file", {
     path: "ids.tsv",
     content: `${await onDisk("ids.tsv")}4\tBarbara\n`,
   });
   expect(await onDisk("ids.tsv")).toBe(
-    "1\tEdsger\n2\tGrace\n3\tAlan\n4\tBarbara\n",
+    "1\tEdsger\n2\tGrace\n3\tKen\n4\tBarbara\n",
   );
 });
 
@@ -231,15 +288,18 @@ describe("grep", () => {
     expect(output.matches.length + (output.omitted?.matches ?? 0)).toBe(600);
     expect(text).toContain(`${output.omitted?.matches} more matches in`);
     expect(text).toMatch(/Left out: .*f\d\d\.js \(20\)/);
-    expect(text).toContain("Narrow it with `path`, `glob` or a longer pattern");
+    expect(text).toContain("Narrow the search with `path`, `glob` or a longer");
   });
 
-  test("says when a file has more matches than it gives", async () => {
-    await write("many.js", "match\n".repeat(51));
+  test("gives 50 matches of one file, and counts the rest", async () => {
+    await write("many.js", "match\n".repeat(1_160));
     await write("fifty.js", "match\n".repeat(50));
-    const text = await asModel("grep", { pattern: "match" });
-    expect(text).toContain(
-      "Only the first 50 matches of a file are given: many.js has more.",
-    );
+    const output = await runTool("grep", { pattern: "match" });
+    expect(output.matches).toHaveLength(100);
+    expect(output.omitted).toEqual({
+      matches: 1_110,
+      fileCount: 1,
+      files: [{ path: "many.js", matches: 1_110 }],
+    });
   });
 });
