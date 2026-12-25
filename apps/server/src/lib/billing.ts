@@ -16,6 +16,7 @@ import {
   type ModelCost,
   type TokenUsage,
 } from "newcode-ai";
+import { z } from "zod";
 import { getPaymentsService } from "./payments";
 
 /**
@@ -323,88 +324,150 @@ async function updateTurnCredits(
   });
 }
 
+/** An event for Polar, and the ids of the usage records it covers. */
+const pendingChargeSchema = z.object({
+  event: z.object({
+    externalCustomerId: z.string(),
+    credits: z.number(),
+    eventId: z.string(),
+    metadata: z.record(z.string(), z.union([z.string(), z.number()])),
+  }),
+  recordIds: z.array(z.string()),
+});
+
+type PendingCharge = z.infer<typeof pendingChargeSchema>;
+
 /**
- * Sends Polar, as one event, what a turn used since its last one. A turn that
- * goes on after it was charged, as in a fix round, so has several, which add
- * up to its real credits, tokens and cost. Safe to repeat: a turn with nothing
- * new is skipped, and a failed send is logged and left for
- * {@link chargeEarlierTurns}.
+ * Sends Polar what a turn used since its last event. A turn that goes on
+ * after it was charged, as in a fix round, so has several, which add up to
+ * its real credits, tokens and cost.
+ *
+ * Each event is saved before it is sent, and cleared once Polar has it. So
+ * charges that overlap, or that follow a crash or a lost answer, all send the
+ * same event, which Polar counts once. Usage that arrives meanwhile gets the
+ * next event. A failure is logged and left for {@link chargeEarlierTurns}.
  */
 export async function chargeTurn(turnId: string): Promise<void> {
-  // One snapshot, so the credits are for exactly these records.
-  const turn = await prisma.$transaction(
-    (db) =>
-      db.turn.findUnique({
-        where: { id: turnId },
-        include: {
-          session: { select: { userId: true } },
-          usage: {
-            where: { reportedAt: null },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          },
+  try {
+    let charge = await nextCharge(turnId);
+    while (charge !== null) {
+      await getPaymentsService().ingestUsage(charge.event);
+      await settleCharge(turnId, charge);
+      charge = await nextCharge(turnId);
+    }
+  } catch (error) {
+    await logFailedCharge(turnId, error);
+  }
+}
+
+/** The saved charge, or else a new one, now saved; null if nothing is new. */
+async function nextCharge(turnId: string): Promise<PendingCharge | null> {
+  return prisma.$transaction(async (db) => {
+    // So the credits are for exactly these records, and only one is saved.
+    await lockTurn(db, turnId);
+    const turn = await db.turn.findUnique({
+      where: { id: turnId },
+      include: {
+        session: { select: { userId: true } },
+        usage: {
+          where: { reportedAt: null },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         },
-      }),
-    { isolationLevel: "RepeatableRead" },
-  );
+      },
+    });
+    if (turn === null) {
+      return null;
+    }
+    if (turn.pendingCharge !== null) {
+      return pendingChargeSchema.parse(turn.pendingCharge);
+    }
+    const { usage } = turn;
+    // Never less than none: prices can drop while a turn is under way.
+    const credits = Math.max(0, turn.credits - turn.chargedCredits);
+    const [first] = usage;
+    if (credits === 0 && first === undefined) {
+      return null;
+    }
+    const total = (field: UsageField) =>
+      usage
+        .reduce((sum, record) => sum.plus(record[field]), NOTHING)
+        .toNumber();
+    const charge: PendingCharge = {
+      event: {
+        externalCustomerId: turn.session.userId,
+        credits,
+        // The next charge needs another id, or Polar would ignore it. Usage
+        // too small for a credit leaves `chargedCredits` as it is, so its id
+        // comes from the records.
+        eventId:
+          credits === 0 && first !== undefined
+            ? `${turn.id}:${first.id}`
+            : `${turn.id}:${turn.chargedCredits}`,
+        metadata: {
+          sessionId: turn.sessionId,
+          turnId: turn.id,
+          modelId: turn.model,
+          mode: turn.mode,
+          inputTokens: total("inputTokens"),
+          cachedInputTokens: total("cachedInputTokens"),
+          cacheWriteTokens: total("cacheWriteTokens"),
+          outputTokens: total("outputTokens"),
+          reasoningTokens: total("reasoningTokens"),
+          costUsd: total("costUsd"),
+        },
+      },
+      recordIds: usage.map(({ id }) => id),
+    };
+    await db.turn.update({
+      where: { id: turnId },
+      // The turn itself isn't active again, so it stays as abandoned as it was.
+      data: { pendingCharge: charge, updatedAt: turn.updatedAt },
+    });
+    return charge;
+  });
+}
+
+/** Marks what Polar has counted, unless another charge already did. */
+async function settleCharge(
+  turnId: string,
+  { event, recordIds }: PendingCharge,
+): Promise<void> {
+  await prisma.$transaction(async (db) => {
+    const { count } = await db.turn.updateMany({
+      where: {
+        id: turnId,
+        pendingCharge: { path: ["event", "eventId"], equals: event.eventId },
+      },
+      data: {
+        chargedCredits: { increment: event.credits },
+        pendingCharge: Prisma.DbNull,
+      },
+    });
+    if (count > 0) {
+      await db.usageRecord.updateMany({
+        where: { id: { in: recordIds } },
+        data: { reportedAt: new Date() },
+      });
+    }
+  });
+}
+
+async function logFailedCharge(turnId: string, error: unknown): Promise<void> {
+  const message = error instanceof Error ? error.message : String(error);
+  const turn = await prisma.turn.findUnique({
+    where: { id: turnId },
+    select: { sessionId: true },
+  });
   if (turn === null) {
     return;
   }
-  const { usage } = turn;
-  // Never less than none: prices can drop while a turn is under way.
-  const credits = Math.max(0, turn.credits - turn.chargedCredits);
-  const [first] = usage;
-  if (credits === 0 && first === undefined) {
-    return;
-  }
-  const total = (field: UsageField) =>
-    usage.reduce((sum, record) => sum.plus(record[field]), NOTHING).toNumber();
-  try {
-    await getPaymentsService().ingestUsage({
-      externalCustomerId: turn.session.userId,
-      credits,
-      // The next charge needs another id, or Polar would ignore it. Usage too
-      // small for a credit leaves `chargedCredits` as it is, so its id comes
-      // from the records.
-      eventId:
-        credits === 0 && first !== undefined
-          ? `${turn.id}:${first.id}`
-          : `${turn.id}:${turn.chargedCredits}`,
-      metadata: {
-        sessionId: turn.sessionId,
-        turnId: turn.id,
-        modelId: turn.model,
-        mode: turn.mode,
-        inputTokens: total("inputTokens"),
-        cachedInputTokens: total("cachedInputTokens"),
-        cacheWriteTokens: total("cacheWriteTokens"),
-        outputTokens: total("outputTokens"),
-        reasoningTokens: total("reasoningTokens"),
-        costUsd: total("costUsd"),
-      },
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await prisma.sessionEvent.create({
-      data: {
-        sessionId: turn.sessionId,
-        kind: SessionEventKind.stream_error,
-        payload: { message, source: "usage_ingestion" },
-      },
-    });
-    return;
-  }
-  // Marked only once Polar has it: a crash in between sends the same event
-  // again, which Polar ignores.
-  await prisma.$transaction([
-    prisma.usageRecord.updateMany({
-      where: { id: { in: usage.map(({ id }) => id) } },
-      data: { reportedAt: new Date() },
-    }),
-    prisma.turn.updateMany({
-      where: { id: turn.id, chargedCredits: turn.chargedCredits },
-      data: { chargedCredits: turn.chargedCredits + credits },
-    }),
-  ]);
+  await prisma.sessionEvent.create({
+    data: {
+      sessionId: turn.sessionId,
+      kind: SessionEventKind.stream_error,
+      payload: { message, source: "usage_ingestion" },
+    },
+  });
 }
 
 type UsageField =
