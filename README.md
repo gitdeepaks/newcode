@@ -38,7 +38,7 @@ It goes into `~/.newcode`, with the `newcode` command in `~/.local/bin`. If your
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 ```
 
-**To upgrade, run the install command again.** newcode doesn't tell you about new versions yet, so look at the [releases](https://github.com/gitdeepaks/newcode/releases). `v0.5.0` fixes a security problem in `v0.2.0` to `v0.4.0`.
+**To upgrade, run the install command again.** newcode doesn't tell you about new versions yet, so compare `newcode --version` with the [releases](https://github.com/gitdeepaks/newcode/releases). `v0.5.0` fixes a security problem in `v0.2.0` to `v0.4.0`.
 
 To install a specific release:
 
@@ -254,7 +254,7 @@ A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET
 - **The sandbox is macOS only.** On Linux, newcode asks before any command that isn't known to only read.
 - **Linux is hardly tried.** The tests run on it, and each release is started there once, but we haven't used it there by hand. There is no build for Linux on ARM or for Windows.
 - **Subagents are new.** Their limits, such as 10 in a turn, are estimates. On GPT-6 Luna, three explores ran at the same time and all finished, in one run (136 seconds, 6 credits). A `general` run to its end hasn't been tested with a real model.
-- **Sleep breaks a turn's connections.** If your computer goes to sleep during a turn, subagents end with "failed: The request to the server failed", and the main agent goes on without their reports, which can take longer and cost more. A reply of the main agent stops with an error; send another message to go on. Keep the computer awake during long turns.
+- **Sleep breaks a turn's connections.** If your computer goes to sleep during a turn, subagents end with "failed: The request to the server failed", and the main agent goes on without their reports, which can take longer and cost more. A reply of the main agent stops with an error; send another message to go on. On macOS, newcode keeps the computer awake while a turn runs, also while it waits for your answer to a question, but closing the lid can still put it to sleep. On Linux, keep it awake yourself during long turns.
 - **Permission questions know common commands only.** Read [Permissions](#permissions) before you use `--yolo`.
 - **`/undo` restores files only**, not commits, installs or migrations.
 - **Payments are in test mode.** Credits you buy today may not carry over when that changes.
@@ -387,7 +387,7 @@ The package binary points to `apps/cli/bin/newcode`, which imports the built out
 bun link --cwd apps/cli
 ```
 
-Then `newcode` starts your build in any folder. Build again after a change. To remove the link:
+Then `newcode` starts your build in any folder. It says "development build" to `newcode --version`; only a release has a version. Build again after a change. To remove the link:
 
 ```bash
 bun unlink --cwd apps/cli
@@ -404,11 +404,11 @@ To publish a release:
 3. Merge everything to `master`, wait for CI, and check that the server runs that commit. An older server can reject what a newer CLI sends.
 4. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
 5. Fill in:
-   - the tag, like `v0.7.0`
+   - the tag, like `v0.7.0`. `newcode --version` shows it
    - the deployed API URL, like `https://api.example.com`
    - the Clerk Frontend API URL (`CLERK_FRONTEND_API`) and OAuth client id (`CLERK_OAUTH_CLIENT_ID`) of the instance that the deployed server uses. They end up in the CLI, so they aren't secrets. Never enter the Clerk secret key.
    - the redirect URI, which is right as it is unless you changed it in Clerk
-6. Run the workflow. Each build starts the packaged CLI before it is uploaded.
+6. Run the workflow. Each build starts the packaged CLI, and checks its version, before it is uploaded.
 
 The workflow builds and publishes these release assets:
 
@@ -422,7 +422,7 @@ newcode-linux-x64.tar.gz
 If you want to build a single release tarball locally instead, run this from the repository root:
 
 ```bash
-SERVER_URL=<deployed-api-url> CLERK_FRONTEND_API=<url> CLERK_OAUTH_CLIENT_ID=<id> bun run package:cli-release
+RELEASE_TAG=<tag> SERVER_URL=<deployed-api-url> CLERK_FRONTEND_API=<url> CLERK_OAUTH_CLIENT_ID=<id> bun run package:cli-release
 ```
 
 This writes a platform-specific artifact to `release/`, for example:

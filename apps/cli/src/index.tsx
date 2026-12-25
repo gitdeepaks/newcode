@@ -1,7 +1,7 @@
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 import { App } from "./app";
-import { cliOptions, USAGE } from "./lib/cli-options";
+import { cliOptions, USAGE, VERSION } from "./lib/cli-options";
 
 if (cliOptions.problem !== null) {
   console.error(`${cliOptions.problem}\n\n${USAGE}`);
@@ -9,6 +9,11 @@ if (cliOptions.problem !== null) {
 }
 if (cliOptions.help) {
   console.log(USAGE);
+  process.exit(0);
+}
+
+if (cliOptions.version) {
+  console.log(VERSION);
   process.exit(0);
 }
 

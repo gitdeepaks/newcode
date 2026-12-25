@@ -3,9 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
 
+const releaseTag = process.env.RELEASE_TAG;
 const serverUrl = process.env.SERVER_URL;
 const clerkFrontendApi = process.env.CLERK_FRONTEND_API;
 const clerkOAuthClientId = process.env.CLERK_OAUTH_CLIENT_ID;
+
+if (!releaseTag) {
+  console.error(
+    "RELEASE_TAG is required, e.g. v0.8.0: it is the version that the CLI shows",
+  );
+  process.exit(1);
+}
 
 if (!serverUrl) {
   console.error(
@@ -87,11 +95,11 @@ async function smokeTest() {
   try {
     const app = join(elsewhere, "newcode");
     await cp(stageDir, app, { recursive: true, verbatimSymlinks: true });
-    const help = await $`${join(app, "bin", "newcode")} --help`
+    const version = await $`${join(app, "bin", "newcode")} --version`
       .cwd(elsewhere)
       .text();
-    if (!help.includes("Usage: newcode")) {
-      throw new Error("The packaged CLI doesn't start");
+    if (version !== `newcode ${releaseTag}\n`) {
+      throw new Error(`The packaged CLI says it is ${version}`);
     }
     await $`bun -e ${'const { rgPath } = await import("@vscode/ripgrep"); process.exit(Bun.spawnSync([rgPath, "--version"]).exitCode);'}`
       .cwd(app)

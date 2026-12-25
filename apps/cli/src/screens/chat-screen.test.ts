@@ -1331,6 +1331,81 @@ test("a running command shows its last lines, and Esc stops it but keeps its out
   expect(await Bun.file(join(workspace, "late")).exists()).toBe(false);
 }, 30_000);
 
+/** The processes that keep the Mac awake for the app under test. */
+async function awakeProcesses(): Promise<string[]> {
+  const ps = Bun.spawn(["ps", "-axo", "pid=,ppid=,command="]);
+  const rows = (await new Response(ps.stdout).text()).split("\n");
+  const apps = rows
+    .filter((row) => row.includes("render-session.tsx"))
+    .map((row) => row.trim().split(/\s+/)[0]);
+  return rows.flatMap((row) => {
+    const [pid, parent, command] = row.trim().split(/\s+/);
+    return pid !== undefined &&
+      command?.endsWith("caffeinate") &&
+      apps.includes(parent)
+      ? [pid]
+      : [];
+  });
+}
+
+test.skipIf(process.platform !== "darwin")(
+  "the Mac is kept awake during a turn, and no longer after its end, Esc, an error or quitting",
+  async () => {
+    const seen: string[][] = [];
+    /** Notes what keeps the Mac awake once the turn is under way. */
+    function noting(reply: UIMessageChunk[]) {
+      return async () => {
+        const deadline = Date.now() + 5_000;
+        let processes = await awakeProcesses();
+        while (
+          (processes.length !== 1 || seen.flat().includes(`${processes[0]}`)) &&
+          Date.now() < deadline
+        ) {
+          await Bun.sleep(20);
+          processes = await awakeProcesses();
+        }
+        seen.push(processes);
+        return reply;
+      };
+    }
+    const { output, exitCode } = await runSession({
+      prompt: "Go",
+      replies: [
+        noting(says("One done")),
+        noting(calls(bashCall("call_1", "echo started; sleep 60"))),
+        noting(says("Three done", "third")),
+        new Response("Broken", { status: 500 }),
+        noting(
+          calls(bashCall("call_2", "echo working; sleep 60")).with(0, {
+            type: "start",
+            messageId: "fifth",
+          }),
+        ),
+      ],
+      steps: [
+        { until: "One done", input: "Two" },
+        { until: "started", keys: ["escape"] },
+        { until: "stopped by you", input: "Three" },
+        { until: "Three done", input: "Four" },
+        { until: "Broken", input: "Five" },
+        { until: "working", quit: true },
+      ],
+    });
+
+    expect({ exitCode, output: exitCode === 0 ? "" : output }).toEqual({
+      exitCode: 0,
+      output: "",
+    });
+    // One each: the turn before has let go, however it ended.
+    expect(seen.map((processes) => processes.length)).toEqual([1, 1, 1, 1]);
+    expect(new Set(seen.flat()).size).toBe(4);
+    // Quitting in the last turn ended its own too.
+    const left = Bun.spawn(["ps", "-o", "pid=", "-p", seen.flat().join(",")]);
+    expect(await new Response(left.stdout).text()).toBe("");
+  },
+  30_000,
+);
+
 test("a command in the background goes on over steps, and quitting ends it", async () => {
   const { output, chatRequests } = await runSession({
     prompt: "Go",
