@@ -398,15 +398,16 @@ The simplest release path is the manual GitHub Actions workflow in `.github/work
 
 To publish a release:
 
-1. Write the release notes in `docs/releases/<tag>.md`, and apply new migrations to the server's database with `bun run db:deploy`. This comes before the merge, because a merge to `master` deploys the server and nothing runs its migrations.
-2. Merge everything to `master`, wait for CI, and check that the server runs that commit. An older server can reject what a newer CLI sends.
-3. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
-4. Fill in:
+1. Write the release notes in `docs/releases/<tag>.md`.
+2. If there are new migrations, first create a restore point: a Neon branch of the production database. Set auto-delete to **Never**, or Neon deletes it after 1 day. Then apply the migrations with `bun run db:deploy`. This comes before the merge, because a merge to `master` deploys the server and nothing runs its migrations.
+3. Merge everything to `master`, wait for CI, and check that the server runs that commit. An older server can reject what a newer CLI sends.
+4. On GitHub, go to **Actions** > **Release CLI** > **Run workflow**, with the branch `master`.
+5. Fill in:
    - the tag, like `v0.7.0`
    - the deployed API URL, like `https://api.example.com`
    - the Clerk Frontend API URL (`CLERK_FRONTEND_API`) and OAuth client id (`CLERK_OAUTH_CLIENT_ID`) of the instance that the deployed server uses. They end up in the CLI, so they aren't secrets. Never enter the Clerk secret key.
    - the redirect URI, which is right as it is unless you changed it in Clerk
-5. Run the workflow. Each build starts the packaged CLI before it is uploaded.
+6. Run the workflow. Each build starts the packaged CLI before it is uploaded.
 
 The workflow builds and publishes these release assets:
 

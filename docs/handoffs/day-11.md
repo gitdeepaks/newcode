@@ -39,8 +39,8 @@ here.
 
 ## Release order
 
-1. A restore point in Neon, then `prisma migrate status`: only that migration
-   may be missing.
+1. A restore point in Neon, with auto-delete set to Never, then
+   `prisma migrate status`: only that migration may be missing.
 2. The migration, **before** PR 1 is merged: merging deploys the server, and
    nothing runs its migrations.
 3. Merge PR 1, check that Railway runs it, and try the installed `v0.6.0`.
