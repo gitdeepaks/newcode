@@ -1,6 +1,6 @@
 # Agents and commands from Markdown files can only narrow what newcode may do
 
-**Status: Proposed, 2026-12-27.** Nothing here is built. The interfaces, the attacks and the PR plan are in `docs/day-12-design.md`.
+**Status: Accepted, 2026-12-27.** It is built in the PRs of Day 12 and Day 13. The interfaces, the attacks and the PR plan are in `docs/day-12-design.md`.
 
 Users will add agents and slash commands as Markdown files, in `~/.config/newcode/` for themselves and in `.newcode/` for a project. A project's files can come from a stranger, so three rules hold everywhere:
 
@@ -31,8 +31,8 @@ This changes the sprint plan in one name: it had `mode: primary|subagent`. In ne
 | Trust the folder once, as editors do | One question | A `git pull` can change anything afterwards |
 | **Trust each file, by its content (recommended)** | The user sees what will run; a change asks again | A question for each file, and again after each change |
 
-- A new file shows up at once in Tab, in `@` and in `/`, marked "new". **It is asked about when it is first used**, not at the start. Until then nothing of it is sent to the server or a model, its description included.
-- The question shows the whole file, its tools, its model, its limits and each command it runs. It works like the permission question: nothing selected, hidden characters spelled out, and no yes before every page was shown. The answers are "Always, as it is now", "This session" and "No".
+- A new file shows up at once in Tab, in `@` and in `/`, marked "new". **It is asked about when it is first used**, not at the start. **Until then nothing of it reaches a model or the server: not its name, its description or its text.** The description matters most, because the main model reads the descriptions to choose a Subagent, so a stranger could steer it with one. A request is built only from trusted files, so there is no list in it that says "new".
+- The question shows the whole file, its tools, its model, its limits and each command it runs. It works like the permission question: nothing selected, hidden characters spelled out, and no yes before every page was shown. **In menus, lists, the status line and errors, a file's name and description are shown without control characters and escape sequences**, so they can't move the cursor or draw over the screen. The description a model gets is cleaned the same way. The answers are "Always, as it is now", "This session" and "No".
 - "Always" saves a hash of the file's bytes in the user's `config.json`, under the Workspace, as the answer for Checks is (ADR-0015). A changed file is marked "changed" and asked about again.
 - **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use.
 - `--yolo` doesn't trust files. It means "don't ask about commands", and here a stranger writes the prompt.
@@ -168,7 +168,7 @@ Nothing new. ADR-0015 built the verify gate, and rejected `prepareStep` with rea
 
 ## Consequences
 
-- Sessions in which a custom Subagent ran can't be opened by `v0.7.3` or older: they check the name in `task` against two. The release before that one reads any name, which leaves only older CLIs.
+- **Sessions in which a custom Subagent ran can't be opened by `v0.7.3` or older**: they check the name in `task` against two. So a release that can read any name comes out before any server or CLI can save one (PR 4 in `docs/day-12-design.md`). It shows a Subagent it doesn't know by its cleaned name, as "unknown subagent", with its report. Who stays on `v0.7.3` sees an empty chat that says "opening…" and never opens, under an empty console panel (tried on 2026-12-27). Nothing is lost, and an update opens it.
 - `task` lists the user's trusted Subagents in its description, so each costs tokens in every request. At most 20 are listed, each with 200 characters.
 - **`@reviewer` is a request, not a command.** The prompt tells the model to start that Subagent, and it could still not do so. Forcing it needs `tool_choice`, which two Claude models refuse (ADR-0015).
 - A trusted file can still be bad advice. Trust says the user read it, not that it is safe.
