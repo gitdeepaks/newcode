@@ -10,7 +10,10 @@ import {
   type Place,
   type Risk,
 } from "./command-risk";
+import { evaluateReading } from "./reading";
 import {
+  ASK_BY_RULE,
+  BY_RULE,
   type GuardedTool,
   guardedTools,
   matchesCommand,
@@ -24,6 +27,8 @@ export type PermissionQuestion = {
   reason: string;
   /** Whether a rule can allow it from now on. */
   canRemember: boolean;
+  /** It isn't done unless someone says yes: refused under `--yolo`. */
+  needsAnswer?: true;
 };
 
 export type Permission =
@@ -46,8 +51,6 @@ export type Permission =
 const guardedToolSchema = z.enum(guardedTools);
 const fileInputSchema = z.object({ path: z.string() });
 
-const BY_RULE = "your permission rules say so";
-const ASK_BY_RULE = "your permission rules say to ask";
 const NO_SANDBOX = "isn't known to only read, and there is no sandbox";
 const OUTSIDE = "and runs outside newcode's sandbox";
 
@@ -83,6 +86,13 @@ export function evaluatePermission(
   if (toolName === "multi_edit") {
     return evaluatePermission(rules, place, "edit_file", input, { sandboxed });
   }
+  if (toolName === "git_diff") {
+    // Of a folder or everything, the tool leaves out what isn't to be shown.
+    const parsed = fileInputSchema.safeParse(input);
+    return parsed.success
+      ? evaluateReading(rules, place, parsed.data.path, { mayBeGone: true })
+      : { effect: "allow" };
+  }
   if (toolName === "apply_patch") {
     return evaluatePatch(rules, place, input);
   }
@@ -99,9 +109,19 @@ export function evaluatePermission(
       : { effect: "allow" };
   }
   const parsed = fileInputSchema.safeParse(input);
-  return parsed.success
-    ? evaluateFile(ownRules, place, tool.data, parsed.data.path)
-    : { effect: "allow" };
+  if (!parsed.success) {
+    return { effect: "allow" };
+  }
+  const { path: file } = parsed.data;
+  if (tool.data === "read_file") {
+    return evaluateReading(rules, place, file);
+  }
+  const change = evaluateFile(ownRules, place, tool.data, file);
+  // The others give the model the file too: its text when it hasn't read it,
+  // and the lines around an edit. The diff is stored with the Session.
+  return tool.data === "delete_file"
+    ? change
+    : allOf([change, evaluateReading(rules, place, file)]);
 }
 
 function evaluateFile(
@@ -125,7 +145,8 @@ function evaluateFile(
 /**
  * Each file of a patch, judged as the file tool that would make that change
  * would be: an added file as `write_file`, an updated one as `edit_file`, a
- * deleted one as `delete_file`, and a move as both of the last.
+ * deleted one as `delete_file`, and a move as both of the last. A patch also
+ * shows the files that it changes or deletes.
  */
 function evaluatePatch(
   rules: readonly PermissionRule[],
@@ -140,10 +161,21 @@ function evaluatePatch(
   if (parsed === null || !parsed.ok) {
     return { effect: "allow" };
   }
+  return allOf([
+    ...parsed.value.flatMap(fileToolsOf).map(([tool, file]) => {
+      const ownRules = rules.filter((rule) => rule.tool === tool);
+      return evaluateFile(ownRules, place, tool, file);
+    }),
+    ...parsed.value
+      .filter(({ kind }) => kind !== "add")
+      .map((operation) => evaluateReading(rules, place, operation.path)),
+  ]);
+}
+
+/** For one call that needs all of these. */
+function allOf(permissions: readonly Permission[]): Permission {
   const asks: Extract<Permission, { effect: "ask" }>[] = [];
-  for (const [tool, file] of parsed.value.flatMap(fileToolsOf)) {
-    const ownRules = rules.filter((rule) => rule.tool === tool);
-    const permission = evaluateFile(ownRules, place, tool, file);
+  for (const permission of permissions) {
     if (permission.effect === "deny") {
       return permission;
     }
@@ -158,7 +190,7 @@ function evaluatePatch(
   return {
     effect: "ask",
     tool: first.tool,
-    subject: asks.map(({ subject }) => subject).join(", "),
+    subject: [...new Set(asks.map(({ subject }) => subject))].join(", "),
     // A remembered answer is a rule for one tool: the first one's.
     questions: asks.flatMap(({ tool, questions }) =>
       questions.map((question) =>

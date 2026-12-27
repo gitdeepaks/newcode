@@ -96,6 +96,8 @@ async function readFile(
     maxBytes: MAX_FILE_BYTES,
     isPrivate: (realFile) =>
       realFile.split(path.sep).includes(".git") ||
+      // A link called `.env` is one, whatever it leads to.
+      isHiddenFile(name) ||
       isHiddenFile(realFile) ||
       isHiddenAtHome(realFile, { home, ownDirs }),
   });

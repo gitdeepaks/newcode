@@ -40,6 +40,7 @@ export function createRunTool({
   askUser,
   runTask,
   getPassEnv = () => [],
+  searchFilter,
 }: {
   workspaceRoot: string;
   mode: Mode;
@@ -65,6 +66,8 @@ export function createRunTool({
    * each command, so the user can add one without starting again.
    */
   getPassEnv?: () => readonly string[];
+  /** Which files a search leaves out, asked for each call. */
+  searchFilter?: Permissions["searchFilter"];
 }): RunTool {
   const root = realpathSync(workspaceRoot);
   const toolHandlers = getCodingToolHandlersForMode(mode);
@@ -106,6 +109,7 @@ export function createRunTool({
       passEnv: getPassEnv(),
       sandbox,
       reads,
+      ...(searchFilter === undefined ? {} : { isKeptBack: searchFilter() }),
       ...(background === undefined ? {} : { background }),
       ...(diagnostics === undefined ? {} : { diagnostics }),
       ...(askUser === undefined ? {} : { askUser }),
@@ -126,13 +130,14 @@ export function createGuardedRunTool({
   checkpoints,
   permissions,
   askedBy = null,
-  ...options
-}: Parameters<typeof createRunTool>[0] & {
+  ...rest
+}: Omit<Parameters<typeof createRunTool>[0], "searchFilter"> & {
   checkpoints: Pick<Checkpoints, "record">;
   permissions: Permissions;
   /** The subagent the calls are from, for the user to see who asks. */
   askedBy?: SubagentName | null;
 }): (name: string, input: unknown, watch?: ToolCallWatch) => Promise<unknown> {
+  const options = { ...rest, searchFilter: permissions.searchFilter };
   const workspaceRoot = realpathSync(options.workspaceRoot);
   const inside = createRunTool(options);
   const outside = createRunTool({

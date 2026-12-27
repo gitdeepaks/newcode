@@ -40,6 +40,12 @@ const ASKED_BY_ROWS = 2;
 
 type Line = { command?: string; reason?: string; context?: string };
 
+/** A rule can ask about any file; only a secret has to be answered. */
+function readingTitle({ questions }: PermissionRequest): string {
+  const files = questions.length > 1 ? "these files" : "this file";
+  return `Send ${files} to the model provider?`;
+}
+
 /** What is asked, as lines that fit. */
 function linesOf(
   { tool, subject, questions }: PermissionRequest,
@@ -192,9 +198,11 @@ export function PermissionDialog({
       title={
         isCommand
           ? "Run this command?"
-          : request.questions.length > 1
-            ? "Change these files?"
-            : "Change this file?"
+          : request.tool === "read_file"
+            ? readingTitle(request)
+            : request.questions.length > 1
+              ? "Change these files?"
+              : "Change this file?"
       }
       maxWidth={MAX_WIDTH}
     >

@@ -52,6 +52,11 @@ export type ToolOptions = ToolCallWatch & {
    * it hasn't seen as it is now. Without it, nothing is checked.
    */
   reads?: FileReads;
+  /**
+   * Which files a search leaves out, by absolute path. Without it, those that
+   * may hold secrets.
+   */
+  isKeptBack?: (file: string) => boolean;
   /** Keeps what `bash` leaves running. Without it, `bash` can't. */
   background?: BackgroundCommands;
   /** Finds type errors. Without it, edits don't report any. */

@@ -20,7 +20,7 @@ The permission checks (ADR-0016) can't do that. They read the command, and `bun 
 
 So both stay. The checks guard the project and what is published, and the sandbox guards the rest of the machine and the secrets. `/undo` covers the project's files.
 
-**It isn't a virtual machine.** A hole in the system, or in our profile, is a way out. The file tools and the CLI's own git commands run outside it, as they do now. So the model can still read `.env` with `read_file`; that goes to the model, not to a script.
+**It isn't a virtual machine.** A hole in the system, or in our profile, is a way out. The file tools and the CLI's own git commands run outside it, as they do now. They ask before the model gets a file that the sandbox hides (ADR-0016). What was committed stays readable in the sandbox through git, also a `.env`.
 
 ## Considered Options
 

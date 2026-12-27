@@ -645,3 +645,166 @@ test("todo_write and question change nothing, so are never asked about, even wit
     ).toEqual({ effect: "allow" });
   }
 });
+
+describe("reading a file that may hold secrets", () => {
+  let secrets: Place;
+  beforeAll(async () => {
+    const home = path.join(sandbox, "own");
+    const root = path.join(home, "repo");
+    await mkdir(path.join(root, "app"), { recursive: true });
+    await mkdir(path.join(home, ".ssh"));
+    for (const file of [
+      ".env",
+      "app/.env.local",
+      "server.key",
+      ".env.example",
+      "a.ts",
+      "../.ssh/id_ed25519",
+    ]) {
+      await writeFile(path.join(root, file), "KEY=1\n");
+    }
+    await symlink(path.join(root, ".env"), path.join(root, "notes.txt"));
+    await symlink(path.join(home, ".ssh"), path.join(root, "docs"));
+    // Shared settings, as worktrees have them.
+    await writeFile(path.join(home, "settings"), "KEY=1\n");
+    await symlink(path.join(home, "settings"), path.join(root, ".env.shared"));
+    secrets = { root, home, tempDirs: [], ownDirs: [], env: {} };
+  });
+
+  function read(
+    file: string,
+    rules: PermissionRule[] = [],
+    tool = "read_file",
+    input: object = {},
+  ) {
+    return evaluatePermission(rules, secrets, tool, { path: file, ...input });
+  }
+  const rule = (
+    effect: PermissionRule["effect"],
+    match: string,
+  ): PermissionRule => ({ effect, tool: "read_file", match });
+
+  test.each([
+    [".env", ".env"],
+    ["app/../.env", ".env"],
+    ["app/.env.local", "app/.env.local"],
+    ["server.key", "server.key"],
+    // The question names the file, not the link.
+    ["notes.txt", ".env"],
+    ["docs/id_ed25519", "../.ssh/id_ed25519"],
+    // Named as a secret, but it leads to a file that isn't.
+    [".env.shared", ".env.shared"],
+  ])("%s is asked about, by name", (file, named) => {
+    expect(read(file)).toEqual({
+      effect: "ask",
+      tool: "read_file",
+      subject: named,
+      questions: [
+        {
+          text: named,
+          reason:
+            "may hold secrets, and its content will be sent to the model provider",
+          canRemember: true,
+          needsAnswer: true,
+        },
+      ],
+    });
+  });
+
+  test.each([
+    "a.ts",
+    ".env.example",
+    "app",
+    // The tool itself says that there is none, or that it is outside.
+    ".env.missing",
+    "../../.env",
+  ])("%s is read without a question", (file) => {
+    expect(read(file)).toEqual({ effect: "allow" });
+  });
+
+  test("a deny wins over any other rule, also for a link", () => {
+    for (const rules of [
+      [rule("deny", ".env")],
+      [rule("deny", "**/.env"), rule("allow", "*")],
+      [rule("allow", ".env"), rule("deny", "*")],
+    ]) {
+      expect(read(".env", rules).effect).toBe("deny");
+      expect(read("notes.txt", rules).effect).toBe("deny");
+    }
+    expect(read("notes.txt", [rule("deny", "notes.txt")]).effect).toBe("deny");
+    expect(read("a.ts", [rule("deny", "a.ts")]).effect).toBe("deny");
+  });
+
+  test("an allow is for that file, not for a link to another", () => {
+    expect(read(".env", [allowExactly("read_file", ".env")]).effect).toBe(
+      "allow",
+    );
+    expect(read("notes.txt", [rule("allow", "notes.txt")]).effect).toBe("ask");
+    expect(read("server.key", [rule("allow", ".env")]).effect).toBe("ask");
+  });
+
+  test("the tools that show a file while changing it ask too", () => {
+    const patch = (body: string) =>
+      ({ patch: `*** Begin Patch\n${body}\n*** End Patch` }) as const;
+    for (const [tool, input] of [
+      ["edit_file", { oldString: "a", newString: "b" }],
+      ["multi_edit", { edits: [{ oldString: "a", newString: "b" }] }],
+      ["write_file", { content: "b" }],
+      ["apply_patch", patch("*** Update File: .env\n@@\n-a\n+b")],
+      ["apply_patch", patch("*** Delete File: .env")],
+      [
+        "apply_patch",
+        patch("*** Update File: .env\n*** Move to: b.txt\n@@\n-a\n+b"),
+      ],
+    ] as const) {
+      expect([tool, read(".env", [], tool, input)]).toMatchObject([
+        tool,
+        {
+          effect: "ask",
+          tool: "read_file",
+          questions: [{ text: ".env", needsAnswer: true }],
+        },
+      ]);
+      expect(read(".env", [rule("deny", ".env")], tool, input).effect).toBe(
+        "deny",
+      );
+      expect(read(".env", [rule("allow", ".env")], tool, input).effect).toBe(
+        "allow",
+      );
+    }
+  });
+
+  test("a new secret file, or deleting one, shows nothing", () => {
+    expect(read(".env.new", [], "write_file", { content: "b" })).toEqual({
+      effect: "allow",
+    });
+    expect(read(".env", [], "delete_file")).toEqual({ effect: "allow" });
+  });
+
+  test("a diff of one asks, also when it is gone; a diff of a folder skips", () => {
+    expect(read(".env", [], "git_diff").effect).toBe("ask");
+    expect(read(".env.gone", [], "git_diff").effect).toBe("ask");
+    expect(read("app", [], "git_diff")).toEqual({ effect: "allow" });
+    expect(evaluatePermission([], secrets, "git_diff", {})).toEqual({
+      effect: "allow",
+    });
+  });
+
+  test("an edit that a rule asks about, and that shows a secret, says both", () => {
+    const permission = read(
+      ".env",
+      [{ effect: "ask", tool: "edit_file", match: "*" }],
+      "edit_file",
+      { oldString: "a", newString: "b" },
+    );
+    expect(permission).toMatchObject({
+      effect: "ask",
+      tool: "edit_file",
+      subject: ".env",
+      questions: [
+        { reason: "your permission rules say to ask" },
+        { canRemember: false, needsAnswer: true },
+      ],
+    });
+  });
+});

@@ -279,3 +279,98 @@ describe("the sandbox (ADR-0017)", () => {
     expect(asked).toHaveLength(1);
   });
 });
+
+describe("a file that may hold secrets", () => {
+  beforeEach(async () => {
+    await Bun.write(path.join(workspace, ".env"), "KEY=hidden\n");
+    await Bun.write(path.join(workspace, "a.ts"), "KEY\n");
+  });
+
+  test("is read after a yes, for a subagent too", async () => {
+    const { run, asked } = setUp({ allow: "once" });
+    expect(await run("read_file", { path: ".env" })).toMatchObject({
+      content: "KEY=hidden\n",
+    });
+    expect(asked).toMatchObject([{ tool: "read_file", subject: ".env" }]);
+  });
+
+  test("isn't shown by any tool after a no", async () => {
+    const { run, asked } = setUp({ allow: "no", feedback: null });
+    for (const [tool, input] of [
+      ["read_file", { path: ".env" }],
+      ["edit_file", { path: ".env", oldString: "x", newString: "y" }],
+      ["write_file", { path: ".env", content: "y" }],
+      ["git_diff", { path: ".env" }],
+    ] as const) {
+      const error = await run(tool, input).catch((error: unknown) => error);
+      expect(error).toBeInstanceOf(PermissionDeniedError);
+      expect(String(error)).not.toContain("hidden");
+    }
+    expect(asked).toHaveLength(4);
+  });
+
+  test("isn't read when no one can answer, unless a rule allows it", async () => {
+    const { run, asked, rules } = setUp({ allow: "once" }, { neverAsks: true });
+    await expect(run("read_file", { path: ".env" })).rejects.toThrow(
+      "--yolo, so nobody can be asked",
+    );
+    expect(asked).toEqual([]);
+    rules.push({ effect: "allow", tool: "read_file", match: ".env" });
+    expect(await run("read_file", { path: ".env" })).toMatchObject({
+      content: "KEY=hidden\n",
+    });
+  });
+
+  test("a remembered yes covers its edits, and not another file", async () => {
+    const { run, asked, rules } = setUp({ allow: "session" });
+    await Bun.write(path.join(workspace, "b.key"), "k\n");
+    await run("read_file", { path: ".env" });
+    await run("edit_file", {
+      path: ".env",
+      oldString: "hidden",
+      newString: "new",
+    });
+    expect(asked).toHaveLength(1);
+    expect(rules).toEqual([
+      { effect: "allow", tool: "read_file", match: ".env" },
+    ]);
+    await run("read_file", { path: "b.key" });
+    expect(asked).toHaveLength(2);
+  });
+
+  test("under --yolo a search leaves it out too, but not what a rule asks about", async () => {
+    const { run, rules } = setUp({ allow: "once" }, { neverAsks: true });
+    rules.push({ effect: "ask", tool: "read_file", match: "*" });
+    const search = { pattern: "KEY", glob: "{.env,a.ts}" };
+    expect(await run("grep", search)).toMatchObject({
+      matches: [{ path: "a.ts" }],
+      skipped: { files: [".env"] },
+    });
+  });
+
+  test("a search leaves out what a rule asks about", async () => {
+    const { run, rules } = setUp({ allow: "once" });
+    rules.push({ effect: "ask", tool: "read_file", match: "a.ts" });
+    expect(await run("grep", { pattern: "KEY" })).toMatchObject({
+      matches: [],
+      skipped: { files: ["a.ts"] },
+    });
+  });
+
+  test("a search leaves it out, and what a rule keeps back", async () => {
+    const { run, asked, rules } = setUp({ allow: "once" });
+    rules.push({ effect: "deny", tool: "read_file", match: "own/**" });
+    await Bun.write(path.join(workspace, "own/a.txt"), "KEY\n");
+    expect(await run("grep", { pattern: "KEY", path: ".env" })).toEqual({
+      matches: [],
+      truncated: false,
+      skipped: { files: [".env"], fileCount: 1 },
+    });
+    expect(await run("grep", { pattern: "KEY" })).toEqual({
+      matches: [{ path: "a.ts", line: 1, text: "KEY" }],
+      truncated: false,
+      skipped: { files: ["own/a.txt"], fileCount: 1 },
+    });
+    expect(asked).toEqual([]);
+  });
+});

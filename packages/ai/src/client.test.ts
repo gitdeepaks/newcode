@@ -1026,7 +1026,10 @@ describe("the calls of one step", () => {
       reads,
       schedule: createCallSchedule(),
       checkpoints: { record: (_tool, _input, run) => run() },
-      permissions: { check: async () => ({ outsideSandbox: false }) },
+      permissions: {
+        check: async () => ({ outsideSandbox: false }),
+        searchFilter: () => () => false,
+      },
       runTask: options.runTask,
       watchCall: () => ({ signal: options.stop, done() {} }),
       getAddToolOutput: () => (result) => {

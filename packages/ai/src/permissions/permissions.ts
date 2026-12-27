@@ -8,6 +8,7 @@ import {
   type Permission,
   type PermissionQuestion,
 } from "./evaluate";
+import { createSearchFilter } from "./reading";
 import { allowExactly, type GuardedTool, type PermissionRule } from "./rule";
 import { shellEnv } from "./shell-env";
 
@@ -44,10 +45,19 @@ export type Permissions = {
     input: unknown,
     askedBy?: SubagentName | null,
   ): Promise<{ outsideSandbox: boolean }>;
+  /**
+   * Which files a search leaves out, by their absolute paths, under the rules
+   * as they are now.
+   */
+  searchFilter(): (file: string) => boolean;
 };
 
 const YOLO_STAYS_INSIDE =
   "Not run. newcode was started with --yolo, which never lets a command out of the sandbox. Run it without `outsideSandbox`, or tell the user what to run themselves and why.";
+
+function yoloKeeps(file: string): string {
+  return `Not run. ${file} may hold secrets, and newcode was started with --yolo, so nobody can be asked whether to send it. Don't try to read it another way: go on without it, and tell the user if it is needed.`;
+}
 
 export function createPermissions({
   workspaceRoot,
@@ -68,7 +78,10 @@ export function createPermissions({
     scope: "session" | "project",
     rules: readonly PermissionRule[],
   ) => void;
-  /** Runs what it would ask about. What it refuses stays refused. */
+  /**
+   * Runs what it would ask about. What it refuses stays refused, and so does
+   * a file that may hold secrets, unless a rule of the user's allows it.
+   */
   neverAsks?: boolean;
   /** Where newcode keeps its settings and snapshots. */
   ownDirs?: readonly string[];
@@ -91,6 +104,7 @@ export function createPermissions({
   };
 
   return {
+    searchFilter: () => createSearchFilter(rules(), place, { neverAsks }),
     async check(tool, input, askedBy = null) {
       const permission = evaluatePermission(
         rules(),
@@ -110,6 +124,10 @@ export function createPermissions({
       }
       const request = toAsk(permission, leaving);
       if (neverAsks) {
+        const secret = request?.questions.find((each) => each.needsAnswer);
+        if (secret !== undefined) {
+          throw new PermissionDeniedError(yoloKeeps(secret.text));
+        }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
         // sandbox, also not by a rule.
         return { outsideSandbox: false };

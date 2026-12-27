@@ -10,6 +10,7 @@ import type {
   PatchedFile,
   QuestionOutput,
   ReadFileOutput,
+  SkippedFiles,
   TaskOutput,
   TodoWriteOutput,
   WriteFileOutput,
@@ -73,9 +74,12 @@ export function describeGrep({
   matches,
   truncated,
   omitted,
+  skipped,
 }: GrepOutput): string {
+  const notSearched =
+    skipped === undefined ? [] : [`(${describeSkipped(skipped)})`];
   if (matches.length === 0) {
-    return "No matches.";
+    return ["No matches.", ...notSearched].join("\n\n");
   }
   const byFile = Map.groupBy(matches, ({ path }) => path);
   const parts = [...byFile].map(([path, found]) =>
@@ -86,7 +90,12 @@ export function describeGrep({
       `${describeOmitted(omitted)} Narrow the search with \`path\`, \`glob\` or a longer pattern.`,
     );
   }
-  return parts.join("\n\n");
+  return [...parts, ...notSearched].join("\n\n");
+}
+
+function describeSkipped({ files, fileCount }: SkippedFiles): string {
+  const others = fileCount - files.length;
+  return `Not searched: ${files.join(", ")}${others > 0 ? ` and ${others} more` : ""}. They may hold secrets, or the user's rules keep them back. If you need one, read it with read_file, which asks the user. Don't read it another way.`;
 }
 
 function describeOmitted(omitted: GrepOutput["omitted"]): string {
