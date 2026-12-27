@@ -53,11 +53,21 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 
 **Nothing is preselected, and Esc means no.** An Enter meant for something else must not allow a command.
 
-**If the rules can't be read, the CLI asks about every command and edit.** One of them may have said no. The file is never overwritten while it isn't valid JSON.
+**If the rules can't be read, the CLI asks about every command, edit and file that is read,** and searches skip every file. One of them may have said no. The file is never overwritten while it isn't valid JSON.
 
 **`bash` gets an allow-list of environment variables.** `PATH`, `HOME`, the language and the toolchain paths pass; everything else is kept back, since no pattern knows every secret's name. Checks get the same list. The user adds names with `"passEnv"` in `config.json`. When a command fails and seems to miss a variable that was kept back, the user sees a hint that names it, `passEnv` and the file, and the model is told the name too. Neither is shown the value. A project can print any name to get such a hint, so it also says who would see the value.
 
 **newcode's own settings are always asked about**, also when the home folder is the project. Who can write `config.json` can allow anything.
+
+**A file that may hold secrets is asked about before the model gets it** (added 2026-12-27). What was sent to the model provider can't be taken back, and `/undo` doesn't cover it.
+
+- One list says which files those are, `sandbox/hidden-files.ts`: `.env*` but not templates such as `.env.example`, keys and certificates, and `~/.ssh` and the like. The sandbox, `git_commit` and `@file` use it too. A link counts as what it leads to, and as what it is called.
+- The question names the file and says that its content will be sent to the model provider.
+- Every tool that shows a file's content is judged as `read_file`. The edit tools are too, because a refused edit gives the model the file (ADR-0018) and an edit gives it the lines around the change. So is `git_diff` with a `path`. A new file, or `delete_file`, shows nothing.
+- `grep`, and `git_diff` without a file's `path`, can't ask about each file. They leave these out and name them, whether or not they match: otherwise a search could guess a secret letter by letter. They do so also after the user allowed `read_file` for one.
+- Rules for it name the tool `read_file`. **A `deny` wins over every other rule there**, also one that comes later, and counts for a link by either name. An `allow` counts only for the file itself. A search leaves out what a rule denies or asks about.
+- **Where nobody can answer, it isn't read.** `--yolo` runs what can be undone or repeated, but it doesn't send a secret. Only a rule that the user wrote or saved allows that.
+- `@file` still refuses these files, since there nothing is asked.
 
 **The question shows all of the command.** Control characters are spelled out, since a terminal would hide what stands between them. What doesn't fit on the screen is on more pages. Until all of them were shown, "No" is the only answer, and only a question that fits on one page can be allowed for longer than once.
 
@@ -69,6 +79,11 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 - **The project's own scripts.** `npm run x` is judged by the script's name (`deploy` asks), not by what it does.
 - **Sending data with a plain GET request**, such as a secret in a URL.
 - **File names that are only known once the command runs.** `echo x > "$FILE"` isn't asked about if neither the script nor the environment says what `FILE` is, nor is `xargs sed -i`. Asking would stop much ordinary work. Where the unknown word decides what runs, as in `bash -c "$X"` or `xargs git`, the CLI does ask.
+- **Secrets that `bash` reads.** The model gets what a command prints.
+  - In the sandbox, `cat .env` fails. But **if a secret was ever committed, git still has it**, and `git show HEAD:.env` or `git log -p` prints it: git's objects are files that the sandbox can't tell apart.
+  - **Without a sandbox (Linux, or turned off), `cat .env`, `grep -r KEY .` and `git diff` run without a question,** since they only read. The model is told not to go around a "no", which isn't a guarantee.
+  - The proposed fix, not built: without a sandbox, ask before a reading command that names such a file, or that searches a folder holding one. With or without, ask before `git show`, `git log -p`, `git diff`, `git grep`, `git cat-file` and `git stash show` where the repository tracks such a file or did. A script can still read what it likes without a sandbox, so on Linux only the sandbox of ADR-0017 closes this.
+- **Secrets in other files,** such as a password in `config.ts`, a copy of `.env` under another name, or `~/.npmrc`. The list goes by name.
 - **The variables of other programs.** `ps` and `/proc` are asked about, but a program can read them in other ways. The user's shell has the same variables.
 - **Edits when `/undo` can't cover them.** Without git installed there are no Checkpoints, and edits still run unasked.
 
@@ -93,4 +108,6 @@ How much it asks stayed the same: 405 of 2,201 commands from real sessions on th
 
 - A new command that destroys or publishes has to be added to `known-commands.ts`, with a case in `evaluate.test.ts`.
 - Projects whose tests read secrets from the user's shell environment fail until the user adds the names to `passEnv`. Those that read their own `.env` don't notice.
+- A new tool that shows a file's content has to be judged as `read_file`, or leave out what `isKeptBack` says.
+- An older newcode can't read a `config.json` that has a rule for `read_file`, and then asks about everything.
 - The prompt is on the server, so deploy the server before the CLI. In the other order the gate still works, but the model may ignore what the user typed.

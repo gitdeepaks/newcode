@@ -2580,3 +2580,58 @@ test("a problem is told once, and not again when another file is mended", async 
   expect(output).not.toContain("A command file can't be used");
   expect(exitCode).toBe(0);
 }, 30_000);
+
+test("reading a secret file asks, says where it goes, and a no keeps it here", async () => {
+  await Bun.write(join(workspace, ".env"), "KEY=hidden\n");
+  const readEnv = (id: string) => toolCall(id, "read_file", { path: ".env" });
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Look at the settings",
+    replies: [
+      calls(
+        readEnv("call_1"),
+        toolCall("call_2", "grep", { pattern: "KEY", path: ".env" }),
+      ),
+      calls(readEnv("call_3")),
+      says("All done"),
+    ],
+    steps: [
+      { until: "Send this file to the model provider?", keys: ["escape"] },
+      {
+        // The last line of the first reply's results, so the second question.
+        until: "1 file not searched",
+        keys: ["down", "enter"],
+      },
+      { until: "All done" },
+    ],
+  });
+
+  expect(flat(output)).toContain(
+    ".env may hold secrets, and its content will be sent to the model provider",
+  );
+  expect(output).toContain("1 file not searched");
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(3);
+  expect(chatRequests[1]).not.toContain("hidden");
+  expect(toolOutputsById(chatRequests)).toMatchObject({
+    call_1: expect.stringContaining("The user said no"),
+    call_2: { matches: [], skipped: { files: [".env"], fileCount: 1 } },
+    call_3: { content: "KEY=hidden\n" },
+  });
+}, 30_000);
+
+test("--yolo doesn't send a secret file, since nobody is asked", async () => {
+  await Bun.write(join(workspace, ".env"), "KEY=hidden\n");
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    args: ["--yolo"],
+    replies: [
+      calls(toolCall("call_1", "read_file", { path: ".env" })),
+      says("All done"),
+    ],
+    steps: [{ until: "All done" }],
+  });
+
+  expect(output).not.toContain("Send this file");
+  expect(exitCode).toBe(0);
+  expect(JSON.stringify(chatRequests)).not.toContain("hidden");
+}, 30_000);

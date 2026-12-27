@@ -252,7 +252,7 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
     case "grep": {
       const parsedOutput = grepOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
-      return `${parsedOutput.data.matches.length} matches${formatTruncated(parsedOutput.data.truncated)}`;
+      return `${parsedOutput.data.matches.length} matches${formatTruncated(parsedOutput.data.truncated)}${formatSkipped(parsedOutput.data.skipped, "not searched")}`;
     }
     case "glob": {
       const parsedOutput = globOutput.safeParse(output);
@@ -268,7 +268,7 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
     case "git_diff": {
       const parsedOutput = gitDiffOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
-      return `${parsedOutput.data.diff.length} chars${formatTruncated(parsedOutput.data.truncated)}`;
+      return `${parsedOutput.data.diff.length} chars${formatTruncated(parsedOutput.data.truncated)}${formatSkipped(parsedOutput.data.skipped, "left out")}`;
     }
     case "git_commit":
     case "git_push": {
@@ -382,6 +382,16 @@ function lineCounts({
 function truncateCommand(command: string) {
   if (command.length <= maxCommandLength) return command;
   return `${command.slice(0, maxCommandLength - 3)}...`;
+}
+
+/** Files that may hold secrets, or that the user's rules keep back. */
+function formatSkipped(
+  skipped: { fileCount: number } | undefined,
+  what: string,
+): string {
+  return skipped === undefined
+    ? ""
+    : `, ${skipped.fileCount} ${skipped.fileCount === 1 ? "file" : "files"} ${what}`;
 }
 
 function formatTruncated(truncated: boolean) {

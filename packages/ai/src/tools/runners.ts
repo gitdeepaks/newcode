@@ -6,9 +6,11 @@ import {
   stat,
   unlink,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import { describeChange } from "../edits/file-diff";
+import { createSecretCheck } from "../sandbox/hidden-files";
 import { resolveWithinWorkspace } from "../workspace";
 import { assertSeen } from "./assert-seen";
 import type { ToolOptions } from "./definition";
@@ -31,6 +33,7 @@ import type {
   ListDirectoryOutput,
   ReadFileInput,
   ReadFileOutput,
+  SkippedFiles,
   WriteFileInput,
   WriteFileOutput,
 } from "./specs";
@@ -300,29 +303,56 @@ const GREP_NAMED_FILES = 10;
 export async function grep(
   workspaceRoot: string,
   input: GrepInput,
+  { isKeptBack = secretsOf(workspaceRoot) }: ToolOptions = {},
 ): Promise<GrepOutput> {
   const target = input.path
     ? resolveWithinWorkspace(workspaceRoot, input.path)
     : workspaceRoot;
 
+  // A search starts at a link's target, but follows no link on the way.
+  const realTarget = realPathOf(target);
+  function isSkipped(file: string): boolean {
+    const real = path.join(realTarget, path.relative(target, file));
+    return isKeptBack(file) || isKeptBack(real);
+  }
+  const scope = [
+    "--no-follow",
+    ...(input.glob ? ["--glob", input.glob] : []),
+    "--null",
+  ];
   const args = [
+    ...scope,
     "--line-number",
     "--column",
     "--no-heading",
     // Left out by default when the target is a single file.
     "--with-filename",
-    "--null",
     "--color=never",
   ];
   if (input.caseInsensitive) args.push("--ignore-case");
-  if (input.glob) args.push("--glob", input.glob);
   args.push("--", input.pattern, target);
 
-  const proc = Bun.spawn([await ripgrepPath(), ...args], {
+  const rg = await ripgrepPath();
+  const proc = Bun.spawn([rg, ...args], {
     cwd: workspaceRoot,
     stdout: "pipe",
     stderr: "pipe",
   });
+  // Every file that is searched, not only those that match: to name one only
+  // when it matches would tell what is in it.
+  const listing = Bun.spawn([rg, "--files", ...scope, "--", target], {
+    cwd: workspaceRoot,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const skipped: string[] = [];
+  async function list() {
+    for await (const file of partsOf(listing.stdout, "\0")) {
+      if (file !== "" && isSkipped(file)) {
+        skipped.push(displayPath(workspaceRoot, file));
+      }
+    }
+  }
 
   const matches: GrepOutput["matches"] = [];
   const perFile = new Map<string, number>();
@@ -330,9 +360,14 @@ export async function grep(
   let size = 0;
   /** Counts every match, but keeps only what is given. */
   async function collect() {
-    for await (const raw of linesOf(proc.stdout)) {
+    for await (const raw of partsOf(proc.stdout, "\n")) {
       const match = parseRgLine(raw, workspaceRoot);
-      if (match === null) continue;
+      if (
+        match === null ||
+        isSkipped(path.resolve(workspaceRoot, match.path))
+      ) {
+        continue;
+      }
       const count = (perFile.get(match.path) ?? 0) + 1;
       perFile.set(match.path, count);
       const added =
@@ -349,6 +384,7 @@ export async function grep(
     collect(),
     new Response(proc.stderr).text(),
     proc.exited,
+    list(),
   ]);
 
   // ripgrep exits 1 when there are no matches — that's not an error.
@@ -356,7 +392,7 @@ export async function grep(
     throw new Error(stderr.trim() || `ripgrep exited with code ${exitCode}`);
   }
   if (leftOut.size === 0) {
-    return { matches, truncated: false };
+    return { matches, truncated: false, ...skippedOf(skipped) };
   }
   const files = [...leftOut]
     .map(([path, matches]) => ({ path, matches }))
@@ -369,17 +405,36 @@ export async function grep(
       fileCount: files.length,
       files: files.slice(0, GREP_NAMED_FILES),
     },
+    ...skippedOf(skipped),
   };
 }
 
-/** Line by line, as a search can print far more than is kept. */
-async function* linesOf(stream: ReadableStream<Uint8Array>) {
+const SKIPPED_NAMED_FILES = 10;
+
+function skippedOf(files: readonly string[]): { skipped?: SkippedFiles } {
+  return files.length === 0
+    ? {}
+    : {
+        skipped: {
+          files: [...files].sort().slice(0, SKIPPED_NAMED_FILES),
+          fileCount: files.length,
+        },
+      };
+}
+
+/** What a tool leaves out when it wasn't told. */
+function secretsOf(root: string): (file: string) => boolean {
+  return createSecretCheck({ root, home: homedir(), ownDirs: [] });
+}
+
+/** Part by part, as a search can print far more than is kept. */
+async function* partsOf(stream: ReadableStream<Uint8Array>, separator: string) {
   const decoder = new TextDecoder();
   let started: string[] = [];
   for await (const chunk of stream) {
     const [end = "", ...lines] = decoder
       .decode(chunk, { stream: true })
-      .split("\n");
+      .split(separator);
     started.push(end);
     for (const line of lines) {
       yield started.join("");
@@ -527,16 +582,68 @@ const GIT_DIFF_MAX_BYTES = 64 * 1024;
 export async function gitDiff(
   workspaceRoot: string,
   input: GitDiffInput,
+  { isKeptBack = secretsOf(workspaceRoot) }: ToolOptions = {},
 ): Promise<GitDiffOutput> {
-  // `git diff` has its own switch for not writing the index: see `runGit`.
-  const args = ["-c", "diff.autoRefreshIndex=false", "diff"];
-  if (input.staged) args.push("--staged");
-  if (input.path) {
-    args.push("--", resolveWithinWorkspace(workspaceRoot, input.path));
-  }
+  const named = input.path
+    ? resolveWithinWorkspace(workspaceRoot, input.path)
+    : null;
+  const args = [
+    // `git diff` has its own switch for not writing the index: see `runGit`.
+    "-c",
+    "diff.autoRefreshIndex=false",
+    "diff",
+    "--find-renames",
+    // Never a submodule's files, which aren't in the list below.
+    "--submodule=short",
+    ...(input.staged ? ["--staged"] : []),
+  ];
+  const scope = named ?? ":/";
 
-  const result = await runGit(workspaceRoot, args);
-  return capGitDiffBytes(result.stdout);
+  const [{ stdout: top }, { stdout: changed }] = await Promise.all([
+    runGit(workspaceRoot, ["rev-parse", "--show-toplevel"]),
+    runGit(workspaceRoot, [
+      ...args,
+      "--name-status",
+      "--no-relative",
+      "-z",
+      "--",
+      scope,
+    ]),
+  ]);
+  const root = top.replace(/\n$/, "");
+  const isSkipped = (file: string) => {
+    const absolute = path.join(root, file);
+    // The file that was named has been asked about.
+    return absolute !== named && isKeptBack(absolute);
+  };
+  // A renamed file shows its content under both names.
+  const skipped = changedFiles(changed).flatMap((files) =>
+    files.some(isSkipped) ? files : [],
+  );
+
+  const { stdout } = await runGit(workspaceRoot, [
+    ...args,
+    "--",
+    scope,
+    ...skipped.map((file) => `:(top,literal,exclude)${file}`),
+  ]);
+  return {
+    ...capGitDiffBytes(stdout),
+    ...skippedOf(
+      skipped.map((file) => displayPath(workspaceRoot, path.join(root, file))),
+    ),
+  };
+}
+
+/** From `--name-status -z`: the file, or both names of a renamed one. */
+function changedFiles(output: string): string[][] {
+  const parts = output.split("\0");
+  const files: string[][] = [];
+  while (parts.length > 1) {
+    const [status = "", first = ""] = parts.splice(0, 2);
+    files.push(/^[RC]/.test(status) ? [first, ...parts.splice(0, 1)] : [first]);
+  }
+  return files;
 }
 
 function capGitDiffBytes(diff: string): GitDiffOutput {

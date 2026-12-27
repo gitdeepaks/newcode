@@ -195,12 +195,19 @@ describe("files that aren't included", () => {
     await put("certs/server.pem", "key");
     await put(".git/config", "url");
     await symlink(join(workspace, ".env"), join(workspace, "readme.md"));
+    // Named as one, whatever it leads to.
+    await put("shared/settings", "KEY=1");
+    await symlink(
+      join(workspace, "shared/settings"),
+      join(workspace, "app/.env"),
+    );
     for (const file of [
       ".env",
       "app/.env.local",
       "certs/server.pem",
       ".git/config",
       "readme.md",
+      "app/.env",
       "./app/../.env",
     ]) {
       const error = await errorOf(`Read @${file}`);

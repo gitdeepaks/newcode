@@ -207,6 +207,10 @@ The snapshots are in `~/.local/share/newcode/checkpoints`, take up to about 1 GB
 
 newcode asks before the agent runs a command that deletes files, discards work or reaches outside the project, such as `rm`, `git push`, `git reset --hard` or `npm publish`. You can allow it once, for the session or for the project, or say no and tell the agent what to do instead. File edits in the project run without a question, since `/undo` puts them back. The agent must have read a file before it can change it, and again if the file changed since, so it can't overwrite what you just saved.
 
+newcode also asks before the model gets a file that may hold secrets: `.env` files, keys and certificates, but not templates such as `.env.example`. The question names the file and says that its content will be sent to the model provider. Changing such a file asks too, since that shows it. Searches and diffs skip these files and say so. With `--yolo` nobody can be asked, so they aren't read unless you wrote a rule that allows it.
+
+That covers newcode's own file tools. **What a command prints goes to the model as well:** if a `.env` was ever committed, `git show` can print it, and without the sandbox (below), `cat .env` runs without a question. To be sure, keep secrets out of git and out of the project's folder.
+
 **The questions aren't a sandbox.** They know common commands, and a harmful one that they don't know will run. So will the project's own scripts and tests.
 
 ### The sandbox
@@ -218,17 +222,18 @@ When the sandbox stops something the task needs, the agent asks you to run that 
 It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 
 - `/permissions` shows what you allowed and takes it back.
-- `newcode --yolo` never asks. A few commands are refused even then, such as `sudo` or deleting your home folder, and no command leaves the sandbox.
+- `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder or reading `.env`, and no command leaves the sandbox.
 - Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
-Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins. newcode never reads permissions from a project's files.
+Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins, except that for `read_file` a `deny` always does. `read_file` stands for every tool that shows a file's content, and searches leave out what it denies. newcode never reads permissions from a project's files.
 
 ```json
 {
   "permissions": [
     { "effect": "allow", "tool": "bash", "match": "git push" },
     { "effect": "ask", "tool": "edit_file", "match": "**/*.sql" },
-    { "effect": "deny", "tool": "bash", "match": "docker *" }
+    { "effect": "deny", "tool": "bash", "match": "docker *" },
+    { "effect": "deny", "tool": "read_file", "match": "**/.env*" }
   ],
   "passEnv": ["DATABASE_URL"]
 }

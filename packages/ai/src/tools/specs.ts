@@ -315,6 +315,14 @@ export const grepMatch = z.object({
   text: z.string(),
 });
 
+/** Files left out because they may hold secrets, or by the user's rules. */
+const skippedFiles = z.object({
+  /** The first of them. */
+  files: z.array(z.string()),
+  fileCount: z.number().int(),
+});
+export type SkippedFiles = z.infer<typeof skippedFiles>;
+
 export const grepOutput = z.object({
   matches: z.array(grepMatch),
   truncated: z.boolean(),
@@ -327,6 +335,8 @@ export const grepOutput = z.object({
       files: z.array(z.object({ path: z.string(), matches: z.number().int() })),
     })
     .optional(),
+  /** Files not searched. Says nothing about whether they match. */
+  skipped: skippedFiles.optional(),
 });
 
 export type GrepInput = z.infer<typeof grepInput>;
@@ -371,6 +381,8 @@ export const gitDiffInput = z
 export const gitDiffOutput = z.object({
   diff: z.string(),
   truncated: z.boolean(),
+  /** Files that changed, but aren't in the diff. */
+  skipped: skippedFiles.optional(),
 });
 
 export type GitDiffInput = z.infer<typeof gitDiffInput>;
@@ -696,7 +708,7 @@ export const toolSpecs = {
   },
   grep: {
     description:
-      "Search for a regex pattern across files inside the workspace. Returns matched lines with their line numbers, by file. Long lines are cut, and a wide search is cut at about 4,000 tokens and says what was left out: narrow it with `path` and `glob`.",
+      "Search for a regex pattern across files inside the workspace. Returns matched lines with their line numbers, by file. Long lines are cut, and a wide search is cut at about 4,000 tokens and says what was left out: narrow it with `path` and `glob`. Files that may hold secrets, such as .env, are skipped and named.",
     inputSchema: grepInput,
     outputSchema: grepOutput,
     toModelOutput: describeGrep,
@@ -709,7 +721,7 @@ export const toolSpecs = {
   },
   git_diff: {
     description:
-      "Inspect git diff text from the workspace root. Read-only. Defaults to unstaged working tree changes; pass staged: true for staged changes. Output is capped for token safety.",
+      "Inspect git diff text from the workspace root. Read-only. Defaults to unstaged working tree changes; pass staged: true for staged changes. Output is capped for token safety. Files that may hold secrets, such as .env, are left out and named in `skipped`; pass one as `path` to ask the user for its diff.",
     inputSchema: gitDiffInput,
     outputSchema: gitDiffOutput,
   },

@@ -1,7 +1,11 @@
 import { z } from "zod";
 
-/** The tools that can change something. The others never need to be asked. */
+/**
+ * The tools that a rule can name. `read_file` stands for every tool that
+ * gives the model a file's content.
+ */
 export const guardedTools = [
+  "read_file",
   "bash",
   "write_file",
   "edit_file",
@@ -25,6 +29,10 @@ export const permissionRuleSchema = z.strictObject({
 export type PermissionRule = z.infer<typeof permissionRuleSchema>;
 
 export const permissionRulesSchema = z.array(permissionRuleSchema);
+
+/** Why a rule stops a call. */
+export const BY_RULE = "your permission rules say so";
+export const ASK_BY_RULE = "your permission rules say to ask";
 
 /** The rule that allows exactly this command or path. */
 export function allowExactly(tool: GuardedTool, text: string): PermissionRule {
