@@ -208,20 +208,51 @@ describe("files that can't be used", () => {
     ]);
   }, 5_000);
 
-  test("a link out of the user's folder, of a file or of the whole folder", async () => {
+  test("a file that is a link out of the user's folder", async () => {
     await writeFile(join(root, "secret.md"), file("Secret"));
     await symlink(join(root, "secret.md"), join(userDir, "commands/x.md"));
     const linked = await load();
     expect(linked.commands).toEqual([]);
     expect(linked.problems.map(({ kind }) => kind)).toEqual(["outside"]);
+  });
 
-    await rm(join(userDir, "commands"), { recursive: true });
-    await mkdir(join(root, "elsewhere"));
-    await writeFile(join(root, "elsewhere/y.md"), file("Elsewhere"));
-    await symlink(join(root, "elsewhere"), join(userDir, "commands"));
-    expect(await load()).toMatchObject({
-      commands: [],
-      problems: [{ file: "commands", kind: "outside" }],
+  describe("when the folder itself is a link, as dotfiles have it", () => {
+    let dotfiles: string;
+    beforeEach(async () => {
+      dotfiles = join(root, "dotfiles");
+      await mkdir(join(dotfiles, "commands"), { recursive: true });
+      await rm(join(userDir, "commands"), { recursive: true });
+      await symlink(join(dotfiles, "commands"), join(userDir, "commands"));
+    });
+
+    test("its files are read, and so are links between them", async () => {
+      await writeFile(join(dotfiles, "commands/y.md"), file("Linked"));
+      await symlink("y.md", join(dotfiles, "commands/z.md"));
+      const { commands, problems } = await load();
+      expect(problems).toEqual([]);
+      expect(
+        commands.map(({ name, description }) => [name, description]),
+      ).toEqual([
+        ["y", "Linked"],
+        ["z", "Linked"],
+      ]);
+    });
+
+    test("a file in it that is a link out of it is still refused", async () => {
+      await writeFile(join(dotfiles, "secret.md"), file("Secret"));
+      await symlink("../secret.md", join(dotfiles, "commands/x.md"));
+      await writeFile(join(dotfiles, "commands/y.md"), file("Linked"));
+      const { commands, problems } = await load();
+      expect(commands.map(({ name }) => name)).toEqual(["y"]);
+      expect(problems).toMatchObject([{ file: "x.md", kind: "outside" }]);
+    });
+
+    test("a link to nothing is named", async () => {
+      await rm(join(dotfiles, "commands"), { recursive: true });
+      expect(await load()).toMatchObject({
+        commands: [],
+        problems: [{ file: "commands", kind: "unreadable" }],
+      });
     });
   });
 

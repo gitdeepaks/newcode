@@ -1,4 +1,4 @@
-import { readdir, realpath } from "node:fs/promises";
+import { lstat, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { plainLine } from "./plain-line";
@@ -75,12 +75,13 @@ export async function loadCommands({
 
   const folder = path.join(userDir, FOLDER);
   const listed = await listFiles(userDir, folder);
-  if (!Array.isArray(listed)) {
+  if ("kind" in listed) {
     return { commands, problems: [toShow(FOLDER, listed)] };
   }
-  const files = listed.slice(0, MAX_FILES);
+  const { root, names } = listed;
+  const files = names.slice(0, MAX_FILES);
   const loaded = await Promise.all(
-    files.map((file) => loadFile({ userDir, folder, file, builtInNames })),
+    files.map((file) => loadFile({ root, folder, file, builtInNames })),
   );
   for (const [index, result] of loaded.entries()) {
     if ("kind" in result) {
@@ -89,11 +90,11 @@ export async function loadCommands({
       commands.push(result);
     }
   }
-  if (listed.length > MAX_FILES) {
+  if (names.length > MAX_FILES) {
     problems.push({
       file: FOLDER,
       kind: "too_many",
-      message: `It holds more than ${MAX_FILES} files, so the last ${listed.length - MAX_FILES} by name aren't read.`,
+      message: `It holds more than ${MAX_FILES} files, so the last ${names.length - MAX_FILES} by name aren't read.`,
     });
   }
   return { commands, problems };
@@ -106,34 +107,51 @@ const toShow = (file: string, { kind, message }: Problem): FileProblem => ({
   message: plainLine(message),
 });
 
+/**
+ * The names of the files, and the folder that each must really be in. The
+ * user's own folder may be a link to anywhere, as people who keep their
+ * settings in a repository have it: then its files must be in what it leads
+ * to. A project's folder is a stranger's, and gets no such freedom.
+ */
 async function listFiles(
   userDir: string,
   folder: string,
-): Promise<string[] | Problem> {
+): Promise<{ root: string; names: string[] } | Problem> {
   try {
-    if (!isWithin(await realpath(userDir), await realpath(folder))) {
-      return {
-        kind: "outside",
-        message: "It is a link that leads out of newcode's settings folder.",
-      };
-    }
-    return (await readdir(folder))
+    const isInside = isWithin(await realpath(userDir), await realpath(folder));
+    const names = (await readdir(folder))
       .filter((name) => name.endsWith(".md") && !name.startsWith("."))
       .sort();
+    return { root: isInside ? userDir : folder, names };
   } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "ENOENT"
-      ? []
-      : { kind: "unreadable", message: "The folder can't be read." };
+    const isMissing =
+      error instanceof Error && "code" in error && error.code === "ENOENT";
+    if (isMissing && !(await isThere(folder))) {
+      return { root: folder, names: [] };
+    }
+    return {
+      kind: "unreadable",
+      message: isMissing
+        ? "It is a link to nothing."
+        : "The folder can't be read.",
+    };
   }
 }
 
+/** Also for a link that leads nowhere. */
+const isThere = (file: string) =>
+  lstat(file).then(
+    () => true,
+    () => false,
+  );
+
 async function loadFile({
-  userDir,
+  root,
   folder,
   file,
   builtInNames,
 }: {
-  userDir: string;
+  root: string;
   folder: string;
   file: string;
   builtInNames: readonly string[];
@@ -154,7 +172,7 @@ async function loadFile({
   }
 
   const read = await readTextWithin({
-    root: userDir,
+    root,
     file: path.join(folder, file),
     maxBytes: MAX_FILE_BYTES,
   });
@@ -210,7 +228,7 @@ function describeRead(
     case "outside":
       return {
         kind,
-        message: "It is a link that leads out of newcode's settings folder.",
+        message: "It is a link that leads out of the commands folder.",
       };
     case "not_a_file":
       return { kind, message: "It isn't a file." };

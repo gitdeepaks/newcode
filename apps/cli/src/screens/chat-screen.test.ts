@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -2442,6 +2442,13 @@ function userTexts(request: string | undefined): string[] {
 test("the user's own command sends its text, with files and arguments", async () => {
   await Bun.write(join(workspace, "a.ts"), "const a = 1;\n");
   await Bun.write(join(workspace, "b.ts"), "not this one\n");
+  // The folder is a link, as dotfiles have it.
+  await mkdir(join(sandbox, "dotfiles"));
+  await mkdir(join(sandbox, "home", "newcode"), { recursive: true });
+  await symlink(
+    join(sandbox, "dotfiles"),
+    join(sandbox, "home", "newcode", "commands"),
+  );
   await putCommand(
     "explain.md",
     commandFile("Explain a file", "Explain $ARGUMENTS using @a.ts."),
