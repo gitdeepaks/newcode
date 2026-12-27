@@ -34,13 +34,21 @@ This changes the sprint plan in one name: it had `mode: primary|subagent`. In ne
 - A new file shows up at once in Tab, in `@` and in `/`, marked "new". **It is asked about when it is first used**, not at the start. **Until then nothing of it reaches a model or the server: not its name, its description or its text.** The description matters most, because the main model reads the descriptions to choose a Subagent, so a stranger could steer it with one. A request is built only from trusted files, so there is no list in it that says "new".
 - The question shows the whole file, its tools, its model, its limits and each command it runs. It works like the permission question: nothing selected, hidden characters spelled out, and no yes before every page was shown. **In menus, lists, the status line and errors, a file's name and description are shown without control characters and escape sequences**, so they can't move the cursor or draw over the screen. The description a model gets is cleaned the same way. The answers are "Always, as it is now", "This session" and "No".
 - "Always" saves a hash of the file's bytes in the user's `config.json`, under the Workspace, as the answer for Checks is (ADR-0015). A changed file is marked "changed" and asked about again.
-- **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use.
-- `--yolo` doesn't trust files. It means "don't ask about commands", and here a stranger writes the prompt.
+- **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use. In code, what builds a message takes only a `TrustedCommand`, which only `allowCommand` makes.
+- `--yolo` doesn't trust files. It means "don't ask about commands", and here a stranger writes the prompt. So a project's file that wasn't approved before is refused.
+- **Trust is about what newcode sends by itself.** The agent's tools can read such a file as they can any other in the project; what they return is data. Closing them would keep the agent from helping with one.
 - A yes doesn't cover what the file points to: a script it runs, or a file it includes. ADR-0015 has the same gap.
 
 The user's own files in `~/.config/newcode` need no yes. The agent can't write there without a question, and commands in the Sandbox can't at all.
 
-**`~/.config/newcode/commands` may itself be a link to a folder anywhere** (added 2026-12-27), because it is the user's own and people who keep their settings in a repository link it. Its files must then really be in the folder it leads to: a single file that links out is still refused. The price: the agent's writes to that folder are judged by where it really is. In the user's settings repository, when that is the Workspace, it can change a command file without a question, as any file there. `/undo` and `/diff` cover that, and a command still gives no permission. A project's folders get no such freedom: a link out of the project is refused, for the folder and for a file.
+**`~/.config/newcode/commands` may itself be a link to a folder anywhere** (added 2026-12-27), because it is the user's own and people who keep their settings in a repository link it. Its files must then really be in the folder it leads to: a single file that links out is still refused. A project's folders get no such freedom: a link out of the project is refused, for the folder and for a file.
+
+**The agent asks before it changes a Command File** (added 2026-12-27), in the project or in the folder the user's `commands` links to. Otherwise it could change what the user starts by its name.
+
+- `command-places.ts` says where they are, also behind links. File tools and the commands that newcode knows are asked about, each time: "always" isn't offered. `--yolo` refuses them.
+- **The sandbox keeps the user's own closed to scripts**, since nobody is asked about those before they run. A yes runs the command outside it.
+- **It doesn't close a project's.** Tried on 2026-12-27: `git switch` then says "Switched to branch", exits with 0 and leaves the old command file behind as a change. And a changed project's file is asked about before it is used, whoever changed it.
+- Not covered: a script, or git, without a sandbox. For a project's file the question at its next use still holds. For the user's own nothing does.
 
 **Trade-off:** in a team that edits its agents often, everyone is asked after each change.
 
@@ -73,7 +81,7 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 
 - The name is the file's: `^[a-z][a-z0-9-]{0,31}$`, so no look-alike letters. Agents and commands have separate names.
 - A file with a built-in's name isn't loaded, and `/agents` says why. That goes for the user's too.
-- If the user and the project both have `reviewer`, the user's is used, and the list says that the project's is hidden.
+- If the user and the project both have `reviewer`, the user's is used, and the list says that the project's is hidden. A user's file that is broken keeps its name too: else the name would mean the project's while the user's is half saved.
 - In the `/` menu an exact match comes first, then built-ins, then the user's, then the project's. Enter picks the first line today, so a project's `/log` must not come before `/login`.
 
 **Trade-off:** a new built-in in a later version can take a name that somebody's file already uses. The file then stops loading, with a message.
@@ -140,6 +148,8 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 
 - Reading again when a message is sent is what makes it right. The look each second only keeps the lists fresh.
 - **A Turn keeps the definition it started with**, for all its requests, Fix Rounds and Subagents. A change counts from the next message.
+- What is wrong is said once, and only if it is still so at the next look.
+- **A command whose file is gone isn't sent as text.** The names that were listed are remembered until newcode closes.
 - An invalid file is listed with its error and can't be used. The last good version isn't used in its place, since the user would see one text and run another. A half-written file fixes itself at the next look.
 - **If the selected agent's file is deleted or breaks, its base Mode takes its place**, and a toast says so. So a read-only agent falls back to plan and never to build. A message that was being sent stays in the prompt.
 

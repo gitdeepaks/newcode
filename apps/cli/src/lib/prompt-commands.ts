@@ -1,4 +1,8 @@
-import type { FileProblem, LoadedCommand } from "newcode-ai/client";
+import type {
+  CommandTrust,
+  FileProblem,
+  LoadedCommand,
+} from "newcode-ai/client";
 
 type PromptCommandDefinition = {
   name: string;
@@ -131,7 +135,7 @@ export const builtInNames = promptCommands.map(({ name }) => name.slice(1));
 /** What the `/` menu lists. */
 export type PromptMenuItem =
   | { kind: "built_in"; name: PromptCommandName; description: string }
-  /** A command of the user's own. */
+  /** From a Command File, of the user's or the project's. */
   | { kind: "file"; name: string; description: string }
   /** A file that can't be used, by its file name, and why. */
   | {
@@ -145,11 +149,25 @@ export type PromptMenuItem =
 export type PromptCommandChoice =
   | { kind: "built_in"; command: PromptCommandInvocation }
   | { kind: "file"; name: string; args: string }
-  | { kind: "problem"; problem: FileProblem };
+  | { kind: "problem"; problem: FileProblem }
+  /** Its file was there before. */
+  | { kind: "gone"; name: string };
 
-type CommandFiles = {
-  commands: readonly LoadedCommand[];
+export type ListedCommand = LoadedCommand & { trust: CommandTrust };
+
+export type CommandFiles = {
+  commands: readonly ListedCommand[];
   problems: readonly FileProblem[];
+  /** Names that this run of newcode has listed, and that are gone. */
+  gone: readonly string[];
+};
+
+/** Before the description, which a stranger may have written. */
+const MARKS: Record<CommandTrust, string> = {
+  own: "",
+  trusted: "[project] ",
+  new: "[project, new] ",
+  changed: "[project, changed] ",
 };
 
 /**
@@ -165,10 +183,10 @@ export function getPromptMenuItems(
       kind: "built_in" as const,
       ...command,
     })),
-    ...commands.map(({ name, description }) => ({
+    ...commands.map(({ name, description, trust }) => ({
       kind: "file" as const,
       name: `/${name}`,
-      description,
+      description: `${MARKS[trust]}${description}`,
     })),
     ...problems.map((problem) => ({
       kind: "problem" as const,
@@ -204,7 +222,7 @@ export function chooseItem(item: PromptMenuItem): PromptCommandChoice {
 /** A command typed with its arguments. Null for a message. */
 export function chooseTyped(
   input: string,
-  { commands, problems }: CommandFiles,
+  { commands, problems, gone }: CommandFiles,
 ): PromptCommandChoice | null {
   const command = parsePromptCommand(input);
   if (command !== null) {
@@ -215,5 +233,11 @@ export function chooseTyped(
     return { kind: "file", name, args: args.trim() };
   }
   const problem = problems.find(({ file }) => file === `${name}.md`);
-  return problem === undefined ? null : { kind: "problem", problem };
+  if (problem !== undefined) {
+    return { kind: "problem", problem };
+  }
+  // Not a message: the model would be sent a name that nobody approved.
+  return name !== undefined && gone.includes(name)
+    ? { kind: "gone", name }
+    : null;
 }

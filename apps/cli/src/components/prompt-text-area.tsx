@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
 import { z } from "zod";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
+import { useTrustQuestion } from "../hooks/use-trust-question";
 import { cliOptions } from "../lib/cli-options";
 import { describeProblem, renderCommandFile } from "../lib/command-files";
 import { getModeColor } from "../lib/mode-style";
@@ -67,6 +68,7 @@ export function PromptTextArea({
   const textareaRef = useRef<TextareaRenderable>(null);
   const commandMenu = usePromptCommandMenu();
   const fileMentionMenu = useFileMentionMenu();
+  const askForTrust = useTrustQuestion();
 
   const clearPrompt = useCallback(() => {
     commandMenu.clearPrompt();
@@ -177,10 +179,16 @@ export function PromptTextArea({
           description: describeProblem(choice.problem),
           duration: 9000,
         });
+        return;
+      case "gone":
+        toast.error(`/${choice.name} is gone`, {
+          description: "Its file was deleted or renamed, so nothing was sent.",
+          duration: 9000,
+        });
     }
   }
 
-  // A second Enter can come while the files are read.
+  // A second Enter can come while the files are read, or the user is asked.
   const isRenderingRef = useRef(false);
 
   /** On an error, what was typed stays, to be sent again. */
@@ -190,10 +198,13 @@ export function PromptTextArea({
       return;
     }
     isRenderingRef.current = true;
-    const rendered = await renderCommandFile(name, args);
+    const rendered = await renderCommandFile(name, args, askForTrust);
     isRenderingRef.current = false;
     // The user has left this screen.
     if (textareaRef.current === null) {
+      return;
+    }
+    if (rendered === "refused") {
       return;
     }
     if (!rendered.ok) {

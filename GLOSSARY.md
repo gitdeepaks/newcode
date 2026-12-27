@@ -106,6 +106,10 @@ _Avoid_: verification, test run (the agent's own `bash` calls are not Checks)
 A Markdown file whose text becomes the user's **Message** when they type its name after a `/`. It can include their arguments and files of the **Workspace**.
 _Avoid_: macro, skill, prompt template
 
+**Trusted File**:
+A project's **Command File** whose exact text the user has read and said yes to. When the text changes, it is no longer one.
+_Avoid_: approved, allowed (that is a **Permission**), safe
+
 **Sandbox**:
 Where the operating system holds the agent's `bash` commands and the **Checks**: they can write only to the **Workspace**, temporary folders and a cache, can't read secrets, and can't reach other programs or apps. The network is open. A command leaves it only with the user's yes. Not the permission checks, which only read a command before it runs.
 _Avoid_: jail, container, permissions

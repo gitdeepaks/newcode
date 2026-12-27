@@ -43,6 +43,7 @@ export function usePermissions(sessionId: string): Permissions {
       remember: (scope, rules) => addRules(scope, sessionId, rules),
       neverAsks: cliOptions.yolo,
       ownDirs: [getConfigRoot(), getDataRoot()],
+      userDir: getConfigRoot(),
       getPassEnv: configService.getPassEnv,
       sandboxed: sandbox.isOn,
     });

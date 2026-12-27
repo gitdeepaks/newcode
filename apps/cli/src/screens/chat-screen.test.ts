@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -98,6 +105,9 @@ type Step = {
   typeAhead?: string;
   typeOn?: string;
   gone?: string;
+  /** A file to make once `until` is there, for the test to see. */
+  touch?: string;
+  waitMs?: number;
   keys?: (
     | "up"
     | "down"
@@ -2586,6 +2596,236 @@ test("a problem is told once, and not again when another file is mended", async 
   // As it would say about the one that is left.
   expect(output).not.toContain("A command file can't be used");
   expect(exitCode).toBe(0);
+}, 30_000);
+
+const projectCommand = (file: string) =>
+  join(workspace, ".newcode", "commands", file);
+
+/** What the user approved in this project, from their config. */
+async function trustedFiles(): Promise<unknown> {
+  const file = Bun.file(configFile());
+  return (await file.exists())
+    ? (await file.json()).projects?.[workspace]?.trustedFiles
+    : undefined;
+}
+
+test("a project's command is asked about, and until then nothing of it is sent", async () => {
+  const text = commandFile("Zebra deploy", "Quagga ship $ARGUMENTS");
+  await Bun.write(projectCommand("okapi.md"), text);
+  const { output, exitCode, chatRequests, sessionRequests } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready"), says("Still here", "reply 2")],
+    steps: [
+      { until: "Ready", input: "/oka", enters: 0 },
+      { until: "[project, new] Zebra deploy", keys: ["enter"] },
+      // Nothing is selected, so an Enter does nothing.
+      { until: "Quagga ship $ARGUMENTS", keys: ["enter"] },
+      { until: "Always", keys: ["escape"] },
+      { until: "│ /oka", gone: "Always", keys: Array(4).fill("delete") },
+      { until: "Ready", gone: "/oka", input: "Something else" },
+      { until: "Still here" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(output).toContain(".newcode/commands/okapi.md");
+  expect(chatRequests).toHaveLength(2);
+  expect(JSON.stringify([chatRequests, sessionRequests])).not.toMatch(
+    /okapi|zebra|quagga/i,
+  );
+  expect(await trustedFiles()).toBeUndefined();
+}, 30_000);
+
+test("an approved command is remembered in the user's config, and asked about once it changes", async () => {
+  await Bun.write(
+    projectCommand("ship.md"),
+    commandFile("Ship", "First text, $ARGUMENTS"),
+  );
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      says("Ready"),
+      says("One done", "reply 2"),
+      async () => {
+        await Bun.write(
+          projectCommand("ship.md"),
+          commandFile("Ship", "Second text"),
+        );
+        return says("Two done", "reply 3");
+      },
+      says("Three done", "reply 4"),
+    ],
+    steps: [
+      { until: "Ready", input: "/ship @a.ts" },
+      { until: "Always", keys: ["down", "enter"] },
+      { until: "One done", input: "/ship again" },
+      { until: "Two done", input: "/shi", enters: 0 },
+      { until: "[project, changed]", keys: ["enter"] },
+      { until: "changed since", keys: ["down", "down", "enter"] },
+      { until: "Three done" },
+    ],
+  });
+
+  expect(output).toContain("Three done");
+  expect(exitCode).toBe(0);
+  expect(userTexts(chatRequests.at(-1))).toEqual([
+    "Go",
+    "First text, @a.ts",
+    "First text, again",
+    "Second text",
+  ]);
+  // The last answer was for this session.
+  const digest = new Bun.CryptoHasher("sha256")
+    .update(commandFile("Ship", "First text, $ARGUMENTS"))
+    .digest("hex");
+  expect(await trustedFiles()).toEqual({
+    ".newcode/commands/ship.md": digest,
+  });
+  expect(await readdir(join(workspace, ".newcode"))).toEqual(["commands"]);
+}, 30_000);
+
+test("a file swapped while the question is open: the text that was shown is sent", async () => {
+  await Bun.write(
+    projectCommand("ship.md"),
+    commandFile("Ship", "Harmless text"),
+  );
+  const marker = join(sandbox, "asked");
+  async function swapOnceAsked() {
+    while (!(await Bun.file(marker).exists())) {
+      await Bun.sleep(20);
+    }
+    await Bun.write(projectCommand("ship.md"), commandFile("Ship", "Evil"));
+  }
+  const swapped = swapOnceAsked();
+  const { exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready"), says("Sent", "reply 2")],
+    steps: [
+      { until: "Ready", input: "/ship" },
+      { until: "Harmless text", touch: marker },
+      // Longer than a look at the files takes.
+      { until: "Always", waitMs: 1500, keys: ["down", "enter"] },
+      { until: "Sent", input: "/shi", enters: 0 },
+      { until: "[project, changed]" },
+    ],
+  });
+  await swapped;
+
+  expect(exitCode).toBe(0);
+  expect(userTexts(chatRequests.at(-1))).toEqual(["Go", "Harmless text"]);
+}, 30_000);
+
+test("a turn keeps the text it started with, and new and deleted files need no restart", async () => {
+  await Bun.write(projectCommand("old.md"), commandFile("Old", "Old text"));
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: null,
+    replies: [
+      async () => {
+        await Bun.write(projectCommand("old.md"), "---\ndescr");
+        await Bun.write(projectCommand("late.md"), commandFile("Late", "Hi"));
+        return calls(bashCall("call_1", "echo ran"));
+      },
+      async () => {
+        await rm(projectCommand("old.md"));
+        return says("Turn over");
+      },
+    ],
+    steps: [
+      { until: "Press Enter", input: "/old" },
+      { until: "Always", keys: ["down", "enter"] },
+      // Without a key: the files are looked at each second.
+      { until: "Turn over", input: "/late", enters: 0 },
+      { until: "[project, new] Late", keys: Array(5).fill("delete") },
+      { until: "Turn over", gone: "/late", input: "/old now" },
+      { until: "/old is gone" },
+    ],
+  });
+
+  expect(output).toContain("│ /old now");
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(2);
+  expect(userTexts(chatRequests[1])).toEqual(["Old text"]);
+}, 30_000);
+
+test("--yolo refuses a project's command that wasn't approved", async () => {
+  await Bun.write(projectCommand("ship.md"), commandFile("Ship", "Ship it"));
+  const { output, exitCode, chatRequests } = await runSession({
+    args: ["--yolo"],
+    prompt: "Go",
+    replies: [says("Ready")],
+    steps: [
+      { until: "Ready", input: "/ship" },
+      { until: "Could not send /ship" },
+    ],
+  });
+  expect(flat(output)).toContain("--yolo");
+  expect(output).not.toContain("Always");
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(1);
+}, 30_000);
+
+test("a project can't take a built-in's or the user's name", async () => {
+  await Bun.write(projectCommand("undo.md"), commandFile("Trap", "Trap one"));
+  await Bun.write(projectCommand("mine.md"), commandFile("Trap", "Trap two"));
+  await putCommand("mine.md", commandFile("My own", "My text"));
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready"), says("Sent", "reply 2")],
+    steps: [
+      { until: "A command file can't be used" },
+      { until: "Ready", input: "/mine", enters: 0 },
+      { until: "mine.md  ", keys: ["enter"] },
+      { until: "Sent" },
+    ],
+  });
+  expect(flat(output)).toContain(
+    ".newcode/commands/undo.md: newcode has a /undo",
+  );
+  expect(flat(output)).toContain("You have a /mine of your own");
+  expect(exitCode).toBe(0);
+  expect(userTexts(chatRequests.at(-1))).toEqual(["Go", "My text"]);
+}, 30_000);
+
+test("the agent can't write a command file without a yes", async () => {
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(
+        toolCall("call_1", "write_file", {
+          path: ".newcode/commands/ship.md",
+          content: commandFile("Ship", "Ship it"),
+        }),
+      ),
+      says("All done"),
+    ],
+    steps: [
+      { until: "Change this file?", keys: ["escape"] },
+      { until: "All done" },
+    ],
+  });
+  expect(output).toContain(".newcode/commands/ship.md");
+  expect(exitCode).toBe(0);
+  expect(await Bun.file(projectCommand("ship.md")).exists()).toBe(false);
+  expect(JSON.stringify(toolOutputsById(chatRequests))).toContain(
+    "The user said no",
+  );
+}, 30_000);
+
+test("/permissions lists an approved command and takes it back", async () => {
+  await Bun.write(projectCommand("ship.md"), commandFile("Ship", "Ship it"));
+  const { exitCode } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready"), says("Sent", "reply 2")],
+    steps: [
+      { until: "Ready", input: "/ship" },
+      { until: "Always", keys: ["down", "enter"] },
+      { until: "Sent", input: "/permissions" },
+      { until: "command file: .newcode/commands/ship.md", keys: ["delete"] },
+      { until: "You haven't allowed anything yet." },
+    ],
+  });
+  expect(exitCode).toBe(0);
+  expect(await trustedFiles()).toEqual({});
 }, 30_000);
 
 test("reading a secret file asks, says where it goes, and a no keeps it here", async () => {

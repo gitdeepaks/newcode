@@ -1,9 +1,9 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import { isHiddenAtHome, isHiddenFile } from "../sandbox/hidden-files";
-import type { LoadedCommand } from "./load-commands";
 import { plainLine } from "./plain-line";
 import { type ReadTextResult, readTextWithin } from "./read-text";
+import type { TrustedCommand } from "./trust";
 
 const MAX_FILE_CHARS = 24_000;
 const MAX_MESSAGE_CHARS = 48_000;
@@ -37,7 +37,7 @@ export type RenderResult =
  * sent: not what the Sandbox hides, nor through a link out of the Workspace.
  */
 export async function renderCommand(
-  command: LoadedCommand,
+  command: TrustedCommand,
   /** All that was typed after the name, as it was typed. */
   args: string,
   context: {
@@ -104,7 +104,7 @@ async function readFile(
   if (read.ok && read.text.length > MAX_FILE_CHARS) {
     return describe(name, "too_large");
   }
-  return read.ok ? read : describe(name, read.kind);
+  return read.ok ? { ok: true, text: read.text } : describe(name, read.kind);
 }
 
 function describe(

@@ -40,6 +40,12 @@ export {
   renderCommand,
 } from "./definitions/render-command";
 export {
+  allowCommand,
+  type CommandTrust,
+  type TrustAnswer,
+  trustOf,
+} from "./definitions/trust";
+export {
   createDiagnostics,
   type Diagnostics,
 } from "./diagnostics/diagnostics";

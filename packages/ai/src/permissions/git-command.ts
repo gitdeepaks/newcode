@@ -153,6 +153,8 @@ function assessGitCommand(
       return first === "drop" || first === "clear"
         ? ask("deletes stashed changes")
         : null;
+    case "mv":
+      return assessWrites(operands, context);
     case "worktree":
       return first === "remove" ? ask("deletes a worktree") : null;
     case "rm":

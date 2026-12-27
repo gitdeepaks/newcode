@@ -8,6 +8,7 @@ import { oneLine } from "../lib/one-line";
 import { areRulesReadable, removeRule, rulesFor } from "../lib/permissions";
 import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
+import { forgetFile, trustedFiles } from "../lib/trusted-files";
 import { useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog } from "./dialog";
 
@@ -40,6 +41,14 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
           ? `checks after edits: ${checks.commands.map(({ command }) => command).join(", ")}`
           : "checks after edits: never",
       remove: () => saveChecksRule(null),
+    });
+  }
+  for (const file of trustedFiles()) {
+    rows.push({
+      key: `file ${file.scope} ${file.path}`,
+      where: `this ${file.scope}`,
+      text: `command file: ${oneLine(file.path, 200)}`,
+      remove: () => forgetFile(file),
     });
   }
   const current = Math.min(selected, rows.length - 1);

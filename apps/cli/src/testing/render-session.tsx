@@ -13,7 +13,8 @@ import { router } from "../routes/router";
  * typed at once, whether or not a field takes it. `typeOn` is typed key by key,
  * without a pause, while a chat opens. `keys` are pressed instead, one after
  * the other, `quit` closes the app as Ctrl+C does, and `crash` ends
- * it as `kill -9` does. The first prompt is sent by opening the session, as
+ * it as `kill -9` does. `touch` makes a file, for the test to see how far it
+ * is, and `waitMs` waits before the input. The first prompt is sent by opening the session, as
  * from the home screen; without one the app starts on the home screen. Prints
  * the screen at the end of every step.
  *
@@ -43,6 +44,8 @@ const { prompt, steps } = z
         typeAhead: z.string().optional(),
         typeOn: z.string().optional(),
         gone: z.string().optional(),
+        touch: z.string().optional(),
+        waitMs: z.number().optional(),
         keys: z.array(keySchema).optional(),
         quit: z.boolean().optional(),
         crash: z.boolean().optional(),
@@ -173,6 +176,8 @@ for (const step of steps) {
     typeAhead,
     typeOn,
     gone,
+    touch,
+    waitMs = 0,
     keys = [],
     quit = false,
     crash,
@@ -181,6 +186,10 @@ for (const step of steps) {
     console.error(`The screen never showed: ${until}`);
     process.exit(1);
   }
+  if (touch !== undefined) {
+    await Bun.write(touch, "");
+  }
+  await act(() => Bun.sleep(waitMs));
   if (input !== undefined) {
     // Let the prompt take the keyboard back first.
     await act(() => Bun.sleep(100));

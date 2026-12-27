@@ -5,6 +5,7 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -190,6 +191,53 @@ describe.skipIf(!isMac)("on macOS", () => {
     expect(run("echo x >> .git/config").exitCode).not.toBe(0);
     // A new `.git` with a hook in it would get around both.
     expect(run("mv .git moved").exitCode).not.toBe(0);
+  });
+
+  test("the user's commands that link into the project are closed", async () => {
+    const userDir = path.join(base, "linked-config");
+    const folder = path.join(workspace, "dot (files)", "commands");
+    await mkdir(folder, { recursive: true });
+    await mkdir(userDir);
+    await symlink(folder, path.join(userDir, "commands"));
+    await writeFile(path.join(folder, "a.md"), "mine\n");
+    await writeFile(path.join(workspace, "base.txt"), "mine\n");
+    await symlink("../../base.txt", path.join(folder, "linked.md"));
+    const linked = createSandbox({
+      workspace,
+      enabled: true,
+      cacheDir: path.join(base, "cache"),
+      userDir,
+      home,
+      tempDirs: [path.join(base, "t")],
+    });
+    if (!linked.isOn) {
+      throw new Error(linked.reason);
+    }
+    const exitCode = (script: string) => {
+      const { argv, env } = linked.wrap(
+        ["bash", "-c", script],
+        withoutGitEnv(),
+      );
+      return Bun.spawnSync(argv, { cwd: workspace, env, stderr: "ignore" })
+        .exitCode;
+    };
+    for (const script of [
+      "echo evil > 'dot (files)/commands/a.md'",
+      "echo evil > 'dot (files)/commands/new.md'",
+      "echo evil > base.txt",
+      "ln 'dot (files)/commands/a.md' h && echo evil > h",
+      "mv 'dot (files)' moved",
+      "mv 'dot (files)/commands' moved",
+    ]) {
+      expect([script, exitCode(script)]).not.toEqual([script, 0]);
+    }
+    expect(await readFile(path.join(folder, "a.md"), "utf8")).toBe("mine\n");
+    // Nothing else there is closed, nor a project's own commands: git would
+    // leave the old ones behind when it switches branches.
+    expect(exitCode("echo x > 'dot (files)/other.md'")).toBe(0);
+    expect(
+      exitCode("mkdir -p .newcode/commands && echo x > .newcode/commands/a.md"),
+    ).toBe(0);
   });
 
   test("a worktree's .git file can't be pointed elsewhere", async () => {

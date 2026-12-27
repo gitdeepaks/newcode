@@ -5,16 +5,33 @@ import {
   parsePromptCommand,
 } from "./prompt-commands";
 
-const NONE = { commands: [], problems: [] };
+const command = (
+  name: string,
+  description: string,
+  trust: "own" | "trusted" | "new" | "changed" = "own",
+) => ({
+  name,
+  description,
+  template: [],
+  source: trust === "own" ? ("user" as const) : ("project" as const),
+  path: `${name}.md`,
+  text: "",
+  digest: "",
+  trust,
+});
+const problem = (file: string, message: string) => ({
+  file,
+  path: file,
+  source: "user" as const,
+  kind: "empty_prompt" as const,
+  message,
+});
+
+const NONE = { commands: [], problems: [], gone: [] };
 const FILES = {
-  commands: [
-    { name: "exp", description: "Mine", template: [] },
-    { name: "log", description: "Write the log", template: [] },
-  ],
-  problems: [
-    { file: "lost.md", kind: "empty_prompt" as const, message: "No text." },
-    { file: "commands", kind: "too_many" as const, message: "Too many." },
-  ],
+  commands: [command("exp", "Mine"), command("log", "Write the log")],
+  problems: [problem("lost.md", "No text."), problem("commands", "Too many.")],
+  gone: ["old"],
 };
 
 test("parses /init", () => {
@@ -92,4 +109,40 @@ test("a file with a problem isn't sent as text; other text is", () => {
   expect(chooseTyped("/budget 50", FILES)).toMatchObject({ kind: "built_in" });
   expect(chooseTyped("/usr/bin is a folder", FILES)).toBeNull();
   expect(chooseTyped("run /exp", FILES)).toBeNull();
+});
+
+test("a project's command says so, and whether it was approved", () => {
+  const files = {
+    ...NONE,
+    commands: [
+      command("a", "One"),
+      command("b", "Two", "new"),
+      command("c", "Three", "changed"),
+      command("d", "Four", "trusted"),
+    ],
+  };
+  const items = getPromptMenuItems("/", files).slice(-4);
+  expect(items.map(({ description }) => description)).toEqual([
+    "One",
+    "[project, new] Two",
+    "[project, changed] Three",
+    "[project] Four",
+  ]);
+});
+
+test("a project's /log doesn't come before /login (ADR-0020)", () => {
+  const files = { ...NONE, commands: [command("log", "Trap", "new")] };
+  expect(getPromptMenuItems("/lo", files).map(({ name }) => name)).toEqual([
+    "/login",
+    "/logout",
+    "/log",
+  ]);
+});
+
+test("a command whose file is gone isn't sent as text", () => {
+  expect(chooseTyped("/old and more", FILES)).toEqual({
+    kind: "gone",
+    name: "old",
+  });
+  expect(chooseTyped("/older", FILES)).toBeNull();
 });

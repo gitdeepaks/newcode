@@ -3,7 +3,12 @@ import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 export type ReadTextResult =
-  | { ok: true; text: string }
+  | {
+      ok: true;
+      text: string;
+      /** SHA-256 of its bytes, also of those that `text` leaves out. */
+      digest: string;
+    }
   | {
       ok: false;
       kind:
@@ -96,7 +101,13 @@ export async function readTextWithin({
 function decode(bytes: Uint8Array): ReadTextResult {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return text.includes("\0") ? failed("not_text") : { ok: true, text };
+    return text.includes("\0")
+      ? failed("not_text")
+      : {
+          ok: true,
+          text,
+          digest: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+        };
   } catch {
     return failed("not_text");
   }

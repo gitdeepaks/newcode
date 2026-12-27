@@ -1,6 +1,15 @@
 <!-- Draft for the next version. Rename to <tag>.md for the release. -->
 
-**newcode asks before the model gets a file that may hold secrets.**
+**Your own slash commands, and a project's, from Markdown files. And newcode asks before the model gets a file that may hold secrets.**
+
+## Slash commands from files
+
+- **Yours:** a file `~/.config/newcode/commands/explain.md` becomes `/explain`. It can take what you type after it (`$ARGUMENTS`) and include files (`@src/a.ts`). The folder can be a link, for example to your dotfiles.
+- **A project's**, in `.newcode/commands/`. newcode shows you the whole file and asks before the first use, and again when it changes. Until you say yes, it sends nothing of the file.
+- **New, changed and deleted files** are noticed within a second, without a restart.
+- **Nothing is replaced:** newcode's own command comes first, then yours, then the project's. The `/` menu says why a file isn't used.
+- **The agent has to ask before it changes a command file.**
+- **`--yolo` refuses** a project's command that you haven't approved, and any change to a command file by the agent.
 
 ## Secret files
 
@@ -16,4 +25,5 @@ If a secret of yours was in a file that the agent read before this version, it w
 
 - **Without the sandbox (on Linux, or turned off), a script can still read all of your files**, `.env` and `~/.ssh` included. newcode asks before it runs one, but not with `--yolo`.
 - Files are known by their names only. A password in `config.ts`, or a copy of `.env` with another name, isn't noticed.
+- **Without the sandbox, a script can change your own command files** without a question. A project's are asked about again when they change.
 - An older newcode can't read a `config.json` with a rule for `read_file`, and then asks about everything.

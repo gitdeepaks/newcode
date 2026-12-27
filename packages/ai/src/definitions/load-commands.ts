@@ -1,6 +1,12 @@
 import { lstat, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { isHiddenFile } from "../sandbox/hidden-files";
+import {
+  COMMANDS_FOLDER,
+  isCommandFile,
+  PROJECT_COMMANDS,
+} from "./command-places";
 import { plainLine } from "./plain-line";
 import { isWithin, readTextWithin } from "./read-text";
 import { parseTemplate, type TemplatePart } from "./template";
@@ -18,15 +24,29 @@ export type LoadedCommand = {
   /** One plain line. */
   description: string;
   template: readonly TemplatePart[];
+  /** Whose it is. A project's needs the user's yes: see `allowCommand`. */
+  source: CommandSource;
+  /** As the user would name it: `deploy.md`, `.newcode/commands/deploy.md`. */
+  path: string;
+  /** All of the file, for the user to read. Not safe to show as it is. */
+  text: string;
+  /** SHA-256 of the file's bytes. */
+  digest: string;
 };
+
+export type CommandSource = "user" | "project";
 
 /** Why a file isn't used. Its texts are safe to show in the terminal. */
 export type FileProblem = {
   /** The file's name, or `commands` when it is about the folder. */
   file: string;
+  source: CommandSource;
+  /** As the user would name it, as in `LoadedCommand`. */
+  path: string;
   kind:
     | "bad_name"
     | "built_in_name"
+    | "hidden_by_user"
     | "outside"
     | "not_a_file"
     | "too_large"
@@ -42,7 +62,7 @@ export type FileProblem = {
   message: string;
 };
 
-type Problem = Omit<FileProblem, "file">;
+type Problem = Pick<FileProblem, "kind" | "message">;
 
 const fieldsSchema = z.strictObject({
   description: z
@@ -51,61 +71,133 @@ const fieldsSchema = z.strictObject({
     .pipe(z.string().min(1).max(MAX_DESCRIPTION_CHARS)),
 });
 
-const FOLDER = "commands";
+type Loaded = { commands: LoadedCommand[]; problems: FileProblem[] };
 
 /**
- * The slash commands in the user's `commands` folder, by name. Never throws,
- * and a file that can't be used never costs the others: it is in `problems`.
- * A folder that isn't there holds none.
+ * The slash commands from Command Files: the user's, then the project's, each
+ * by name. Never throws, and a file that can't be used never costs the others:
+ * it is in `problems`. A folder that isn't there holds none.
+ *
+ * No two have the same name: a built-in's can't be taken, nor the user's by a
+ * project. A project's file still needs the user's yes: see `allowCommand`.
  */
 export async function loadCommands({
   userDir,
+  workspaceRoot,
   builtInNames,
 }: {
   /** The user's `~/.config/newcode`; null reads none. */
   userDir: string | null;
+  /** Its `.newcode/commands` is read; null reads none. */
+  workspaceRoot: string | null;
   /** Names a file can't take, without the `/`. */
   builtInNames: readonly string[];
-}): Promise<{ commands: LoadedCommand[]; problems: FileProblem[] }> {
+}): Promise<Loaded> {
+  const builtIn = new Map(
+    builtInNames.map((name): [string, Problem] => [
+      name,
+      {
+        kind: "built_in_name",
+        message: `newcode has a /${name} of its own. Give the file another name.`,
+      },
+    ]),
+  );
+  const users =
+    userDir === null
+      ? { commands: [], problems: [], names: [] }
+      : await loadFolder({ source: "user", base: userDir, taken: builtIn });
+  if (workspaceRoot === null) {
+    return { commands: users.commands, problems: users.problems };
+  }
+  // Also those of files that can't be used: a name must not change its
+  // meaning while the user's file is half written.
+  const usersNames = users.names.map((name): [string, Problem] => [
+    name,
+    {
+      kind: "hidden_by_user",
+      message: `You have a /${name} of your own, so the project's isn't used.`,
+    },
+  ]);
+  const project = await loadFolder({
+    source: "project",
+    base: workspaceRoot,
+    taken: new Map([...usersNames, ...builtIn]),
+  });
+  return {
+    commands: [...users.commands, ...project.commands],
+    problems: [...users.problems, ...project.problems],
+  };
+}
+
+async function loadFolder({
+  source,
+  base,
+  taken,
+}: {
+  source: CommandSource;
+  base: string;
+  /** Names that a file here can't have, and why. */
+  taken: ReadonlyMap<string, Problem>;
+}): Promise<Loaded & { names: string[] }> {
   const commands: LoadedCommand[] = [];
   const problems: FileProblem[] = [];
-  if (userDir === null) {
-    return { commands, problems };
-  }
-
-  const folder = path.join(userDir, FOLDER);
-  const listed = await listFiles(userDir, folder);
-  if ("kind" in listed) {
-    return { commands, problems: [toShow(FOLDER, listed)] };
-  }
-  const { root, names } = listed;
-  const files = names.slice(0, MAX_FILES);
-  const loaded = await Promise.all(
-    files.map((file) => loadFile({ root, folder, file, builtInNames })),
+  const folder = path.join(
+    base,
+    source === "user" ? COMMANDS_FOLDER : PROJECT_COMMANDS,
   );
-  for (const [index, result] of loaded.entries()) {
+  const shownPath = (file: string) =>
+    source === "user" ? file : `${PROJECT_COMMANDS}/${file}`;
+  // The YAML parser's message and field names come from the file too.
+  const addProblem = (file: string | null, { kind, message }: Problem) =>
+    problems.push({
+      file: plainLine(file ?? COMMANDS_FOLDER),
+      source,
+      path:
+        file !== null
+          ? plainLine(shownPath(file))
+          : source === "user"
+            ? COMMANDS_FOLDER
+            : PROJECT_COMMANDS,
+      kind,
+      message: plainLine(message),
+    });
+
+  const listed = await listFiles(source, base, folder);
+  if ("kind" in listed) {
+    addProblem(null, listed);
+    return { commands, problems, names: [] };
+  }
+  const files = listed.names.slice(0, MAX_FILES);
+  const loaded = await Promise.all(
+    files.map(async (file) => ({
+      file,
+      result: await loadFile({
+        source,
+        root: listed.root,
+        folder,
+        file,
+        shownPath: shownPath(file),
+        taken,
+      }),
+    })),
+  );
+  for (const { file, result } of loaded) {
     if ("kind" in result) {
-      problems.push(toShow(files[index] ?? FOLDER, result));
+      addProblem(file, result);
     } else {
       commands.push(result);
     }
   }
-  if (names.length > MAX_FILES) {
-    problems.push({
-      file: FOLDER,
+  if (listed.names.length > MAX_FILES) {
+    addProblem(null, {
       kind: "too_many",
-      message: `It holds more than ${MAX_FILES} files, so the last ${names.length - MAX_FILES} by name aren't read.`,
+      message: `It holds more than ${MAX_FILES} files, so the last ${listed.names.length - MAX_FILES} by name aren't read.`,
     });
   }
-  return { commands, problems };
+  return { commands, problems, names: listed.names.map(nameOf) };
 }
 
-/** The YAML parser's message and field names come from the file too. */
-const toShow = (file: string, { kind, message }: Problem): FileProblem => ({
-  file: plainLine(file),
-  kind,
-  message: plainLine(message),
-});
+const nameOf = (file: string) => file.slice(0, -".md".length);
 
 /**
  * The names of the files, and the folder that each must really be in. The
@@ -114,26 +206,32 @@ const toShow = (file: string, { kind, message }: Problem): FileProblem => ({
  * to. A project's folder is a stranger's, and gets no such freedom.
  */
 async function listFiles(
-  userDir: string,
+  source: CommandSource,
+  base: string,
   folder: string,
 ): Promise<{ root: string; names: string[] } | Problem> {
   try {
-    const isInside = isWithin(await realpath(userDir), await realpath(folder));
-    const names = (await readdir(folder))
-      .filter((name) => name.endsWith(".md") && !name.startsWith("."))
-      .sort();
-    return { root: isInside ? userDir : folder, names };
+    const isInside = isWithin(await realpath(base), await realpath(folder));
+    if (!isInside && source === "project") {
+      return {
+        kind: "outside",
+        message: "It is a link that leads out of the project.",
+      };
+    }
+    const names = (await readdir(folder)).filter(isCommandFile).sort();
+    return { root: isInside ? base : folder, names };
   } catch (error) {
-    const isMissing =
-      error instanceof Error && "code" in error && error.code === "ENOENT";
+    const code = error instanceof Error && "code" in error ? error.code : null;
+    const isMissing = code === "ENOENT" || code === "ENOTDIR";
     if (isMissing && !(await isThere(folder))) {
       return { root: folder, names: [] };
     }
     return {
       kind: "unreadable",
-      message: isMissing
-        ? "It is a link to nothing."
-        : "The folder can't be read.",
+      message:
+        code === "ENOENT"
+          ? "It is a link to nothing."
+          : "The folder can't be read.",
     };
   }
 }
@@ -146,17 +244,21 @@ const isThere = (file: string) =>
   );
 
 async function loadFile({
+  source,
   root,
   folder,
   file,
-  builtInNames,
+  shownPath,
+  taken,
 }: {
+  source: CommandSource;
   root: string;
   folder: string;
   file: string;
-  builtInNames: readonly string[];
+  shownPath: string;
+  taken: ReadonlyMap<string, Problem>;
 }): Promise<LoadedCommand | Problem> {
-  const name = file.slice(0, -".md".length);
+  const name = nameOf(file);
   if (!NAME.test(name)) {
     return {
       kind: "bad_name",
@@ -164,20 +266,22 @@ async function loadFile({
         "A name starts with a small letter and has only a-z, 0-9 and -, up to 32 in all.",
     };
   }
-  if (builtInNames.includes(name)) {
-    return {
-      kind: "built_in_name",
-      message: `newcode has a /${name} of its own. Give the file another name.`,
-    };
+  const clash = taken.get(name);
+  if (clash !== undefined) {
+    return clash;
   }
 
   const read = await readTextWithin({
     root,
     file: path.join(folder, file),
     maxBytes: MAX_FILE_BYTES,
+    // A project's link could lead to one: it would be shown, and then sent.
+    isPrivate: (realFile) =>
+      source === "project" &&
+      (isHiddenFile(realFile) || realFile.split(path.sep).includes(".git")),
   });
   if (!read.ok) {
-    return describeRead(read.kind);
+    return describeRead(read.kind, source);
   }
 
   const parts = splitFile(read.text);
@@ -208,7 +312,15 @@ async function loadFile({
   if (!template.ok) {
     return { kind: template.kind, message: TEMPLATE_MESSAGES[template.kind] };
   }
-  return { name, description: fields.description, template: template.parts };
+  return {
+    name,
+    description: fields.description,
+    template: template.parts,
+    source,
+    path: shownPath,
+    text: read.text,
+    digest: read.digest,
+  };
 }
 
 const TEMPLATE_MESSAGES = {
@@ -223,12 +335,13 @@ function describeRead(
     Awaited<ReturnType<typeof readTextWithin>>,
     { ok: false }
   >["kind"],
+  source: CommandSource,
 ): Problem {
   switch (kind) {
     case "outside":
       return {
         kind,
-        message: "It is a link that leads out of the commands folder.",
+        message: `It is a link that leads out of the ${source === "user" ? "commands folder" : "project"}.`,
       };
     case "not_a_file":
       return { kind, message: "It isn't a file." };
@@ -242,6 +355,7 @@ function describeRead(
         message: "It is gone, or a link to nothing.",
       };
     case "private":
+      return { kind: "outside", message: "It may hold secrets." };
     case "unreadable":
       return { kind: "unreadable", message: "It can't be read." };
   }

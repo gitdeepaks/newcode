@@ -134,7 +134,7 @@ Explain $ARGUMENTS to someone new to the project.
 Use the words from @GLOSSARY.md.
 ```
 
-`/explain the billing` then sends that text to the agent, filled in. You see the message as it was sent. A new or changed file works at once.
+`/explain the billing` then sends that text to the agent, filled in. You see the message as it was sent. A new or changed file is in the `/` menu within a second.
 
 - **`$ARGUMENTS`** is all you typed after the name. Without it in the file, what you typed goes at the end.
 - **`@path`** puts in a text file of your project, by its path from the project folder. The name needs a `.` or a `/` in it.
@@ -142,7 +142,20 @@ Use the words from @GLOSSARY.md.
 - newcode doesn't include `.env` files, keys, anything in `.git`, files outside the project (also through a link), or files over 24,000 characters. It says so, sends nothing, and keeps what you typed.
 - For these characters as plain text, write `\@`, `\$` or `\!`.
 - The `commands` folder can be a link, for example to your dotfiles. A single file in it that links to somewhere else isn't used, and newcode says so.
-- `` !`command` `` isn't supported yet, and neither are commands from a project's own files.
+- `` !`command` `` isn't supported yet. A file that has one can't be used, and newcode says why.
+
+**A project can bring commands too**, in `.newcode/commands/`. They can come from a stranger, so newcode asks before you use one for the first time:
+
+- The question shows the whole file. Characters that a terminal hides are spelled out, such as `\u{200b}`. Until you say yes, newcode sends nothing of the file: not its name, its description or its text.
+- "Always" holds for that text in this project, and is saved in your own `config.json`. When the file changes, newcode asks again. `/permissions` takes a yes back.
+- Your yes doesn't cover the files that an `@path` includes: they are read each time.
+- With `--yolo` newcode doesn't ask, so it refuses a project's command that you haven't approved.
+- A file that is a link out of the project isn't used.
+- A project's file is still a file: the agent can read it with its tools, as it can any other in the project.
+
+A name always means the same: newcode's own command, then yours, then the project's. A file whose name is taken isn't used.
+
+**The agent has to ask before it changes a command file**, in the project or in the folder that yours link to, and `--yolo` refuses it. A script or `git switch` can still change a project's; then you are asked again before you use it. Yours are closed to scripts in the sandbox. Without the sandbox they aren't.
 
 A file name has only `a-z`, `0-9` and `-`, and can't be that of a built-in command. A file that can't be used is listed at the end of the `/` menu with the reason; the others still work.
 
@@ -228,7 +241,7 @@ When the sandbox stops something the task needs, the agent asks you to run that 
 It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 
 - `/permissions` shows what you allowed and takes it back.
-- `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, or sending `.env` to the model, and no command leaves the sandbox.
+- `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, sending `.env` to the model or changing a slash command, and no command leaves the sandbox.
 - Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins, except that for `read_file` a `deny` always does. `read_file` stands for every tool that shows a file's content, and searches leave out what it denies. newcode never reads permissions from a project's files.

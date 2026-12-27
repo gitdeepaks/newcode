@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadCommands } from "./load-commands";
 import { renderCommand } from "./render-command";
+import { allowCommand } from "./trust";
 
 let root: string;
 let workspace: string;
@@ -41,6 +42,7 @@ async function render(template: string, args = "", workspaceRoot = workspace) {
   );
   const { commands, problems } = await loadCommands({
     userDir: home,
+    workspaceRoot: null,
     builtInNames: [],
   });
   expect(problems).toEqual([]);
@@ -48,7 +50,11 @@ async function render(template: string, args = "", workspaceRoot = workspace) {
   if (command === undefined) {
     throw new Error("The command didn't load");
   }
-  return renderCommand(command, args, {
+  const allowed = await allowCommand(command, { digests: [], ask: null });
+  if (!allowed.ok) {
+    throw new Error("The user's own command was refused");
+  }
+  return renderCommand(allowed.command, args, {
     workspaceRoot,
     home,
     ownDirs: [join(home, ".config/newcode")],

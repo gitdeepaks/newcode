@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { commandPlaces } from "../definitions/command-places";
 import type { SubagentName } from "../subagents/registry";
 import { bashInput } from "../tools/specs";
 import type { Place } from "./command-risk";
@@ -57,7 +58,10 @@ const YOLO_STAYS_INSIDE =
   "Not run. newcode was started with --yolo, which never lets a command out of the sandbox. Run it without `outsideSandbox`, or tell the user what to run themselves and why.";
 
 function yoloKeeps(tool: GuardedTool, question: PermissionQuestion): string {
-  const { text, reason } = question;
+  const { text, reason, needsAnswer } = question;
+  if (needsAnswer === "command_file") {
+    return `Not run. newcode was started with --yolo, so nobody can be asked: \`${text}\` ${reason}. Only the user decides about a slash command. Don't try to change it another way: write the text to another file, or tell the user what to change.`;
+  }
   const narrower =
     tool === "bash"
       ? " A command that leaves those files out runs, such as `git diff -- . ':(exclude).env'`."
@@ -72,6 +76,7 @@ export function createPermissions({
   remember = () => {},
   neverAsks = false,
   ownDirs = [],
+  userDir = null,
   getPassEnv = () => [],
   sandboxed,
 }: {
@@ -91,6 +96,8 @@ export function createPermissions({
   neverAsks?: boolean;
   /** Where newcode keeps its settings and snapshots. */
   ownDirs?: readonly string[];
+  /** The user's `~/.config/newcode`, whose slash commands are asked about. */
+  userDir?: string | null;
   /** Variables that `bash` may see besides the usual ones, by name. */
   getPassEnv?: () => readonly string[];
   /** Whether commands run in the sandbox. Without one, more is asked. */
@@ -133,10 +140,17 @@ export function createPermissions({
   return {
     searchFilter: () => createSearchFilter(rules(), place, { neverAsks }),
     async check(tool, input, askedBy = null) {
+      // Again for each call: the one before may have made the folder.
+      const places = commandPlaces({ root: place.root, userDir });
       const permission = await withGitSecrets((secretsInGit) =>
         evaluatePermission(
           rules(),
-          { ...place, env: shellEnv(getPassEnv()), secretsInGit },
+          {
+            ...place,
+            env: shellEnv(getPassEnv()),
+            secretsInGit,
+            commandPlaces: places,
+          },
           tool,
           input,
           { sandboxed },
@@ -153,10 +167,10 @@ export function createPermissions({
       }
       const request = toAsk(permission, leaving);
       if (neverAsks) {
-        const secret = request?.questions.find((each) => each.needsAnswer);
-        if (secret !== undefined) {
+        const kept = request?.questions.find((each) => each.needsAnswer);
+        if (kept !== undefined) {
           throw new PermissionDeniedError(
-            yoloKeeps(request?.tool ?? "bash", secret),
+            yoloKeeps(request?.tool ?? "bash", kept),
           );
         }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
