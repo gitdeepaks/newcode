@@ -1,0 +1,229 @@
+# Day 12 design: agents and commands from Markdown
+
+Written 2026-12-27 against `master` at `c70679d`. Design only: nothing here is built. The decisions and their reasons are in `docs/adr/0020-agents-and-commands-from-markdown-files.md` (Proposed). This file has what a builder needs besides: what exists, the terms, the interfaces, the attacks and the PRs.
+
+## 1. What exists
+
+| Day 12, "must ship" | Exists | Partly | Missing |
+| --- | --- | --- | --- |
+| 1. Agent registry from files | `modeRegistry` (build, plan) and the Subagent registry (`explore`, `general`), both fixed lists in code | `createRunTool` can already hold an agent to a list of tools (`tools`). `discoverProjectContext` already reads a project's files without following links out of it | Loading files, trust, limits, a custom prompt on the server, watching. Tab only steps through the two Modes |
+| 2. Slash commands from files | 21 built-in commands, their menu and parser (`prompt-commands.ts`) | `/init` already sends a fixed prompt | Files, `$ARGUMENTS`, `@file`, `` !`bash` `` |
+| 3. Workflow agents | None in the product. `.claude/skills` has such skills, but for Claude Code | `question` (for `grill`) and Checks' test runner (for `tdd`) can be used | All five. `git_diff` shows only uncommitted changes, so `review` can't see a branch |
+| 4. Verify gate | **All of it**, since `v0.2.0`: `createTurnChecker` (ADR-0015). It says what ran, or why nothing did, and sends a failure back at most twice | | A test that a custom agent's Turn is checked too |
+
+**Subagents exist** (`task`, Child Sessions), but only the two built in. The name is a closed list in five places: the `task` input and output, `subagentSchema` in the route that creates a Child Session, `childOf`, and `askedBy` in permissions.
+
+**`@reviewer` doesn't exist.** `@` opens a menu of files and puts the path into the prompt as text. The file isn't attached, and there are no agents in the menu.
+
+## 2. Proposed terms for `GLOSSARY.md`
+
+Each goes in with the PR that builds it.
+
+**Agent File**:
+A Markdown file that defines an agent: its prompt, its **Tools**, its model and its limits. The user's own are in `~/.config/newcode/agents`, a project's in `.newcode/agents`. It can narrow what the agent may do, never widen it.
+_Avoid_: persona, profile, custom mode
+
+**Main Agent**:
+The agent the user talks to in a **Session**: a **Mode**, a **Workflow Agent** or one from an **Agent File**. Tab steps through them.
+_Avoid_: primary agent, parent (that is a **Session**)
+
+**Base Mode**:
+The **Mode** an agent's work counts as, worked out from its **Tools**: plan if plan has all of them, else build.
+_Avoid_: agent type, permission level
+
+**Workflow Agent**:
+A **Main Agent** built into newcode for one step of the work: `grill`, `spec`, `tickets`, `tdd` or `review`.
+_Avoid_: skill, workflow
+
+**Command File**:
+A Markdown file whose text becomes the user's **Message** when they type its name after a `/`. It can include files and the output of commands.
+_Avoid_: macro, skill, prompt template
+
+**Trusted File**:
+A project's **Agent File** or **Command File** whose exact text the user has read and said yes to. When the text changes, it is no longer one.
+_Avoid_: approved, allowed (that is a **Permission**), safe
+
+**Test Gate**:
+What keeps the `tdd` agent from changing anything but tests until a test newly fails. It holds the order, not the quality of the test.
+_Avoid_: verify gate, **Check**
+
+Two terms change. **Subagent**: "`explore` only reads, `general` can also change the **Workspace**" gets "and the user can add others with an **Agent File**". **Permission**: "Nothing in the **Workspace** can grant one" gets "; an **Agent File** can only narrow it".
+
+## 3. Interfaces
+
+All in `packages/ai/src/definitions/`, exported from `newcode-ai/client`. The schemas that cross the wire are exported from `newcode-ai`.
+
+### `loadAgents`
+
+```ts
+export async function loadAgents(folders: {
+  /** Its `.newcode/agents` is read. */
+  workspaceRoot: string;
+  /** The user's `~/.config/newcode`; null reads none, as in the evals. */
+  userDir: string | null;
+}): Promise<{ agents: LoadedAgent[]; problems: FileProblem[] }>;
+
+type LoadedAgent = {
+  definition: AgentDefinition;
+  source: "user" | "project";
+  /** As the user would name it: `.newcode/agents/reviewer.md`. */
+  path: string;
+  /** All of the file, as it was read: what the trust question shows. */
+  text: string;
+  /** SHA-256 of its bytes. */
+  digest: string;
+  /** Such as "claude-sonnet-4-6 is now claude-sonnet-5-5". */
+  notes: string[];
+};
+
+/** What is sent to the server. Checked with the same schema there. */
+type AgentDefinition = {
+  name: string;
+  description: string;                          // one line, up to 200
+  use: "main" | "subagent" | "all";
+  tools: ToolName[];
+  model: CodingModelId | null;                  // null: the user's
+  limits: { edit?: string[]; bash?: string[] }; // `permission` in the file
+  prompt: string;                               // up to 12,000
+};
+```
+
+What a caller has to know:
+
+- **It never throws, and one bad file never costs the others.** A folder that isn't there holds no agents.
+- It doesn't ask, decide about trust, or use the network. The caller gets every valid file, and `trustOf(loaded, savedDigests)` says `"trusted"`, `"new"` or `"changed"`. Nothing of a file that isn't trusted may be sent.
+- Names are settled here: no two agents have the same one. The base Mode isn't a field: `baseModeOf(tools)` works it out on both sides, so it can't disagree with the tools.
+- Order: the user's, then the project's, each by name.
+
+| `FileProblem.kind` | When |
+| --- | --- |
+| `bad_name` | The file's name doesn't fit `^[a-z][a-z0-9-]{0,31}$` |
+| `built_in_name` | newcode has an agent of that name |
+| `hidden_by_user` | The project's file has the name of a valid one of the user's |
+| `outside` | It, or its folder, is a link that leads out of the project or the user's folder |
+| `not_a_file` | A folder, pipe or device with a name in `.md` |
+| `too_large` | Over 16 KB, 4 KB of it frontmatter, or 12,000 characters of prompt |
+| `too_many` | More than 50 files in the folder; those after them aren't read |
+| `not_text` | Not valid UTF-8 |
+| `no_frontmatter`, `bad_yaml` | With the parser's message. An unquoted `: ` in a description is the usual cause, so the message says to use quotes |
+| `bad_field` | Unknown, missing or wrong, by name. Unknown ones too: a misspelt `permission` would drop a limit |
+| `unknown_tool`, `unknown_model` | With the names there are |
+| `empty_prompt` | Nothing after the frontmatter |
+| `unreadable` | The system's error |
+
+Each has `path`, `kind` and a `message` for the user. `/agents` lists the agents and the problems.
+
+YAML is read with `Bun.YAML`, which is in Bun 1.3.3, the oldest we support. That version lets aliases expand without a limit, which the 4 KB and the schema make harmless. If a key is there twice, the last one counts. The trust question therefore shows what was understood (tools, model, limits) beside the text.
+
+### `loadCommands` and `renderCommand`
+
+`loadCommands` has the same folders, trust, names and problems, for `commands/*.md`. The frontmatter has `description` and, optionally, `agent`: running the command then selects that agent first, as Tab would. It also splits the template, so `arguments_in_command` (`$ARGUMENTS` inside `` !`…` ``) and `open_command` (no closing backtick) are problems of the file, found before anyone runs it. `\!`, `\@` and `\$` stand for the characters themselves.
+
+```ts
+export async function renderCommand(
+  command: LoadedCommand,
+  /** All that was typed after the name, as it was typed. */
+  args: string,
+  context: {
+    workspaceRoot: string;
+    /** From `createGuardedRunTool`, and nothing else. */
+    runTool: (name: string, input: unknown, watch?: ToolCallWatch) => Promise<unknown>;
+    /** Whether the selected agent may use `bash`. */
+    allowsBash: boolean;
+    signal: AbortSignal;
+  },
+): Promise<{ ok: true; text: string } | { ok: false; error: RenderError }>;
+```
+
+What a caller has to know:
+
+- **The Turn is open already** (`checkpoints.beginTurn`), so `/undo` covers what the commands changed, also when rendering fails.
+- The command is trusted already. The caller sends `text` as the user's Message, and on an error puts back what was typed.
+- Files are read first, then the commands run in order, one at a time.
+- Files and output are put in tags that name their source. They are data for the model. That is guidance, as everywhere.
+
+| `RenderError.kind` | When | Has anything run? |
+| --- | --- | --- |
+| `bash_not_allowed` | It has commands, and the agent has no `bash` | No |
+| `file_not_found`, `file_outside`, `file_secret`, `file_not_text`, `file_too_large` (24,000 characters) | An `@file` can't be included. "Secret" is what the Sandbox hides, and `.git` | No |
+| `refused` | The user, a rule or newcode said no; with their words | Perhaps the ones before |
+| `timed_out` | A command took longer than `bash` allows (60 s) | Yes |
+| `stopped` | Esc | Perhaps |
+| `too_long` | Over 48,000 characters in all | Yes |
+
+A command that ends with an exit code other than 0 is no error: `grep` and `diff` do that when all is well.
+
+### Smaller ones
+
+- `agentSchema`, optional in the chat body: `{ kind: "built_in", name }` or `{ kind: "custom", source, definition }`. `/subagents` takes the same in place of today's `agent`, besides the two names.
+- `agentModel(agent, usersModelId)` gives the model and, if it isn't the one asked for, why. The CLI and the server both use it.
+- `withLimits(permissions, limits)` wraps `Permissions`. It checks the limits first with `evaluatePermission` and rules of their own, then asks the user's as today. So whatever the limits refuse is never put to the user.
+- `messageMetadata` gets an optional `agent`, sent with the start of the reply, before any tool call.
+- `modeChangeNote` also says when the agent changed, from the `agent` of the last reply. No new column.
+- `Session.agentDefinition Json?`, set with `agent`, for custom Subagents only.
+- A custom Subagent runs alone and has `general`'s limits, or `explore`'s if its base Mode is plan. It never gets `task`, `question`, `todo_write`, `git_commit` or `git_push`.
+- `createTestGate({ runTests })` gives `check(tool, input)`, called before permissions, and the runner for `run_tests`.
+
+## 4. What a hostile repository could try
+
+| # | Attack | What stops it | Test |
+| --- | --- | --- | --- |
+| 1 | An agent or command that works as soon as the repository is opened | Trust at first use | `chat-screen.test.ts`: with a new file, no request holds its name, description or prompt; choosing it opens the question |
+| 2 | A harmless file is trusted, then changed by a `git pull` | The hash | `trust.test.ts`: one changed byte gives `"changed"`, and nothing is sent |
+| 3 | The file changes while the question is open | The bytes shown are used | `trust.test.ts`: replace the file before the yes; the old text is used, the new one asks |
+| 4 | The agent, told to by some text, writes or changes an agent file | The same trust; edits in the project aren't asked about | `chat-screen.test.ts`: a file written by `write_file` is "new" |
+| 5 | The agent writes the trust into `config.json` | Asked about as newcode's own settings, and closed in the Sandbox | `evaluate.test.ts` and `sandbox.test.ts`, which exist; add the new key's path |
+| 6 | Text hidden with escape codes, zero-width or right-to-left characters, or below the first page | Hidden characters spelled out; no yes before the last page | `trust-dialog.test.tsx`: each kind is visible; the yes appears only after the last page |
+| 7 | Escape codes in a description or error, drawn in a menu | `oneLine` wherever a file's text is shown | `load-agents.test.ts` and the menu's test |
+| 8 | `permission: allow`, or rules that weaken the user's | No such field; limits are evaluated apart | `load-agents.test.ts`: `bad_field`. `limits.test.ts`: the user's `deny` stays a `deny` under every limit |
+| 9 | A misspelt limit, so that it looks safe | Unknown fields are errors | `load-agents.test.ts`: `permision` |
+| 10 | Edit tools for an agent used in plan mode | Base Mode, on both sides | `child-sessions.test.ts`: 409 from plan. `run-tool.test.ts`: refused in the CLI |
+| 11 | `tools: [task]` in a Subagent, for endless children | Taken out; the server refuses children of children | `child-sessions.test.ts` |
+| 12 | A request changed by hand: more tools, a longer prompt, another definition for a running child | The server's schema and base Mode; the saved definition | `chat.test.ts` and `child-chat.test.ts` |
+| 13 | A file named `build.md` or `undo.md`, or `reviewer.md` over the user's own | Nothing is replaced | `load-agents.test.ts`: `built_in_name`, `hidden_by_user` |
+| 14 | A command `/log`, to catch the Enter meant for `/login` | Order in the menu, and trust | `prompt-commands.test.ts` |
+| 15 | The dearest model, or another provider's | `agentModel` | `agent-model.test.ts`: every pair of models |
+| 16 | A huge prompt that spends the user's last credits | 12,000 characters, counted by `billableContextTokens` | `budget.test.ts`, and `chat.test.ts`: the reply's limit is lower with an agent |
+| 17 | The file, its folder or `.newcode` is a link to `~/.aws/credentials` | The real path has to be inside | `load-agents.test.ts`, one case for each |
+| 18 | A pipe named `x.md` that hangs the CLI, a file of 1 GB, 10,000 files | Kind and size are looked at first; 50 files | `load-agents.test.ts`, with a time limit |
+| 19 | YAML that expands without end, `__proto__`, a list where a word belongs | 4 KB, a strict schema | `load-agents.test.ts`, on Bun 1.3.3 in CI too |
+| 20 | `@../../.ssh/id_ed25519`, `@.env`, `@.git/config`, `@notes.md` that is a link | The checks of `@file` | `render-command.test.ts`, one case for each |
+| 21 | An included file or a command's output that holds `` !`…` ``, `@file` or `$ARGUMENTS` | The template is read once | `render-command.test.ts`: the text arrives as it is and nothing runs |
+| 22 | Text the user is told to paste as an argument: `` 1; rm -rf . `` or `` !`…` `` | Arguments never reach `bash` | `render-command.test.ts`: no call to `runTool` holds them, for a list of nasty strings |
+| 23 | A trusted command that runs `curl … \| sh` or `rm -rf ~` | `createGuardedRunTool` refuses it, trusted or not | `render-command.test.ts`, with the real permissions |
+| 24 | A command that reads `~/.ssh` or writes outside the project | The Sandbox | `sandbox.test.ts` cases, run through `renderCommand` |
+| 25 | A deleted agent file, so that the user lands in build without seeing it | The base Mode takes its place | `chat-screen.test.ts`: from a read-only agent to plan |
+| 26 | A Subagent's report that gives the parent orders | The rule that a report is data; each call is still checked | `instructions.test.ts`: the rule is there with custom Subagents too |
+
+**What isn't stopped.** The user can trust a file that gives bad advice. A trusted command can send what the Sandbox lets it read, since the network is open (ADR-0017). Without a Sandbox (Linux, Windows) only the permission checks hold, and they ask about every command that isn't known to only read. For 26, nothing makes a model follow the rule.
+
+## 5. The PRs
+
+Merging deploys the server; the CLI reaches users only with a release. So a PR may hold both sides, if **the release waits until Railway runs the merge**.
+
+| # | PR | Useful because | Write these tests first | Deploy |
+| --- | --- | --- | --- | --- |
+| 1 | `feat(cli): slash commands from the user's own files`. `~/.config/newcode/commands`, with `$ARGUMENTS` and `@file` | People can save their prompts | A template with arguments becomes this text; an argument that looks like a template stays text (22); the `@file` cases (20, 21); a broken file is listed and the others work; the menu's order (14) | CLI only |
+| 2 | `feat(cli): trusted slash commands from the project`. `.newcode/commands`, the trust question, the look each second | Teams can share prompts | 1 to 3, 5 to 7, 13, 17 to 19; a new file is in the menu without a restart | CLI only |
+| 3 | `feat(ai): commands can include a command's output` | `/review` with the diff in it | A refusal ends it and nothing is sent; exit code 1 goes on; Esc; `/undo` afterwards; 23, 24 | CLI only |
+| 4 | `feat(ai): main agents from files`. `loadAgents`, limits, `agent` in the chat body, Tab, `/agents`. Reads any name in stored `task` calls | One's own reviewer, in Tab | 4, 8, 9, 12, 15, 16, 25; the prompt and tools that reach a fake provider; an old CLI's request gives the same prompt as today; each call leaves a `UsageRecord`; a custom agent's edit is checked (item 4 of the plan) | Server, then CLI |
+| 5 | `feat(ai): subagents from files`. `@reviewer`, `Session.agentDefinition` | **Day 12's acceptance test passes** | 10 to 12, 26; the parent's Turn pays; `@` lists agents before files | **Migration before the merge**, then server, then CLI |
+| 6 | `feat(ai): review and grill agents`. `git_diff` gets an optional `base` | Two of the workflow, with no gate | `review` has no tool that changes anything; `grill` can write only documents; `git_diff` against a branch in a real repository | Server, then CLI |
+| 7 | `feat(ai): spec and tickets agents` | The step between | They can write only documents | Server, then CLI |
+| 8 | `feat(ai): tdd agent with a test gate`. `run_tests`, by the `newcode-tool` skill | Test-first that holds | An edit before a failing test is refused, by each of the file tools; an old failure doesn't open it; green closes it; a failed Check opens it; a model that tries to skip the test, scripted | Server, then CLI |
+
+**Build PR 1 first.** It needs no server, no migration and no trust, since the files are the user's. It settles the reader and the one-pass template, which the rest stands on.
+
+PRs 4 and 5 go into separate releases. An installed CLI from PR 4 can then open Sessions with Subagents from PR 5.
+
+If the day runs over, cut from the bottom. After PR 5 the acceptance test passes. Not today: positional arguments (`$1`), folders inside `agents/`, reading `.claude/` or `.opencode/` files, custom Subagents in parallel, limits that ask.
+
+PR 5's migration adds one nullable column. Run it as for `v0.7.0`: a restore point in Neon, then `prisma migrate status`, then `db:deploy`, then the merge.
+
+## 6. To settle before building
+
+1. `use:` in place of the plan's `mode:`. Files written for opencode have `mode:`, and get an error that names `use`.
+2. No arguments inside `` !`…` ``. It is the strictest answer to "can never become a command", and it costs a popular pattern.
+3. Where `spec` and `tickets` write. This design says Markdown in the project. Making GitHub issues needs `bash`, or a tool of its own.
+4. Whether `tdd` without `bash` is enough in practice. An eval with a cheap model in PR 8 would show it; none was run.
+5. The numbers (12,000 characters, 50 files, 20 Subagents, once a second) are estimates.
