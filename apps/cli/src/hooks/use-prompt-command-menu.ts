@@ -1,24 +1,22 @@
 import { useState } from "react";
+import { refreshCommandFiles, useCommandFiles } from "../lib/command-files";
 import {
-  createPromptCommandInvocation,
-  getPromptCommandSuggestions,
-  type PromptCommandInvocation,
-  parsePromptCommand,
+  chooseItem,
+  chooseTyped,
+  getPromptMenuItems,
+  type PromptCommandChoice,
 } from "../lib/prompt-commands";
 
-type UsePromptCommandMenuOptions = {
-  onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
-};
-
-export function usePromptCommandMenu({
-  onCommand,
-}: UsePromptCommandMenuOptions) {
+export function usePromptCommandMenu() {
   const [prompt, setPrompt] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [selectedIndex, setActiveIndex] = useState(0);
+  const files = useCommandFiles();
   const query = prompt.trim();
   const canShowSuggestions = query.startsWith("/") && !/\s/.test(query);
-  const commands = canShowSuggestions ? getPromptCommandSuggestions(query) : [];
+  const commands = canShowSuggestions ? getPromptMenuItems(query, files) : [];
   const isOpen = commands.length > 0;
+  // The list can get shorter while it is open: files come and go.
+  const activeIndex = Math.max(0, Math.min(selectedIndex, commands.length - 1));
 
   const handleKey = (key: { name: string }) => {
     if (!isOpen) {
@@ -26,14 +24,12 @@ export function usePromptCommandMenu({
     }
 
     if (key.name === "up") {
-      setActiveIndex((index) =>
-        index === 0 ? commands.length - 1 : index - 1,
-      );
+      setActiveIndex(activeIndex === 0 ? commands.length - 1 : activeIndex - 1);
       return true;
     }
 
     if (key.name === "down") {
-      setActiveIndex((index) => (index + 1) % commands.length);
+      setActiveIndex((activeIndex + 1) % commands.length);
       return true;
     }
 
@@ -41,6 +37,10 @@ export function usePromptCommandMenu({
   };
 
   const updatePrompt = (value: string) => {
+    // A file may have been added or mended since the last command.
+    if (value.trimStart().startsWith("/") && !query.startsWith("/")) {
+      void refreshCommandFiles();
+    }
     setPrompt(value);
     setActiveIndex(0);
   };
@@ -49,48 +49,28 @@ export function usePromptCommandMenu({
     setPrompt("");
   };
 
-  const submitCommand = (value: string) => {
-    if (isOpen) {
-      const command = commands[activeIndex];
-
-      if (!command) {
-        return false;
-      }
-
-      onCommand?.(createPromptCommandInvocation(command.name));
-      return true;
-    }
-
-    const command = parsePromptCommand(value);
-
-    if (!command) {
-      return false;
-    }
-
-    onCommand?.(command);
-    return true;
+  /** What Enter runs: the menu's line, or what was typed. Null: a message. */
+  const choose = (value: string): PromptCommandChoice | null => {
+    const active = commands[activeIndex];
+    return active === undefined
+      ? chooseTyped(value, files)
+      : chooseItem(active);
   };
 
-  const submitCommandAtIndex = (index: number) => {
+  const chooseAtIndex = (index: number): PromptCommandChoice | null => {
     const command = commands[index];
-
-    if (!isOpen || !command) {
-      return false;
-    }
-
-    onCommand?.(createPromptCommandInvocation(command.name));
-    return true;
+    return command === undefined ? null : chooseItem(command);
   };
 
   return {
     activeIndex,
+    choose,
+    chooseAtIndex,
     clearPrompt,
     commands,
     handleKey,
     isOpen,
     prompt,
-    submitCommand,
-    submitCommandAtIndex,
     setActiveIndex,
     updatePrompt,
   };

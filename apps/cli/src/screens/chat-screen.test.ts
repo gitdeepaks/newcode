@@ -2422,3 +2422,161 @@ test("Esc right after a check failed sends no fix round", async () => {
   expect(chatRequests).toHaveLength(3);
   expect(chatRequests[2]).toContain("Something else");
 }, 30_000);
+
+const putCommand = (file: string, text: string) =>
+  Bun.write(join(sandbox, "home", "newcode", "commands", file), text);
+
+const commandFile = (description: string, template: string) =>
+  `---\ndescription: ${description}\n---\n${template}\n`;
+
+/** The text of each message of the user's in a request. */
+function userTexts(request: string | undefined): string[] {
+  const { messages } = JSON.parse(request ?? "null");
+  return messages
+    .filter(({ role }: { role: string }) => role === "user")
+    .map(({ parts }: { parts: { text?: string }[] }) =>
+      parts.map(({ text }) => text).join(""),
+    );
+}
+
+test("the user's own command sends its text, with files and arguments", async () => {
+  await Bun.write(join(workspace, "a.ts"), "const a = 1;\n");
+  await Bun.write(join(workspace, "b.ts"), "not this one\n");
+  await putCommand(
+    "explain.md",
+    commandFile("Explain a file", "Explain $ARGUMENTS using @a.ts."),
+  );
+  await putCommand("broken.md", "no fields");
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready"), says("It is a one", "reply 2")],
+    steps: [
+      { until: "Ready", input: "/explain @b.ts and !`touch pwned`" },
+      { until: "It is a one" },
+    ],
+  });
+
+  expect(output).toContain("It is a one");
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(2);
+  expect(userTexts(chatRequests[1])).toEqual([
+    "Go",
+    'Explain @b.ts and !`touch pwned` using <file path="a.ts">\nconst a = 1;\n</file>.',
+  ]);
+  expect(await Bun.file(join(workspace, "pwned")).exists()).toBe(false);
+}, 30_000);
+
+test("a broken command file is named with its reason, and the others work", async () => {
+  await putCommand(
+    "good.md",
+    commandFile('"\\e[31mA good one\\e[2J"', "Say hi."),
+  );
+  await putCommand("broken.md", "no fields");
+  await putCommand("runs.md", commandFile("Runs", "Look at !`git diff`"));
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: null,
+    replies: [says("Hi there")],
+    steps: [
+      { until: "2 command files can't be used", typeAhead: "/b" },
+      { until: "broken.md  ", keys: ["down", "enter"] },
+      { until: "This command file can't be used", keys: ["delete"] },
+      { until: "/sessions", typeAhead: "good" },
+      { until: "A good one", keys: ["enter"] },
+      { until: "Hi there" },
+    ],
+  });
+
+  expect(flat(output)).toContain("broken.md: It has to start with a line");
+  expect(flat(output)).toContain("runs.md: It runs a command with !`…`");
+  expect(output).not.toContain("[31m");
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(1);
+  expect(userTexts(chatRequests[0])).toEqual(["Say hi."]);
+}, 30_000);
+
+test("a command that can't be sent says why, and keeps what was typed", async () => {
+  await Bun.write(join(workspace, ".env"), "KEY=hidden\n");
+  await putCommand("check.md", commandFile("Check", "Check @.env"));
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready")],
+    steps: [
+      { until: "Ready", input: "/check it", enters: 2 },
+      { until: "Could not send /check" },
+      { until: "│ /check it" },
+    ],
+  });
+
+  expect(flat(output)).toContain("@.env may hold secrets");
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(1);
+  expect(JSON.stringify(chatRequests)).not.toContain("KEY=hidden");
+}, 30_000);
+
+test("a file that is added or mended meanwhile works without a restart", async () => {
+  await putCommand("check.md", "no fields");
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      async () => {
+        await putCommand("check.md", commandFile("Check", "Check this"));
+        return says("Mended");
+      },
+      says("Checked it", "reply 2"),
+    ],
+    steps: [
+      { until: "Mended", input: "/check it", enters: 2 },
+      { until: "Checked it" },
+    ],
+  });
+
+  expect(output).toContain("Checked it");
+  expect(exitCode).toBe(0);
+  // A second Enter sends nothing more.
+  expect(chatRequests).toHaveLength(2);
+  expect(userTexts(chatRequests[1])).toEqual(["Go", "Check this\n\nit"]);
+}, 30_000);
+
+test("a command typed on the home screen comes back if no session starts", async () => {
+  await putCommand("hello.md", commandFile("Greet", "Say hello to $ARGUMENTS"));
+  const { output, exitCode, startedSessions } = await runSession({
+    prompt: null,
+    replies: [],
+    startsSessions: false,
+    steps: [
+      { until: "Press Enter", input: "/hello Ada" },
+      { until: "│ /hello Ada", gone: "opening" },
+    ],
+  });
+
+  expect(output).toContain("/hello Ada");
+  expect(exitCode).toBe(0);
+  expect(startedSessions).toBe(1);
+}, 30_000);
+
+test("a problem is told once, and not again when another file is mended", async () => {
+  await putCommand("one.md", "no fields");
+  await putCommand("two.md", "no fields");
+  const { output, exitCode } = await runSession({
+    prompt: "Go",
+    replies: [
+      says("Ready"),
+      async () => {
+        await putCommand("one.md", commandFile("Mended one", "Hi"));
+        return says("Mended", "reply 2");
+      },
+      says("All done", "reply 3"),
+    ],
+    steps: [
+      { until: "2 command files can't be used" },
+      { until: "Ready", input: "Mend it" },
+      { until: "Mended", input: "/one" },
+      { until: "All done" },
+    ],
+  });
+
+  expect(output).toContain("All done");
+  // As it would say about the one that is left.
+  expect(output).not.toContain("A command file can't be used");
+  expect(exitCode).toBe(0);
+}, 30_000);

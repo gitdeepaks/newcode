@@ -122,6 +122,29 @@ The server gives the agent only the tools of the selected mode.
 | `/login`, `/logout` | Sign in or out. |
 | `/exit` | Quit. |
 
+### Your Own Commands
+
+A Markdown file in `~/.config/newcode/commands/` becomes a slash command with the file's name. This one is `/explain`, in `explain.md`:
+
+```markdown
+---
+description: Explain a part of the project
+---
+Explain $ARGUMENTS to someone new to the project.
+Use the words from @GLOSSARY.md.
+```
+
+`/explain the billing` then sends that text to the agent, filled in. You see the message as it was sent. A new or changed file works at once.
+
+- **`$ARGUMENTS`** is all you typed after the name. Without it in the file, what you typed goes at the end.
+- **`@path`** puts in a text file of your project, by its path from the project folder. The name needs a `.` or a `/` in it.
+- What you type and what is in those files stays plain text: an `@path` in it includes nothing.
+- newcode doesn't include `.env` files, keys, anything in `.git`, files outside the project (also through a link), or files over 24,000 characters. It says so, sends nothing, and keeps what you typed.
+- For these characters as plain text, write `\@`, `\$` or `\!`.
+- `` !`command` `` isn't supported yet, and neither are commands from a project's own files.
+
+A file name has only `a-z`, `0-9` and `-`, and can't be that of a built-in command. A file that can't be used is listed at the end of the `/` menu with the reason; the others still work.
+
 ### Models
 
 | Provider | Models |
