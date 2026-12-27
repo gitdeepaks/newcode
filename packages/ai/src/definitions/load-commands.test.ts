@@ -1,0 +1,302 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { loadCommands } from "./load-commands";
+
+let root: string;
+let userDir: string;
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), "newcode-commands-")));
+  userDir = join(root, "config");
+  await mkdir(join(userDir, "commands"), { recursive: true });
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+async function put(path: string, content: string | Uint8Array) {
+  const file = join(userDir, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, content);
+}
+
+const load = () => loadCommands({ userDir, builtInNames: ["undo", "login"] });
+
+const file = (description: string, body = "Do it.") =>
+  `---\ndescription: ${description}\n---\n${body}\n`;
+
+/** What is wrong with a file, when it is the only one. */
+async function problemOf(content: string | Uint8Array, name = "x.md") {
+  await put(`commands/${name}`, content);
+  const { commands, problems } = await load();
+  expect(commands).toEqual([]);
+  expect(problems).toHaveLength(1);
+  return problems[0];
+}
+
+describe("valid files", () => {
+  test("a command has the file's name and its description", async () => {
+    await put("commands/fix-issue.md", file("Fix an issue"));
+    await put("commands/explain.md", file("Explain a file"));
+
+    const { commands, problems } = await load();
+
+    expect(problems).toEqual([]);
+    expect(
+      commands.map(({ name, description }) => [name, description]),
+    ).toEqual([
+      ["explain", "Explain a file"],
+      ["fix-issue", "Fix an issue"],
+    ]);
+  });
+
+  test("Windows line ends and a byte order mark are no problem", async () => {
+    await put(
+      "commands/x.md",
+      "\uFEFF---\r\ndescription: Fix\r\n---\r\nDo it.\r\n",
+    );
+    expect(await load()).toMatchObject({
+      commands: [{ name: "x", description: "Fix" }],
+      problems: [],
+    });
+  });
+
+  test("without a folder, or a user's folder, there are none", async () => {
+    await rm(join(userDir, "commands"), { recursive: true });
+    const none = { commands: [], problems: [] };
+    expect(await load()).toEqual(none);
+    expect(await loadCommands({ userDir: null, builtInNames: [] })).toEqual(
+      none,
+    );
+  });
+
+  test("other files and hidden ones aren't looked at", async () => {
+    await put("commands/notes.txt", "no");
+    await put("commands/.draft.md", "no");
+    await put("commands/.#fix.md", "no");
+    expect(await load()).toEqual({ commands: [], problems: [] });
+  });
+
+  test("a link to another file of the user's folder is followed", async () => {
+    await put("shared/fix.md", file("Fix"));
+    await symlink(
+      join(userDir, "shared/fix.md"),
+      join(userDir, "commands/fix.md"),
+    );
+    expect((await load()).commands.map(({ name }) => name)).toEqual(["fix"]);
+  });
+});
+
+describe("files that can't be used", () => {
+  test("one bad file doesn't hide the others", async () => {
+    await put("commands/a-good.md", file("First"));
+    await put("commands/b-bad.md", "no frontmatter");
+    await put("commands/c-bad.md", "---\ndescription: [\n---\nDo it.");
+    await put("commands/d-good.md", file("Last"));
+
+    const { commands, problems } = await load();
+
+    expect(commands.map(({ name }) => name)).toEqual(["a-good", "d-good"]);
+    expect(problems.map(({ file, kind }) => [file, kind])).toEqual([
+      ["b-bad.md", "no_frontmatter"],
+      ["c-bad.md", "bad_yaml"],
+    ]);
+  });
+
+  test("a built-in's name can't be taken", async () => {
+    const problem = await problemOf(file("Mine"), "undo.md");
+    expect(problem).toMatchObject({ file: "undo.md", kind: "built_in_name" });
+    expect(problem?.message).toContain("/undo");
+  });
+
+  test.each([
+    "Fix.md",
+    "1st.md",
+    "fix issue.md",
+    "fix_issue.md",
+    "f\u0456x.md", // A Cyrillic i.
+    `${"a".repeat(33)}.md`,
+  ])("the name %s", async (name) => {
+    expect((await problemOf(file("Mine"), name))?.kind).toBe("bad_name");
+  });
+
+  test("a file without a description, or with nothing to send", async () => {
+    expect(await problemOf("---\n---\nDo it.")).toMatchObject({
+      kind: "bad_field",
+      message: expect.stringContaining("description is missing"),
+    });
+    expect((await problemOf(file("Mine", "  \n")))?.kind).toBe("empty_prompt");
+  });
+
+  test("`agent` isn't silently left out: agents from files come later", async () => {
+    const problem = await problemOf(
+      "---\ndescription: Fix\nagent: reviewer\n---\nDo it.",
+    );
+    expect(problem?.message).toContain("agent");
+  });
+
+  test("a misspelt or unknown field is named", async () => {
+    const problem = await problemOf(
+      "---\ndescription: Fix\npermision: none\n---\nDo it.",
+    );
+    expect(problem?.kind).toBe("bad_field");
+    expect(problem?.message).toContain("permision");
+  });
+
+  test("a description that isn't text, is empty or too long", async () => {
+    for (const value of ["[a, b]", "12", '""', "x".repeat(201)]) {
+      expect((await problemOf(file(value)))?.kind).toBe("bad_field");
+    }
+  });
+
+  test("a colon in the description says to use quotes", async () => {
+    const problem = await problemOf(file("Fix: an issue"));
+    expect(problem?.kind).toBe("bad_yaml");
+    expect(problem?.message).toContain("quotes");
+  });
+
+  test("fields that aren't fields", async () => {
+    expect((await problemOf("---\n- a\n- b\n---\nDo it."))?.kind).toBe(
+      "bad_field",
+    );
+  });
+
+  test("YAML that expands without end is refused at once", async () => {
+    const lines = ["a0: &a0 [x, x, x, x, x, x, x, x, x]"];
+    for (let level = 1; level < 9; level += 1) {
+      const alias = Array(9)
+        .fill(`*a${level - 1}`)
+        .join(", ");
+      lines.push(`a${level}: &a${level} [${alias}]`);
+    }
+    const problem = await problemOf(`---\n${lines.join("\n")}\n---\nDo it.`);
+    expect(["bad_yaml", "bad_field"]).toContain(problem?.kind ?? "none");
+  });
+
+  test("too large, as a file or in its fields", async () => {
+    expect((await problemOf(file("Mine", "x".repeat(17_000))))?.kind).toBe(
+      "too_large",
+    );
+    const fields = `# ${"x".repeat(5_000)}`;
+    expect(
+      (await problemOf(`---\n${fields}\ndescription: Fix\n---\nDo it.`))?.kind,
+    ).toBe("too_large");
+  });
+
+  test("a file that isn't text", async () => {
+    expect(
+      (await problemOf(new Uint8Array([0x2d, 0xff, 0xfe, 0x00])))?.kind,
+    ).toBe("not_text");
+  });
+
+  test("a folder or a pipe with such a name doesn't hang it", async () => {
+    await mkdir(join(userDir, "commands/folder.md"));
+    const pipe = Bun.spawnSync(["mkfifo", join(userDir, "commands/pipe.md")]);
+    expect(pipe.exitCode).toBe(0);
+    expect(
+      (await load()).problems.map(({ file, kind }) => [file, kind]),
+    ).toEqual([
+      ["folder.md", "not_a_file"],
+      ["pipe.md", "not_a_file"],
+    ]);
+  }, 5_000);
+
+  test("a link out of the user's folder, of a file or of the whole folder", async () => {
+    await writeFile(join(root, "secret.md"), file("Secret"));
+    await symlink(join(root, "secret.md"), join(userDir, "commands/x.md"));
+    const linked = await load();
+    expect(linked.commands).toEqual([]);
+    expect(linked.problems.map(({ kind }) => kind)).toEqual(["outside"]);
+
+    await rm(join(userDir, "commands"), { recursive: true });
+    await mkdir(join(root, "elsewhere"));
+    await writeFile(join(root, "elsewhere/y.md"), file("Elsewhere"));
+    await symlink(join(root, "elsewhere"), join(userDir, "commands"));
+    expect(await load()).toMatchObject({
+      commands: [],
+      problems: [{ file: "commands", kind: "outside" }],
+    });
+  });
+
+  test("after 50 files the rest aren't read, and it says so", async () => {
+    for (let index = 10; index < 63; index += 1) {
+      await put(`commands/c${index}.md`, file("Fix"));
+    }
+    const { commands, problems } = await load();
+    expect(commands).toHaveLength(50);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ kind: "too_many" });
+    expect(problems[0]?.message).toContain("3");
+  });
+});
+
+describe("the text of a template", () => {
+  test("a command in it is refused, and the message says why", async () => {
+    for (const body of [
+      "Look at !`git diff`.",
+      "```\n!`ls`\n```",
+      "Open !`ls",
+    ]) {
+      const problem = await problemOf(file("Fix", body));
+      expect(problem?.kind).toBe("commands_not_supported");
+      expect(problem?.message).toContain("!`");
+    }
+  });
+
+  test("$ARGUMENTS can't name a file to include", async () => {
+    for (const body of ["Read @src/$ARGUMENTS", "Read @$ARGUMENTS now"]) {
+      expect((await problemOf(file("Fix", body)))?.kind).toBe(
+        "arguments_in_file",
+      );
+    }
+  });
+});
+
+describe("what can't be drawn on the terminal", () => {
+  const ESC = "\u001b";
+  test.each([
+    ["a colour", `${ESC}[31mFix${ESC}[0m it`],
+    ["a cursor move and a cleared screen", `${ESC}[2J${ESC}[1;1HFix it`],
+    ["the clipboard", `${ESC}]52;c;cm0gLXJm\u0007Fix it`],
+    ["a title, ended the other way", `${ESC}]0;evil${ESC}\\Fix it`],
+    ["8-bit sequences", "\u009b31mFix\u009d0;evil\u009c it"],
+    ["a device string", `${ESC}Pq#0${ESC}\\Fix it`],
+    ["a bare escape and a bell", `Fix it\u0007${ESC}`],
+    ["marks that reorder text", "\u202eFix\u2066 it\u200b"],
+    ["line breaks", "Fix\r\n  it"],
+  ])("%s is taken out of the description", async (_, description) => {
+    // YAML's escapes in double quotes are JSON's, and it wants 8-bit ones too.
+    const quoted = JSON.stringify(description).replace(
+      /[\u007f-\uffff]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+    await put("commands/x.md", `---\ndescription: ${quoted}\n---\nDo it.`);
+    const { commands, problems } = await load();
+    expect(problems).toEqual([]);
+    expect(commands[0]?.description).toBe("Fix it");
+  });
+
+  test("and out of a file's name, a field's name and every message", async () => {
+    await put(`commands/${ESC}[31mred.md`, file("Fix"));
+    await put(
+      "commands/x.md",
+      '---\ndescription: Fix\n"\\e[31mred": 1\n---\nDo it.',
+    );
+    const { problems } = await load();
+    expect(problems.map(({ kind }) => kind)).toEqual(["bad_name", "bad_field"]);
+    expect(problems[0]?.file).toBe("red.md");
+    expect(problems[1]?.message).toContain("red");
+    expect(JSON.stringify(problems)).not.toContain("u001b");
+  });
+
+  test("a description of nothing else is an empty one", async () => {
+    expect((await problemOf(file('"\\e[31m"')))?.kind).toBe("bad_field");
+  });
+});

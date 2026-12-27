@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   ENV_FILE,
   ENV_TEMPLATE,
+  HOME_SECRETS,
   KEY_FILE,
   PACKAGE_FOLDER,
 } from "./hidden-files";
@@ -103,8 +104,8 @@ export function macosProfile({
 
     // Reads: everything but secrets.
     `(deny file-read-data (require-all (regex #"${ENV_FILE}") (require-not (regex #"${ENV_TEMPLATE}"))) ${subpaths(
-      inHome([".ssh", ".aws", ".gnupg"]),
-    )} ${literals(inHome([".netrc", ".pgpass"]))} ${subpaths(ownDirs)})`,
+      inHome(HOME_SECRETS.folders),
+    )} ${literals(inHome(HOME_SECRETS.files))} ${subpaths(ownDirs)})`,
     // Keys, but not the certificates that packages bring, nor the system's.
     `(deny file-read-data (require-all (regex #"${KEY_FILE}") (require-any ${subpaths(
       [workspace, ...home],

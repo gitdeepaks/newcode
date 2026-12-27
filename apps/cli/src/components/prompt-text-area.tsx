@@ -10,18 +10,24 @@ import { z } from "zod";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
 import { cliOptions } from "../lib/cli-options";
+import { describeProblem, renderCommandFile } from "../lib/command-files";
 import { getModeColor } from "../lib/mode-style";
-import type { PromptCommandInvocation } from "../lib/prompt-commands";
+import type {
+  PromptCommandChoice,
+  PromptCommandInvocation,
+} from "../lib/prompt-commands";
 import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { FileMentionPopover } from "./file-mention-popover";
 import { PromptCommandPopover } from "./prompt-command-popover";
+import { toast } from "./toast";
 
 const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 
 type PromptTextAreaProps = {
-  onSubmitPrompt?: (prompt: string) => void;
+  /** `typed` is what the user typed for it, if that was a command. */
+  onSubmitPrompt?: (prompt: string, typed?: string) => void;
   /** Enter with nothing typed. Does nothing unless this is given. */
   onSubmitEmpty?: () => void;
   onPromptChange?: (prompt: string) => void;
@@ -59,7 +65,7 @@ export function PromptTextArea({
 }: PromptTextAreaProps) {
   const theme = useTheme();
   const textareaRef = useRef<TextareaRenderable>(null);
-  const commandMenu = usePromptCommandMenu({ onCommand });
+  const commandMenu = usePromptCommandMenu();
   const fileMentionMenu = useFileMentionMenu();
 
   const clearPrompt = useCallback(() => {
@@ -133,8 +139,9 @@ export function PromptTextArea({
       return;
     }
 
-    if (commandMenu.submitCommand(parsedPrompt.data)) {
-      clearPrompt();
+    const choice = commandMenu.choose(parsedPrompt.data);
+    if (choice !== null) {
+      runCommand(choice);
       return;
     }
 
@@ -150,9 +157,56 @@ export function PromptTextArea({
       return;
     }
 
-    if (commandMenu.submitCommandAtIndex(index)) {
+    const choice = commandMenu.chooseAtIndex(index);
+    if (choice !== null) {
+      runCommand(choice);
+    }
+  }
+
+  function runCommand(choice: PromptCommandChoice) {
+    switch (choice.kind) {
+      case "built_in":
+        onCommand?.(choice.command);
+        clearPrompt();
+        return;
+      case "file":
+        void sendCommandFile(choice.name, choice.args);
+        return;
+      case "problem":
+        toast.error("This command file can't be used", {
+          description: describeProblem(choice.problem),
+          duration: 9000,
+        });
+    }
+  }
+
+  // A second Enter can come while the files are read.
+  const isRenderingRef = useRef(false);
+
+  /** On an error, what was typed stays, to be sent again. */
+  async function sendCommandFile(name: string, args: string) {
+    const typed = textareaRef.current?.plainText;
+    if (isRenderingRef.current || typed === undefined) {
+      return;
+    }
+    isRenderingRef.current = true;
+    const rendered = await renderCommandFile(name, args);
+    isRenderingRef.current = false;
+    // The user has left this screen.
+    if (textareaRef.current === null) {
+      return;
+    }
+    if (!rendered.ok) {
+      toast.error(`Could not send /${name}`, {
+        description: rendered.message,
+        duration: 9000,
+      });
+      return;
+    }
+    if (textareaRef.current.plainText === typed) {
       clearPrompt();
     }
+    onSubmitPrompt?.(rendered.text, typed);
   }
 
   function handleFileMentionSelect(index: number) {

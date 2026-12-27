@@ -1,15 +1,10 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
 import { useLayoutEffect, useRef } from "react";
-import type { PromptCommandName } from "../lib/prompt-commands";
+import type { PromptMenuItem } from "../lib/prompt-commands";
 import { useTheme } from "../lib/theme";
 
-type PromptCommandSuggestion = {
-  name: PromptCommandName;
-  description: string;
-};
-
 type PromptCommandPopoverProps = {
-  commands: readonly PromptCommandSuggestion[];
+  commands: readonly PromptMenuItem[];
   activeIndex: number;
   onActiveIndexChange: (index: number) => void;
   onCommandSelect: (index: number) => void;
@@ -47,7 +42,11 @@ export function PromptCommandPopover({
   }
 
   const scrollboxWidth = Math.max(1, width - 2);
-  const commandColumnWidth = Math.min(22, Math.max(10, scrollboxWidth - 24));
+  const longestName = Math.max(...commands.map(({ name }) => name.length));
+  const commandColumnWidth = Math.min(
+    Math.max(22, longestName + 2),
+    Math.max(10, scrollboxWidth - 24),
+  );
   const visibleHeight = Math.min(visibleCommandCount, commands.length);
   const popoverBackground = theme.elevatedSurface;
   const activeBackground = theme.selectedBackground;
@@ -90,13 +89,19 @@ export function PromptCommandPopover({
         {commands.map((command, index) => {
           const active = index === activeIndex;
           const textColor = active ? activeText : theme.text;
-          const descriptionColor = active ? activeText : theme.textMuted;
+          const descriptionColor = active
+            ? activeText
+            : command.kind === "problem"
+              ? theme.warn
+              : theme.textMuted;
 
           return (
             <box
-              key={command.name}
+              key={`${command.kind} ${command.name}`}
               id={getCommandRowId(index)}
               flexDirection="row"
+              height={1}
+              overflow="hidden"
               backgroundColor={active ? activeBackground : popoverBackground}
               onMouseMove={() => {
                 if (!active) {
@@ -106,12 +111,12 @@ export function PromptCommandPopover({
               onMouseDown={() => onCommandSelect(index)}
               paddingX={1}
             >
-              <box width={commandColumnWidth}>
-                <text>
+              <box width={commandColumnWidth} flexShrink={0} overflow="hidden">
+                <text wrapMode="none">
                   <span fg={textColor}>{command.name}</span>
                 </text>
               </box>
-              <text>
+              <text wrapMode="none">
                 <span fg={descriptionColor}>{command.description}</span>
               </text>
             </box>

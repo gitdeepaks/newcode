@@ -30,6 +30,16 @@ export {
   type TurnEnd,
 } from "./checks/turn-checker";
 export {
+  type FileProblem,
+  type LoadedCommand,
+  loadCommands,
+} from "./definitions/load-commands";
+export {
+  type RenderError,
+  type RenderResult,
+  renderCommand,
+} from "./definitions/render-command";
+export {
   createDiagnostics,
   type Diagnostics,
 } from "./diagnostics/diagnostics";

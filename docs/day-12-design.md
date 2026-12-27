@@ -35,7 +35,7 @@ _Avoid_: agent type, permission level
 A **Main Agent** built into newcode for one step of the work: `grill`, `spec`, `tickets`, `tdd` or `review`.
 _Avoid_: skill, workflow
 
-**Command File**:
+**Command File** (in `GLOSSARY.md` since PR 1):
 A Markdown file whose text becomes the user's **Message** when they type its name after a `/`. It can include files and the output of commands.
 _Avoid_: macro, skill, prompt template
 
@@ -111,13 +111,15 @@ What a caller has to know:
 | `empty_prompt` | Nothing after the frontmatter |
 | `unreadable` | The system's error |
 
-Each has `path`, `kind` and a `message` for the user. `/agents` lists the agents and the problems.
+Each has the file's name, `kind` and a `message` for the user, all safe to show. `/agents` lists the agents and the problems.
 
 YAML is read with `Bun.YAML`, which is in Bun 1.3.3, the oldest we support. That version lets aliases expand without a limit, which the 4 KB and the schema make harmless. If a key is there twice, the last one counts. The trust question therefore shows what was understood (tools, model, limits) beside the text.
 
 ### `loadCommands` and `renderCommand`
 
-`loadCommands` has the same folders, trust, names and problems, for `commands/*.md`. The frontmatter has `description` and, optionally, `agent`: running the command then selects that agent first, as Tab would. It also splits the template, so `arguments_in_command` (`$ARGUMENTS` inside `` !`…` ``) and `open_command` (no closing backtick) are problems of the file, found before anyone runs it. Until PR 3, any `` !`…` `` is one: `commands_not_supported`. `\!`, `\@` and `\$` stand for the characters themselves.
+`loadCommands` has the same folders, trust, names and problems, for `commands/*.md`. The frontmatter has `description` and, optionally, `agent`: running the command then selects that agent first, as Tab would. It also splits the template, so `arguments_in_command` (`$ARGUMENTS` inside `` !`…` ``) and `open_command` (no closing backtick) are problems of the file, found before anyone runs it. Until PR 3, any `` !`…` `` is one: `commands_not_supported`. Until PR 4, so is the field `agent`: it is refused as unknown, not left out without a word. `arguments_in_file` is `$ARGUMENTS` in the name after an `@`.
+
+PR 1 has the user's folder only. It is read at the start, when a `/` is typed and again when a command is used, so a changed file works without a restart; the look each second comes with PR 2, where a folder is first asked about. `renderCommand` has no `runTool`, `allowsBash` or `signal` yet, and one more error: `empty`, for a command that needs arguments and got none. `\!`, `\@` and `\$` stand for the characters themselves.
 
 ```ts
 export async function renderCommand(

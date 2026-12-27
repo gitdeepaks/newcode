@@ -106,7 +106,7 @@ export function HomeScreen() {
     Math.min(MAX_CONTENT_WIDTH, width - HORIZONTAL_PADDING),
   );
 
-  const handleSubmitPrompt = async (prompt: string) => {
+  const handleSubmitPrompt = async (prompt: string, typed = prompt) => {
     // A second Enter can come before the render that turns it off.
     if (isOpeningRef.current) {
       return;
@@ -117,7 +117,7 @@ export function HomeScreen() {
     // Once it opened one, this screen goes; until then it still takes text.
     if (!(await startSession({ prompt, mode }))) {
       setOpening(false);
-      setFailed(({ count }) => ({ count: count + 1, message: prompt }));
+      setFailed(({ count }) => ({ count: count + 1, message: typed }));
     }
   };
 
@@ -175,8 +175,8 @@ export function HomeScreen() {
             placeholder="Press Enter to open chat…"
             mode={mode}
             modelId={modelId}
-            onSubmitPrompt={(prompt) => {
-              void handleSubmitPrompt(prompt);
+            onSubmitPrompt={(prompt, typed) => {
+              void handleSubmitPrompt(prompt, typed);
             }}
             onSubmitEmpty={() => {
               // A session without a first prompt; the chat screen asks for it.
