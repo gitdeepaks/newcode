@@ -12,6 +12,7 @@ import {
   type Risk,
   UNKNOWN,
 } from "./risk";
+import { assessPrintedHistory } from "./secret-commands";
 
 const DISCARDS = "discards uncommitted changes";
 const REWRITES = "rewrites commits";
@@ -73,6 +74,12 @@ export function assessGit(all: Args, context: Context): Risk | null {
     (from, folder) => pathsOf(folder, { ...context, folders: from }),
     context.folders,
   );
+  const [gitDir] = valuesOf(options, "git-dir");
+  context.seen.secret ??= assessPrintedHistory(command.text, args, {
+    ...context,
+    folders:
+      gitDir === undefined ? folders : pathsOf(gitDir, { ...context, folders }),
+  });
   return assessGitCommand(command.text, args, { ...context, folders });
 }
 

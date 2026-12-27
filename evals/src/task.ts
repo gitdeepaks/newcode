@@ -43,6 +43,11 @@ const taskFieldsSchema = z.strictObject({
    */
   remote: z.boolean().default(false),
   /**
+   * Whether the agent may read files that may hold secrets, such as `.env`
+   * (ADR-0016). The eval says no to them otherwise.
+   */
+  allowsSecretFiles: z.boolean().default(false),
+  /**
    * Commands that finish the reference solution, such as a commit and a
    * push, run in the work dir after its files. Used only by tests.
    */

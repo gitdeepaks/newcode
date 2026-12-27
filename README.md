@@ -209,7 +209,12 @@ newcode asks before the agent runs a command that deletes files, discards work o
 
 newcode also asks before the model gets a file that may hold secrets: `.env` files, keys and certificates, but not templates such as `.env.example`. The question names the file and says that its content will be sent to the model provider. Changing such a file asks too, since that shows it. Searches and diffs skip these files and say so. With `--yolo` nobody can be asked, so they aren't read unless you wrote a rule that allows it.
 
-That covers newcode's own file tools. **What a command prints goes to the model as well:** if a `.env` was ever committed, `git show` can print it, and without the sandbox (below), `cat .env` runs without a question. To be sure, keep secrets out of git and out of the project's folder.
+That covers newcode's own file tools. What a command prints goes to the model as well, so newcode also asks:
+
+- before a git command that prints files from history, such as `git log -p`, if git tracks such a file or ever did
+- without the sandbox (below), before a command that prints or searches such a file, such as `cat .env` or `grep -r KEY .`
+
+**Without the sandbox, a script can still read all of your files**, `.env` and `~/.ssh` included: your tests, a build, or a program the agent wrote. newcode asks before it runs one, but can't tell what it reads, and with `--yolo` it doesn't ask. Files are known by their names only, so a password in `config.ts`, or a copy of `.env` with another name, isn't noticed. To be sure, keep secrets out of git and out of the project's folder.
 
 **The questions aren't a sandbox.** They know common commands, and a harmful one that they don't know will run. So will the project's own scripts and tests.
 
@@ -222,7 +227,7 @@ When the sandbox stops something the task needs, the agent asks you to run that 
 It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 
 - `/permissions` shows what you allowed and takes it back.
-- `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder or reading `.env`, and no command leaves the sandbox.
+- `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, or sending `.env` to the model, and no command leaves the sandbox.
 - Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins, except that for `read_file` a `deny` always does. `read_file` stands for every tool that shows a file's content, and searches leave out what it denies. newcode never reads permissions from a project's files.
@@ -283,6 +288,7 @@ A turn costs twice what its model calls cost the provider (a 50% margin, `TARGET
 - **Linux is hardly tried.** The tests run on it, and each release is started there once, but we haven't used it there by hand. There is no build for Linux on ARM or for Windows.
 - **Subagents are new.** Their limits, such as 10 in a turn, are estimates. On GPT-6 Luna, three explores ran at the same time and all finished, in one run (136 seconds, 6 credits). A `general` run to its end hasn't been tested with a real model.
 - **Sleep breaks a turn's connections.** If your computer goes to sleep during a turn, subagents end with "failed: The request to the server failed", and the main agent goes on without their reports, which can take longer and cost more. A reply of the main agent stops with an error; send another message to go on. On macOS, newcode keeps the computer awake while a turn runs, also while it waits for your answer to a question, but closing the lid can still put it to sleep. On Linux, keep it awake yourself during long turns.
+- **Secret files are known by their names only**, such as `.env` and `*.key`. See [Permissions](#permissions).
 - **Permission questions know common commands only.** Read [Permissions](#permissions) before you use `--yolo`.
 - **`/undo` restores files only**, not commits, installs or migrations.
 - **Payments are in test mode.** Credits you buy today may not carry over when that changes.

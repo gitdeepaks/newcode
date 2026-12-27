@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import { createFileReads, createGuardedRunTool } from "../client";
 import type { Mode } from "../modes";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
@@ -371,6 +372,44 @@ describe("a file that may hold secrets", () => {
       truncated: false,
       skipped: { files: ["own/a.txt"], fileCount: 1 },
     });
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("a secret file in git's history", () => {
+  beforeEach(async () => {
+    await Bun.write(path.join(workspace, ".env"), "KEY=hidden\n");
+    const script =
+      "git init -q && git add -Af && git -c user.name=a -c user.email=a@b.c commit -qm x && git rm -q --cached .env && git -c user.name=a -c user.email=a@b.c commit -qm y && rm .env";
+    const { exitCode } = Bun.spawnSync(["bash", "-c", script], {
+      cwd: workspace,
+      env: withoutGitEnv(),
+    });
+    expect(exitCode).toBe(0);
+  });
+  const printing = { command: "git show HEAD~1:.env" };
+
+  test("is printed only after a yes", async () => {
+    const no = setUp({ allow: "no", feedback: null });
+    await expect(no.run("bash", printing)).rejects.toThrow(
+      PermissionDeniedError,
+    );
+    expect(no.asked[0]?.questions[0]?.reason).toContain(".env");
+    const yes = setUp({ allow: "once" });
+    expect(await yes.run("bash", printing)).toMatchObject({
+      stdout: "KEY=hidden\n",
+    });
+  });
+
+  test("isn't printed under --yolo, and the model hears how to go on", async () => {
+    const { run, asked } = setUp({ allow: "once" }, { neverAsks: true });
+    await expect(run("bash", printing)).rejects.toThrow(
+      "--yolo, so nobody can be asked",
+    );
+    await expect(run("bash", { command: "git log -p" })).rejects.toThrow(
+      "':(exclude).env'",
+    );
+    await run("bash", { command: "git log -p -- . ':(exclude).env'" });
     expect(asked).toEqual([]);
   });
 });

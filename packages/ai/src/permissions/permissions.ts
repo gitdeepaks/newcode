@@ -8,6 +8,7 @@ import {
   type Permission,
   type PermissionQuestion,
 } from "./evaluate";
+import { createGitSecrets } from "./git-secrets";
 import { createSearchFilter } from "./reading";
 import { allowExactly, type GuardedTool, type PermissionRule } from "./rule";
 import { shellEnv } from "./shell-env";
@@ -55,8 +56,13 @@ export type Permissions = {
 const YOLO_STAYS_INSIDE =
   "Not run. newcode was started with --yolo, which never lets a command out of the sandbox. Run it without `outsideSandbox`, or tell the user what to run themselves and why.";
 
-function yoloKeeps(file: string): string {
-  return `Not run. ${file} may hold secrets, and newcode was started with --yolo, so nobody can be asked whether to send it. Don't try to read it another way: go on without it, and tell the user if it is needed.`;
+function yoloKeeps(tool: GuardedTool, question: PermissionQuestion): string {
+  const { text, reason } = question;
+  const narrower =
+    tool === "bash"
+      ? " A command that leaves those files out runs, such as `git diff -- . ':(exclude).env'`."
+      : "";
+  return `Not run. newcode was started with --yolo, so nobody can be asked: \`${text}\` ${reason}. Don't try to read it another way: go on without it, and tell the user if it is needed.${narrower}`;
 }
 
 export function createPermissions({
@@ -103,15 +109,38 @@ export function createPermissions({
     }),
   };
 
+  const findGitSecrets = createGitSecrets();
+  /** Judges a call again once git was asked about the folders it is about. */
+  async function withGitSecrets(
+    evaluate: (secretsInGit: NonNullable<Place["secretsInGit"]>) => Permission,
+  ): Promise<Permission> {
+    const known = new Map<string, string[] | null>();
+    const wanted = new Set<string>();
+    const permission = evaluate((folder) => {
+      wanted.add(folder);
+      return [];
+    });
+    if (wanted.size === 0) {
+      return permission;
+    }
+    // One by one: they are mostly of one repository.
+    for (const folder of wanted) {
+      known.set(folder, await findGitSecrets(folder));
+    }
+    return evaluate((folder) => known.get(folder) ?? null);
+  }
+
   return {
     searchFilter: () => createSearchFilter(rules(), place, { neverAsks }),
     async check(tool, input, askedBy = null) {
-      const permission = evaluatePermission(
-        rules(),
-        { ...place, env: shellEnv(getPassEnv()) },
-        tool,
-        input,
-        { sandboxed },
+      const permission = await withGitSecrets((secretsInGit) =>
+        evaluatePermission(
+          rules(),
+          { ...place, env: shellEnv(getPassEnv()), secretsInGit },
+          tool,
+          input,
+          { sandboxed },
+        ),
       );
       if (permission.effect === "deny") {
         throw new PermissionDeniedError(
@@ -126,7 +155,9 @@ export function createPermissions({
       if (neverAsks) {
         const secret = request?.questions.find((each) => each.needsAnswer);
         if (secret !== undefined) {
-          throw new PermissionDeniedError(yoloKeeps(secret.text));
+          throw new PermissionDeniedError(
+            yoloKeeps(request?.tool ?? "bash", secret),
+          );
         }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
         // sandbox, also not by a rule.
