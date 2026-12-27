@@ -169,7 +169,7 @@ Matching opencode feature-for-feature only makes us "opencode, but later". We wi
 1. **"Done means green."** A built-in verification loop. The agent detects the project's check, test and build commands and is not allowed to say "done" until they pass, or until it explains why not. Post-edit LSP diagnostics feed straight into tool results. (D9, D12)
 2. **Time travel by default.** Every mutating tool call gets a checkpoint (shadow git). `/undo`, `/redo` and "revert to this message" work even in a non-git folder or a dirty tree. (D7)
 3. **Cost you can see and cap.** Live tokens, context % and $/credits per turn and per session; per-session budgets; honest per-token billing; no silent model swaps. (D4, D5)
-4. **Workflows, not just chat.** First-class agents for the Matt Pocock flow: `grill` → `spec` → `tickets` → `tdd` → `review`, as built-in modes and slash commands. opencode ships build and plan; we ship an engineering process. (D12)
+4. **Workflows, not just chat.** First-class agents for the Matt Pocock flow: `grill` → `spec` → `tickets` → `tdd` → `review`, as built-in modes and slash commands. opencode ships build and plan; we ship an engineering process. (D13)
 5. **Cloud sessions, local hands, _or_ fully local.** Sessions follow you across machines and can be shared with your team (hosted). Or run 100% local with your own keys (BYOK) and SQLite, same TUI, one flag. (D14)
 
 Plus the table stakes we must hit: subagents, MCP, custom commands, headless `run`, a single-binary install.
@@ -306,8 +306,8 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D9 ✅   | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10 ✅  | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
 | D11 🔥 ✅ | Subagents            | `task` tool with child sessions; parallel `explore`, `general` alone                     | —              |
-| D12    | Agents and workflows | Markdown custom agents and commands; built-in grill/spec/tickets/tdd/review; verify gate | —              |
-| D13 🔥 | MCP and web          | MCP client (stdio and HTTP), `webfetch`, dynamic tool registry                           | —              |
+| D12    | Agents and commands  | Markdown custom agents, subagents and commands (verify gate: done by ADR-0015)           | —              |
+| D13 🔥 | Workflows, MCP, web  | Built-in grill/spec/tickets/tdd/review; MCP client (stdio and HTTP), `webfetch`, dynamic tool registry | —  |
 | D14 🔥 | Local mode           | BYOK plus `DirectChatTransport` plus SQLite `SessionStore`                               | —              |
 | D15    | Ship                 | `newcode run` headless, compiled single binary, eval harness v1, launch                  | —              |
 | D16 🔥 | System design        | `docs/system-design.md` case study, architecture diagrams, ADRs 0007–0012 backfilled     | Undocumented decisions |
@@ -336,7 +336,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    4. ✅ `feat/read-lines-and-grep-limit`: line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5). Merged in PR #71 (`caa2bfa`), released in `v0.7.1`. One wide `grep` went from about 22,700 tokens to 3,900, and Haiku passed 14 of 14 eval tasks for $0.05.
    5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
    6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
-   7. Day 12.
+   7. Day 12: PRs 1 to 5 of `docs/day-12-design.md`. The workflow agents, PRs 6 to 8, are in Day 13.
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -359,8 +359,8 @@ Reordered around what users feel. Where this list and the calendar differ, this 
 | D9  | `bun`, `opentui`, `diagnosing-bugs` (LSP is fiddly)                                           |
 | D10 | `vercel-composition-patterns`, `useeffect-audit`, `opentui`, `prisma-client-api`, `retro`     |
 | D11 | `ai-sdk`, `writing-for-agents`, `prisma-client-api`                                           |
-| D12 | `writing-for-agents`, `ai-sdk` (`prepareStep`, stop conditions)                               |
-| D13 | `ai-sdk` (`@ai-sdk/mcp`, `dynamicTool`), `hono`, `security-review`                            |
+| D12 | `writing-for-agents`, `codebase-design`, `opentui`, `hono`, `security-review`                 |
+| D13 | `writing-for-agents`, `newcode-tool`, `ai-sdk` (`@ai-sdk/mcp`, `dynamicTool`), `hono`, `security-review` |
 | D14 | `ai-sdk` (`DirectChatTransport`), `bun` (`bun:sqlite`), `codebase-design` (contract tests)    |
 | D15 | `bun` (`--compile`), `skill-creator` → `newcode-eval`, `security-review`, `retro`             |
 | D16 | `domain-modeling` (ADRs), `codebase-design`, `writing-for-agents`, `code-review` (Spec axis against the code) |
@@ -808,32 +808,45 @@ The first question before the prompt was reworded, without subagents: about 30,2
 
 ---
 
-### Day 12: Custom agents, commands and the workflow suite
+### Day 12: Custom agents and commands
 
-**Goal:** users extend newcode in Markdown; we ship an engineering process, not just chat.
+> **Status: designed 2026-12-27, being built.** The decisions are in `docs/adr/0020-agents-and-commands-from-markdown-files.md` and the interfaces, attacks and PRs in `docs/day-12-design.md`; both win over this section. What changed from the first plan:
+>
+> - Day 12 is PRs 1 to 5 of the design. The workflow agents (PRs 6 to 8) moved to Day 13.
+> - The verify gate was already built, by ADR-0015. Only a test that a custom agent's turn is checked too is missing; it comes with PR 4.
+> - A file can only narrow what newcode may do, and a project's file needs the user's yes first.
+> - The field for where an agent runs is `use: main|subagent|all`, because a Mode is build or plan here.
+
+**Goal:** users extend newcode in Markdown.
 
 **Must ship**
 
-1. Generalize `modeRegistry` into an **agent registry**: built-ins plus `.newcode/agents/*.md` and `~/.config/newcode/agents/*.md` (frontmatter: `description, model?, tools[], permission?, mode: primary|subagent`; body = prompt). Zod-validated, with errors shown in the TUI (not swallowed). Tab cycles through primary agents.
-2. Custom slash commands from `.newcode/commands/*.md` with `$ARGUMENTS`, `@file` and `!`bash`` interpolation (bash interpolation goes through the permission engine).
-3. Built-in workflow agents: `grill` (interviews you, updates GLOSSARY.md), `spec`, `tickets`, `tdd` (red → green loop, refuses to write implementation before a failing test), `review` (two-axis review of `git diff`).
-4. **Verify gate** ("done means green"; moved up: §5.1, item 3): detect `check`/`test`/`lint` scripts. In build agents, the final step must run them, or state why not, before the turn can end (enforced with `prepareStep` and a stop condition).
+1. Slash commands from `~/.config/newcode/commands/*.md`, with `$ARGUMENTS` and `@file` (PR 1).
+2. The same from a project's `.newcode/commands/`, once the user trusts the file, and with no restart (PR 2).
+3. The output of a command in them, `` !`bash` ``, through the permission checks and the sandbox (PR 3).
+4. Main agents from `agents/*.md` in the same two folders, in Tab (PR 4). **This release has to be out before PR 5 is merged**: older CLIs can't open a session with a custom subagent.
+5. Subagents from the same files, as `@reviewer` (PR 5).
+6. ✅ **Verify gate** ("done means green"): built 2026-12-13 as ADR-0015 says, apart from the test above.
 
-**Seams and tests:** `loadAgents(dirs)` (valid, invalid and override precedence); `renderCommand(template, args, ctx)`; the verify-gate stop condition with a mock model that tries to finish early.
+**Seams and tests:** `loadCommands`, `loadAgents` (valid, invalid and clashing files); `renderCommand(command, args, context)`; the real CLI screen against a scripted server.
 
-**Acceptance:** dropping `reviewer.md` into `.newcode/agents/` makes it appear in Tab and `@reviewer` with no restart (file watcher).
-
-**Commits:** `feat(ai): markdown agent registry`, `feat(cli): custom slash commands`, `feat(ai): workflow agents and verify gate`.
+**Acceptance:** dropping `reviewer.md` into `.newcode/agents/` makes it appear in Tab and `@reviewer` with no restart.
 
 ---
 
-### Day 13: MCP and web 🔥
+### Day 13: Workflow agents, MCP and web 🔥
 
 > **Ordering check (2026-12-09): this day can run right after Day 7.** Its hard dependencies are the permission engine and `newcode.json` (D6) and the chat-body schema pattern (D3). The dynamic tool registry is built here: today the CLI skips dynamic tool calls (`packages/ai/src/client.ts:104`) and checks history only against the static tool set (`client.ts:74-85`). The costs are rework in `chat-screen.tsx` before the D10 refactor, and relying on this day's size cap until D9's output spooling. Not moved; the order stays as it is until we decide.
 
-**Goal:** plug into the ecosystem.
+**Goal:** ship an engineering process, not just chat, and plug into the ecosystem.
 
-**Must ship**
+**Must ship: workflow agents** (moved from Day 12 on 2026-12-27; PRs 6 to 8 of `docs/day-12-design.md`)
+
+- `review` and `grill`, and `git_diff` against a branch (PR 6).
+- `spec` and `tickets` (PR 7).
+- `tdd`, with a gate in the CLI that refuses other changes until a test newly fails (PR 8).
+
+**Must ship: MCP and web**
 
 1. ADR-0003, dynamic tools across the wire: the CLI owns MCP connections (`@ai-sdk/mcp` `createMCPClient`, stdio and Streamable HTTP, OAuth for remote). It sends the **JSON schemas of the active dynamic tools** in the chat body (Zod-validated, size-capped). The server registers them with `dynamicTool()` without `execute`, and the CLI executes them. Static tools keep full type inference; dynamic ones are `unknown` and narrowed by Zod.
 2. `mcp` section in `newcode.json`; `/mcp` dialog showing status, tools, and enable/disable; tool names namespaced `server__tool`; MCP calls go through the permission engine (default ask).
