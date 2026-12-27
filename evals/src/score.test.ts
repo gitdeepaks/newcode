@@ -12,6 +12,7 @@ function task(overrides: Partial<EvalTask> = {}): EvalTask {
     turns: ["Do the thing."],
     solutionDeletes: [],
     remote: false,
+    allowsSecretFiles: false,
     solutionCommands: [],
     mode: "build",
     testCommand: ["bun", "test"],

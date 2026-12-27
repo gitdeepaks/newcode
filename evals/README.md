@@ -67,7 +67,9 @@ Create `evals/tasks/<id>/` with:
   `testTimeoutMs`, `answerFile`, `contextBudgetTokens` (a smaller context
   budget, so a short task still compacts), `solutionDeletes` (fixture files
   the solution removes), `remote` (the work dir gets `origin`, a bare
-  repository next to it, for tasks that push) and `solutionCommands` (commands
+  repository next to it, for tasks that push), `allowsSecretFiles` (the agent
+  may read files such as `.env`; without it the eval says no, and "once" to
+  every other question) and `solutionCommands` (commands
   that finish the solution, such as a commit and a push). `src/task.ts` holds
   the schema.
 - `fixture/`: the repo the agent works in.

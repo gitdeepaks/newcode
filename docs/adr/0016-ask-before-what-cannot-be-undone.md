@@ -66,8 +66,18 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 - Every tool that shows a file's content is judged as `read_file`. The edit tools are too, because a refused edit gives the model the file (ADR-0018) and an edit gives it the lines around the change. So is `git_diff` with a `path`. A new file, or `delete_file`, shows nothing.
 - `grep`, and `git_diff` without a file's `path`, can't ask about each file. They leave these out and name them, whether or not they match: otherwise a search could guess a secret letter by letter. They do so also after the user allowed `read_file` for one.
 - Rules for it name the tool `read_file`. **A `deny` wins over every other rule there**, also one that comes later, and counts for a link by either name. An `allow` counts only for the file itself. A search leaves out what a rule denies or asks about.
-- **Where nobody can answer, it isn't read.** `--yolo` runs what can be undone or repeated, but it doesn't send a secret. Only a rule that the user wrote or saved allows that.
+- **Where nobody can answer, it isn't read.** `--yolo` runs what can be undone or repeated, but it doesn't send a secret. Only a rule that the user wrote or saved allows that. The evals say no too, unless a task sets `allowsSecretFiles`.
 - `@file` still refuses these files, since there nothing is asked.
+
+**A command that prints such a file is asked about too** (added 2026-12-27), since the model gets what a command prints (`secret-commands.ts`).
+
+- **Without a sandbox**, before a command that prints a file with such a name (`cat .env`, `head < .env`, `cat .e*`), or that searches a folder with one in it (`grep -r KEY .`). In the sandbox these fail by themselves.
+- **Everywhere, before a git command that prints files from history** (`git show`, `git log -p`, `git diff`, `git grep`, `git cat-file` and the like), if git tracks such a file or ever did. The sandbox can't stop these: git keeps old files in objects of its own.
+- `git-secrets.ts` finds out by reading the names of all files in the commits that branches, tags, stashes and the reflog lead to. That took 0.2 seconds in this repository and 3 in one of 17,000 commits; after that it reads only what is new. After 10 seconds it gives up, and then such a command is asked about without a name.
+- What can't show the file isn't asked about: `git log`, `git diff --stat`, `git show HEAD:src/a.ts`, `git diff -- src`, `git diff -- . ':(exclude).env'`. `ls .env` and `wc .env` neither.
+- As with `read_file`, `--yolo` refuses these, and tells the model how to leave the file out.
+- Here the rules for `bash` count, not those for `read_file`: an `allow` for `git *` includes `git show HEAD:.env`.
+- `git push` runs outside the sandbox after a yes, with the commands next to it if they only read. Not if one of them prints a secret: then all of it stays inside.
 
 **The question shows all of the command.** Control characters are spelled out, since a terminal would hide what stands between them. What doesn't fit on the screen is on more pages. Until all of them were shown, "No" is the only answer, and only a question that fits on one page can be allowed for longer than once.
 
@@ -79,10 +89,12 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 - **The project's own scripts.** `npm run x` is judged by the script's name (`deploy` asks), not by what it does.
 - **Sending data with a plain GET request**, such as a secret in a URL.
 - **File names that are only known once the command runs.** `echo x > "$FILE"` isn't asked about if neither the script nor the environment says what `FILE` is, nor is `xargs sed -i`. Asking would stop much ordinary work. Where the unknown word decides what runs, as in `bash -c "$X"` or `xargs git`, the CLI does ask.
-- **Secrets that `bash` reads.** The model gets what a command prints.
-  - In the sandbox, `cat .env` fails. But **if a secret was ever committed, git still has it**, and `git show HEAD:.env` or `git log -p` prints it: git's objects are files that the sandbox can't tell apart.
-  - **Without a sandbox (Linux, or turned off), `cat .env`, `grep -r KEY .` and `git diff` run without a question,** since they only read. The model is told not to go around a "no", which isn't a guarantee.
-  - The proposed fix, not built: without a sandbox, ask before a reading command that names such a file, or that searches a folder holding one. With or without, ask before `git show`, `git log -p`, `git diff`, `git grep`, `git cat-file` and `git stash show` where the repository tracks such a file or did. A script can still read what it likes without a sandbox, so on Linux only the sandbox of ADR-0017 closes this.
+- **Secrets that a script reads. Without a sandbox (Linux, or turned off), any program the agent may run can read every file that the user can:** `.env`, `~/.ssh`, `~/.aws`. That goes for the project's own tests and scripts, `python3 x.py` and `make`. newcode asks before such a program, because it isn't known to only read, but the question can't say what it will read, and under `--yolo` it runs. Only a sandbox closes this.
+- **Secrets that `bash` prints in ways newcode doesn't know.** By name it knows common commands only. Not covered:
+  - a copy: `cp .env x` asks without a sandbox, but not as a secret, and then `cat x` runs. Under `--yolo` both run
+  - git run by a script or an alias, also in the sandbox, and commits that no branch, tag, stash or reflog entry leads to
+  - a file that was renamed in git: it is known by the names on the list only
+  - a recursive search of a folder with more than 50,000 entries, after those
 - **Secrets in other files,** such as a password in `config.ts`, a copy of `.env` under another name, or `~/.npmrc`. The list goes by name.
 - **The variables of other programs.** `ps` and `/proc` are asked about, but a program can read them in other ways. The user's shell has the same variables.
 - **Edits when `/undo` can't cover them.** Without git installed there are no Checkpoints, and edits still run unasked.
