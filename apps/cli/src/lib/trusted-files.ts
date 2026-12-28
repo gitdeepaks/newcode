@@ -11,7 +11,7 @@ const sessionDigests = new Map<string, string>();
 
 export type TrustedFile = { path: string; scope: "session" | "project" };
 
-/** The texts of a project's file that the user has approved (ADR-0020). */
+/** The texts of a project's file that the user has said yes to (ADR-0020). */
 export function trustedDigests(path: string): string[] {
   return [
     configService.getTrustedFiles(workspace)[path],

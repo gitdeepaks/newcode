@@ -146,12 +146,36 @@ export function PromptTextArea({
       runCommand(choice);
       return;
     }
+    if (parsedPrompt.data.trimStart().startsWith("/")) {
+      void submitUnlessCommand(parsedPrompt.data);
+      return;
+    }
+    submitText(parsedPrompt.data);
+  }
 
+  function submitText(text: string) {
     if (clearOnSubmit) {
       clearPrompt();
     }
+    onSubmitPrompt?.(text);
+  }
 
-    onSubmitPrompt?.(parsedPrompt.data);
+  async function submitUnlessCommand(text: string) {
+    if (isRenderingRef.current) {
+      return;
+    }
+    isRenderingRef.current = true;
+    const choice = await commandMenu.chooseAgain(text);
+    isRenderingRef.current = false;
+    // The user has left this screen, or typed on.
+    if (textareaRef.current?.plainText !== text) {
+      return;
+    }
+    if (choice === null) {
+      submitText(text);
+    } else {
+      runCommand(choice);
+    }
   }
 
   function handleCommandSelect(index: number) {
@@ -164,6 +188,9 @@ export function PromptTextArea({
       runCommand(choice);
     }
   }
+
+  // A second Enter can come while the files are read, or the user is asked.
+  const isRenderingRef = useRef(false);
 
   function runCommand(choice: PromptCommandChoice) {
     switch (choice.kind) {
@@ -187,9 +214,6 @@ export function PromptTextArea({
         });
     }
   }
-
-  // A second Enter can come while the files are read, or the user is asked.
-  const isRenderingRef = useRef(false);
 
   /** On an error, what was typed stays, to be sent again. */
   async function sendCommandFile(name: string, args: string) {

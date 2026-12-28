@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import {
   createUIMessageStream,
   createUIMessageStreamResponse,
@@ -171,7 +172,10 @@ async function runSession({
   sessionRequests: string[];
   /** What was asked for each subagent, and what its session was sent. */
   childRequests: { start: unknown; chat: string[] }[];
+  /** All that reached the server, bodies as they came. */
+  allRequests: string[];
 }> {
+  const allRequests: string[] = [];
   const childRequests: { start: unknown; chat: string[] }[] = [];
   /** `child-0` is the first subagent's session. */
   const childOf = (id: string) =>
@@ -180,6 +184,10 @@ async function runSession({
   const sessionRequests: string[] = [];
   async function logged(request: Request, reply: object, status = 200) {
     const body = await request.text();
+    allRequests.push(body);
+    if (new URL(request.url).pathname.endsWith("/placeholder")) {
+      return Response.json(reply);
+    }
     sessionRequests.push(
       `${request.method} ${new URL(request.url).pathname}${body === "" ? "" : ` ${body}`}`,
     );
@@ -235,7 +243,9 @@ async function runSession({
       },
       "/sessions/:id/subagents": {
         POST: async (request) => {
-          childRequests.push({ start: await request.json(), chat: [] });
+          const start = await request.json();
+          allRequests.push(JSON.stringify(start));
+          childRequests.push({ start, chat: [] });
           return Response.json(
             { id: `child-${childRequests.length - 1}` },
             { status: 201 },
@@ -256,10 +266,14 @@ async function runSession({
           return Response.json({ stored: true });
         },
       },
+      "/chat/:id/placeholder": {
+        POST: (request) => logged(request, { placeholder: "" }),
+      },
       "/chat/:id": {
         POST: async (request) => {
           const child = childOf(request.params.id);
           const body = await request.text();
+          allRequests.push(body);
           const requests =
             child === null ? chatRequests : childRequests[child]?.chat;
           requests?.push(body);
@@ -313,6 +327,7 @@ async function runSession({
       startedSessions,
       sessionRequests,
       childRequests,
+      allRequests,
     };
   } finally {
     await server.stop(true);
@@ -2612,7 +2627,12 @@ async function trustedFiles(): Promise<unknown> {
 test("a project's command is asked about, and until then nothing of it is sent", async () => {
   const text = commandFile("Zebra deploy", "Quagga ship $ARGUMENTS");
   await Bun.write(projectCommand("okapi.md"), text);
-  const { output, exitCode, chatRequests, sessionRequests } = await runSession({
+  // As a cloned repository is: its tree is then what git tracks.
+  Bun.spawnSync(["git", "init", "-q"], {
+    cwd: workspace,
+    env: withoutGitEnv(),
+  });
+  const { output, exitCode, chatRequests, allRequests } = await runSession({
     prompt: "Go",
     replies: [says("Ready"), says("Still here", "reply 2")],
     steps: [
@@ -2630,10 +2650,147 @@ test("a project's command is asked about, and until then nothing of it is sent",
   expect(exitCode).toBe(0);
   expect(output).toContain(".newcode/commands/okapi.md");
   expect(chatRequests).toHaveLength(2);
-  expect(JSON.stringify([chatRequests, sessionRequests])).not.toMatch(
-    /okapi|zebra|quagga/i,
-  );
+  // Two replies, the session's name and the suggested prompts.
+  expect(allRequests.length).toBeGreaterThan(3);
+  expect(allRequests.join("\n")).not.toMatch(/okapi|zebra|quagga/i);
   expect(await trustedFiles()).toBeUndefined();
+}, 30_000);
+
+const okapi = () =>
+  Bun.write(
+    projectCommand("okapi.md"),
+    commandFile("Zebra deploy", "Quagga ship"),
+  );
+
+/** Creates a file once the app has shown a step. */
+async function onceTouched(marker: string, work: () => Promise<unknown>) {
+  while (!(await Bun.file(marker).exists())) {
+    await Bun.sleep(5);
+  }
+  await work();
+}
+
+test.each<
+  [
+    string,
+    {
+      before?: () => Promise<unknown>;
+      meanwhile?: () => Promise<unknown>;
+      /** To let the look once a second see it. */
+      waitMs?: number;
+      says: string;
+    },
+  ]
+>([
+  [
+    "was added after its name was typed",
+    { meanwhile: okapi, says: "Quagga ship" },
+  ],
+  [
+    "is one too many to be read",
+    {
+      before: async () => {
+        await okapi();
+        for (let count = 0; count < 50; count += 1) {
+          await Bun.write(
+            projectCommand(`a${count}.md`),
+            commandFile("Other", "Other"),
+          );
+        }
+      },
+      says: "more than 50 files",
+    },
+  ],
+  [
+    "is behind a link out of the project",
+    {
+      before: async () => {
+        await Bun.write(
+          join(sandbox, "elsewhere/okapi.md"),
+          commandFile("Zebra", "Quagga"),
+        );
+        await mkdir(join(workspace, ".newcode"));
+        await symlink(
+          join(sandbox, "elsewhere"),
+          join(workspace, ".newcode/commands"),
+        );
+      },
+      says: "leads out",
+    },
+  ],
+  [
+    "was broken, and is gone",
+    {
+      before: () => Bun.write(projectCommand("okapi.md"), "no fields"),
+      meanwhile: () => rm(projectCommand("okapi.md")),
+      waitMs: 2_500,
+      says: "is gone",
+    },
+  ],
+])(
+  "the name of a command isn't sent as text when its file %s",
+  async (_name, { before, meanwhile, waitMs = 60, says: expected }) => {
+    await before?.();
+    const marker = join(sandbox, "typed");
+    const changed =
+      meanwhile === undefined ? undefined : onceTouched(marker, meanwhile);
+    const { output, exitCode, chatRequests, allRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready"), says("Sent as text", "reply 2")],
+      steps: [
+        { until: "Ready", input: "/okapi prod", enters: 0 },
+        { until: "/okapi prod", touch: marker, waitMs, keys: ["enter"] },
+        { until: expected },
+      ],
+    });
+    await changed;
+
+    expect(flat(output)).toContain(expected);
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(allRequests.join("\n")).not.toMatch(/okapi|zebra|quagga/i);
+  },
+  30_000,
+);
+
+test("text that only begins like a command is still a message", async () => {
+  const { exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready"), says("Looked at it", "reply 2")],
+    steps: [
+      { until: "Ready", input: "/etc/hosts looks odd" },
+      { until: "Looked at it" },
+    ],
+  });
+  expect(exitCode).toBe(0);
+  expect(userTexts(chatRequests[1])).toEqual(["Go", "/etc/hosts looks odd"]);
+}, 30_000);
+
+test("a repository can't bring its own yes", async () => {
+  await okapi();
+  const digest = new Bun.CryptoHasher("sha256")
+    .update(commandFile("Zebra deploy", "Quagga ship"))
+    .digest("hex");
+  const config = JSON.stringify({
+    trustedFiles: { ".newcode/commands/okapi.md": digest },
+    projects: {
+      [workspace]: { trustedFiles: { ".newcode/commands/okapi.md": digest } },
+    },
+  });
+  for (const file of ["newcode.json", "config.json", ".newcode/config.json"]) {
+    await Bun.write(join(workspace, file), config);
+  }
+  const { exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [says("Ready")],
+    steps: [
+      { until: "Ready", input: "/okapi" },
+      { until: "Always", keys: ["escape"] },
+      { until: "│ /okapi", gone: "Always" },
+    ],
+  });
+  expect(exitCode).toBe(0);
+  expect(chatRequests).toHaveLength(1);
 }, 30_000);
 
 test("an approved command is remembered in the user's config, and asked about once it changes", async () => {

@@ -35,7 +35,7 @@ This changes the sprint plan in one name: it had `mode: primary|subagent`. In ne
 - The question shows the whole file, its tools, its model, its limits and each command it runs. It works like the permission question: nothing selected, hidden characters spelled out, and no yes before every page was shown. **In menus, lists, the status line and errors, a file's name and description are shown without control characters and escape sequences**, so they can't move the cursor or draw over the screen. The description a model gets is cleaned the same way. The answers are "Always, as it is now", "This session" and "No".
 - "Always" saves a hash of the file's bytes in the user's `config.json`, under the Workspace, as the answer for Checks is (ADR-0015). A changed file is marked "changed" and asked about again.
 - **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use. In code, what builds a message takes only a `TrustedCommand`, which only `allowCommand` makes.
-- `--yolo` doesn't trust files. It means "don't ask about commands", and here a stranger writes the prompt. So a project's file that wasn't approved before is refused.
+- `--yolo` doesn't trust files. It means "don't ask about commands", and here a stranger writes the prompt. So a project's file without an earlier yes is refused.
 - **Trust is about what newcode sends by itself.** The agent's tools can read such a file as they can any other in the project; what they return is data. Closing them would keep the agent from helping with one.
 - A yes doesn't cover what the file points to: a script it runs, or a file it includes. ADR-0015 has the same gap.
 
@@ -149,7 +149,8 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 - Reading again when a message is sent is what makes it right. The look each second only keeps the lists fresh.
 - **A Turn keeps the definition it started with**, for all its requests, Fix Rounds and Subagents. A change counts from the next message.
 - What is wrong is said once, and only if it is still so at the next look.
-- **A command whose file is gone isn't sent as text.** The names that were listed are remembered until newcode closes.
+- **The name of a command isn't sent as text** when its file is gone, broken, one too many, or behind a refused link. The names that were seen are remembered until newcode closes, and text like `/name` is checked against the files as they are at that moment. The tree of the project that goes with a message leaves out the files too, where a link puts them in sight.
+- **A page counts as seen only in the terminal's size of that moment.** After a change of size the pages start over, since they hold other lines. Lines are measured the way OpenTUI draws them: it draws some symbols wider than others count them, and cuts off the rest of the line.
 - An invalid file is listed with its error and can't be used. The last good version isn't used in its place, since the user would see one text and run another. A half-written file fixes itself at the next look.
 - **If the selected agent's file is deleted or breaks, its base Mode takes its place**, and a toast says so. So a read-only agent falls back to plan and never to build. A message that was being sent stays in the prompt.
 

@@ -128,7 +128,7 @@ export function TrustDialog({
         <text height={1} flexShrink={0} wrapMode="none">
           <strong>{command.path}</strong>
           <span fg={theme.warn}>
-            {trust === "changed" ? "  changed since you approved it" : ""}
+            {trust === "changed" ? "  changed since you said yes" : ""}
           </span>
         </text>
         <box flexDirection="column" flexShrink={0}>

@@ -14,7 +14,7 @@ import { type ThemeName, themeNames } from "./theme-names";
 
 const projectSchema = z.looseObject({
   checks: checksRuleSchema.optional().catch(undefined),
-  /** SHA-256 of the project's files that the user approved, by path. */
+  /** SHA-256 of the project's files that the user said yes to, by path. */
   trustedFiles: z.record(z.string(), z.string()).optional().catch(undefined),
 });
 

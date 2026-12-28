@@ -67,7 +67,11 @@ async function open(text: string) {
     );
     await screen.renderOnce();
   }
-  return { answers, press, frame: () => screen.captureCharFrame() };
+  async function resize(width: number, height: number) {
+    act(() => screen.resize(width, height));
+    await screen.renderOnce();
+  }
+  return { answers, press, resize, frame: () => screen.captureCharFrame() };
 }
 
 test("shows all of the file, with nothing selected", async () => {
@@ -126,4 +130,54 @@ test("no yes before the last page was shown", async () => {
   await again.press("down");
   await again.press("enter");
   expect(again.answers).toEqual(["always"]);
+});
+
+test.each([
+  ["higher", 100, 45],
+  ["wider", 160, 30],
+  ["narrower", 60, 30],
+])(
+  "a terminal made %s doesn't skip pages that weren't shown",
+  async (_name, width, height) => {
+    const lines = Array.from({ length: 60 }, (_, index) => `line ${index};`);
+    const { press, resize, frame } = await open(lines.join("\n"));
+    const seen = new Set<string>();
+    const look = () => {
+      for (const line of lines) {
+        if (frame().includes(line)) {
+          seen.add(line);
+        }
+      }
+    };
+    look();
+    for (let page = 0; page < 3; page += 1) {
+      await press("right");
+      look();
+    }
+    await resize(width, height);
+    look();
+    for (let page = 0; page < 30 && !frame().includes("Always"); page += 1) {
+      await press("right");
+      look();
+    }
+    expect(frame()).toContain("Always");
+    expect(seen.size).toBe(60);
+  },
+);
+
+// Attack 6: OpenTUI draws these wider than most programs count them, and what
+// doesn't fit on a line is cut off.
+test.each([
+  ["\u{1fa60}", 37],
+  ["\u{1f0ef}", 37],
+  ["a\u0a01\u0d41", 20],
+])("no text is lost behind %s", async (symbol, times) => {
+  const { frame } = await open(
+    `${symbol.repeat(times)}First run: npm run postreview`,
+  );
+  const shown = frame()
+    .split("\n")
+    .map((line) => line.replaceAll(/[│┃║]/g, "").trim())
+    .join("");
+  expect(shown.replaceAll(/\s/g, "")).toContain("Firstrun:npmrunpostreview");
 });

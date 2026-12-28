@@ -71,7 +71,15 @@ const fieldsSchema = z.strictObject({
     .pipe(z.string().min(1).max(MAX_DESCRIPTION_CHARS)),
 });
 
-type Loaded = { commands: LoadedCommand[]; problems: FileProblem[] };
+/** A file that isn't read because of its folder: too many, or outside. */
+type UnreadFile = { name: string; problem: FileProblem };
+
+type Loaded = {
+  commands: LoadedCommand[];
+  problems: FileProblem[];
+  /** Listed too, so that a typed name isn't taken for text and sent. */
+  unread: UnreadFile[];
+};
 
 /**
  * The slash commands from Command Files: the user's, then the project's, each
@@ -80,6 +88,8 @@ type Loaded = { commands: LoadedCommand[]; problems: FileProblem[] };
  *
  * No two have the same name: a built-in's can't be taken, nor the user's by a
  * project. A project's file still needs the user's yes: see `allowCommand`.
+ * `unread` has the names of files that weren't looked into, which belong to a
+ * problem with their folder.
  */
 export async function loadCommands({
   userDir,
@@ -104,10 +114,11 @@ export async function loadCommands({
   );
   const users =
     userDir === null
-      ? { commands: [], problems: [], names: [] }
+      ? { commands: [], problems: [], unread: [], names: [] }
       : await loadFolder({ source: "user", base: userDir, taken: builtIn });
   if (workspaceRoot === null) {
-    return { commands: users.commands, problems: users.problems };
+    const { names: _names, ...loaded } = users;
+    return loaded;
   }
   // Also those of files that can't be used: a name must not change its
   // meaning while the user's file is half written.
@@ -126,6 +137,7 @@ export async function loadCommands({
   return {
     commands: [...users.commands, ...project.commands],
     problems: [...users.problems, ...project.problems],
+    unread: [...users.unread, ...project.unread],
   };
 }
 
@@ -148,8 +160,8 @@ async function loadFolder({
   const shownPath = (file: string) =>
     source === "user" ? file : `${PROJECT_COMMANDS}/${file}`;
   // The YAML parser's message and field names come from the file too.
-  const addProblem = (file: string | null, { kind, message }: Problem) =>
-    problems.push({
+  function addProblem(file: string | null, { kind, message }: Problem) {
+    const problem: FileProblem = {
       file: plainLine(file ?? COMMANDS_FOLDER),
       source,
       path:
@@ -160,12 +172,23 @@ async function loadFolder({
             : PROJECT_COMMANDS,
       kind,
       message: plainLine(message),
-    });
+    };
+    problems.push(problem);
+    return problem;
+  }
+  const leaveOut = (files: readonly string[], problem: FileProblem) =>
+    files.map((file) => ({ name: nameOf(file), problem }));
 
   const listed = await listFiles(source, base, folder);
   if ("kind" in listed) {
-    addProblem(null, listed);
-    return { commands, problems, names: [] };
+    const problem = addProblem(null, listed);
+    const files = await commandFilesIn(folder).catch(() => []);
+    return {
+      commands,
+      problems,
+      unread: leaveOut(files, problem),
+      names: files.map(nameOf),
+    };
   }
   const files = listed.names.slice(0, MAX_FILES);
   const loaded = await Promise.all(
@@ -188,14 +211,22 @@ async function loadFolder({
       commands.push(result);
     }
   }
-  if (listed.names.length > MAX_FILES) {
-    addProblem(null, {
-      kind: "too_many",
-      message: `It holds more than ${MAX_FILES} files, so the last ${listed.names.length - MAX_FILES} by name aren't read.`,
-    });
-  }
-  return { commands, problems, names: listed.names.map(nameOf) };
+  const rest = listed.names.slice(MAX_FILES);
+  const unread =
+    rest.length === 0
+      ? []
+      : leaveOut(
+          rest,
+          addProblem(null, {
+            kind: "too_many",
+            message: `It holds more than ${MAX_FILES} files, so the last ${rest.length} by name aren't read.`,
+          }),
+        );
+  return { commands, problems, unread, names: listed.names.map(nameOf) };
 }
+
+const commandFilesIn = async (folder: string) =>
+  (await readdir(folder)).filter(isCommandFile).sort();
 
 const nameOf = (file: string) => file.slice(0, -".md".length);
 
@@ -218,8 +249,10 @@ async function listFiles(
         message: "It is a link that leads out of the project.",
       };
     }
-    const names = (await readdir(folder)).filter(isCommandFile).sort();
-    return { root: isInside ? base : folder, names };
+    return {
+      root: isInside ? base : folder,
+      names: await commandFilesIn(folder),
+    };
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : null;
     const isMissing = code === "ENOENT" || code === "ENOTDIR";

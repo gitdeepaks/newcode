@@ -158,6 +158,8 @@ export type ListedCommand = LoadedCommand & { trust: CommandTrust };
 export type CommandFiles = {
   commands: readonly ListedCommand[];
   problems: readonly FileProblem[];
+  /** Files that aren't read because of their folder. */
+  unread: readonly { name: string; problem: FileProblem }[];
   /** Names that this run of newcode has listed, and that are gone. */
   gone: readonly string[];
 };
@@ -222,7 +224,7 @@ export function chooseItem(item: PromptMenuItem): PromptCommandChoice {
 /** A command typed with its arguments. Null for a message. */
 export function chooseTyped(
   input: string,
-  { commands, problems, gone }: CommandFiles,
+  { commands, problems, unread, gone }: CommandFiles,
 ): PromptCommandChoice | null {
   const command = parsePromptCommand(input);
   if (command !== null) {
@@ -232,11 +234,13 @@ export function chooseTyped(
   if (commands.some((each) => each.name === name) && name !== undefined) {
     return { kind: "file", name, args: args.trim() };
   }
-  const problem = problems.find(({ file }) => file === `${name}.md`);
+  const problem =
+    problems.find(({ file }) => file === `${name}.md`) ??
+    unread.find((file) => file.name === name)?.problem;
   if (problem !== undefined) {
     return { kind: "problem", problem };
   }
-  // Not a message: the model would be sent a name that nobody approved.
+  // Not a message: the model would be sent a name that nobody said yes to.
   return name !== undefined && gone.includes(name)
     ? { kind: "gone", name }
     : null;

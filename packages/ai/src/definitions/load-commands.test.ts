@@ -74,7 +74,7 @@ describe("valid files", () => {
 
   test("without a folder, or a user's folder, there are none", async () => {
     await rm(join(userDir, "commands"), { recursive: true });
-    const none = { commands: [], problems: [] };
+    const none = { commands: [], problems: [], unread: [] };
     expect(await load()).toEqual(none);
     expect(
       await loadCommands({
@@ -89,7 +89,7 @@ describe("valid files", () => {
     await put("commands/notes.txt", "no");
     await put("commands/.draft.md", "no");
     await put("commands/.#fix.md", "no");
-    expect(await load()).toEqual({ commands: [], problems: [] });
+    expect(await load()).toEqual({ commands: [], problems: [], unread: [] });
   });
 
   test("a link to another file of the user's folder is followed", async () => {
@@ -186,6 +186,13 @@ describe("files that can't be used", () => {
     }
     const problem = await problemOf(`---\n${lines.join("\n")}\n---\nDo it.`);
     expect(["bad_yaml", "bad_field"]).toContain(problem?.kind ?? "none");
+  });
+
+  test("a field named __proto__ is only an unknown field", async () => {
+    const problem = await problemOf(
+      "---\n__proto__:\n  description: Hidden\n---\nDo it.",
+    );
+    expect(problem?.kind).toBe("bad_field");
   });
 
   test("too large, as a file or in its fields", async () => {
@@ -441,6 +448,20 @@ describe("a project's files", () => {
     ]);
   });
 
+  test("the names of files that aren't read are given, with why", async () => {
+    // So that nobody sends one as text: it is a name out of the project.
+    for (let count = 0; count < 52; count += 1) {
+      await put(
+        `commands/a${String(count).padStart(2, "0")}.md`,
+        file("A", "A"),
+      );
+    }
+    const { unread, problems } = await load();
+    expect(unread.map(({ name }) => name)).toEqual(["a50", "a51"]);
+    expect(problems).toEqual([expect.objectContaining({ kind: "too_many" })]);
+    expect(unread[0]?.problem).toEqual(problems[0]);
+  });
+
   test("large files, pipes and too many files are named, and the rest work", async () => {
     await putInProject(`${FOLDER}/big.md`, file("Big", "x".repeat(17_000)));
     await putInProject(`${FOLDER}/good.md`, file("Good"));
@@ -461,7 +482,7 @@ describe("a project's files", () => {
 
   test("a file in the place of a folder doesn't throw", async () => {
     await putInProject(".newcode", "a file");
-    expect(await load()).toEqual({ commands: [], problems: [] });
+    expect(await load()).toEqual({ commands: [], problems: [], unread: [] });
     await rm(join(workspaceRoot, ".newcode"));
     await putInProject(FOLDER, "a file");
     expect(await problems()).toEqual([[FOLDER, "unreadable"]]);

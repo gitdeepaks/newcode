@@ -27,10 +27,11 @@ const problem = (file: string, message: string) => ({
   message,
 });
 
-const NONE = { commands: [], problems: [], gone: [] };
+const NONE = { commands: [], problems: [], unread: [], gone: [] };
 const FILES = {
   commands: [command("exp", "Mine"), command("log", "Write the log")],
   problems: [problem("lost.md", "No text."), problem("commands", "Too many.")],
+  unread: [{ name: "last", problem: problem("commands", "Too many.") }],
   gone: ["old"],
 };
 
@@ -137,6 +138,12 @@ test("a project's /log doesn't come before /login (ADR-0020)", () => {
     "/logout",
     "/log",
   ]);
+});
+
+test("the name of a file that isn't read isn't sent as text", () => {
+  expect(chooseTyped("/last now", FILES)).toMatchObject({
+    kind: "problem",
+  });
 });
 
 test("a command whose file is gone isn't sent as text", () => {

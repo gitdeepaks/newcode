@@ -17,7 +17,12 @@ import { workspaceRoot } from "./workspace-root";
 const NAMED_PROBLEMS = 3;
 const LOOK_EVERY_MS = 1000;
 
-let current: CommandFiles = { commands: [], problems: [], gone: [] };
+let current: CommandFiles = {
+  commands: [],
+  problems: [],
+  unread: [],
+  gone: [],
+};
 /** Every name that was listed. */
 const seenNames = new Set<string>();
 /** Problems that the user was told of, as long as they last. */
@@ -51,24 +56,29 @@ export function watchCommandFiles(): () => void {
 export async function refreshCommandFiles(): Promise<CommandFiles> {
   reads += 1;
   const read = reads;
-  const { commands, problems } = await loadCommands({
+  const { commands, problems, unread } = await loadCommands({
     userDir: getConfigRoot(),
     workspaceRoot,
     builtInNames,
   });
-  for (const { name } of commands) {
-    seenNames.add(name);
-  }
   const listed = new Set([
     ...commands.map(({ name }) => name),
-    ...problems.map(({ file }) => file.replace(/\.md$/, "")),
+    // One without `.md` is about the folder.
+    ...problems.flatMap(({ file }) =>
+      file.endsWith(".md") ? [file.slice(0, -".md".length)] : [],
+    ),
+    ...unread.map(({ name }) => name),
   ]);
+  for (const name of listed) {
+    seenNames.add(name);
+  }
   const files: CommandFiles = {
     commands: commands.map((command) => ({
       ...command,
       trust: trustOf(command, trustedDigests(command.path)),
     })),
     problems,
+    unread,
     gone: [...seenNames].filter((name) => !listed.has(name)),
   };
   // A later read has newer files. This one's caller still gets its own.
@@ -155,7 +165,7 @@ export async function renderCommandFile(
       ? "refused"
       : {
           ok: false,
-          message: `You haven't approved ${command.path} as it is now, and with --yolo newcode doesn't ask. Start it without --yolo to read the file and approve it.`,
+          message: `You haven't said yes to ${command.path} as it is now, and with --yolo newcode doesn't ask. Start it without --yolo to read the file and answer.`,
         };
   }
   if (allowed.answer !== null) {

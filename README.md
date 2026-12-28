@@ -149,7 +149,7 @@ Use the words from @GLOSSARY.md.
 - The question shows the whole file. Characters that a terminal hides are spelled out, such as `\u{200b}`. Until you say yes, newcode sends nothing of the file: not its name, its description or its text.
 - "Always" holds for that text in this project, and is saved in your own `config.json`. When the file changes, newcode asks again. `/permissions` takes a yes back.
 - Your yes doesn't cover the files that an `@path` includes: they are read each time.
-- With `--yolo` newcode doesn't ask, so it refuses a project's command that you haven't approved.
+- With `--yolo` newcode doesn't ask, so it refuses a project's command that you haven't said yes to.
 - A file that is a link out of the project isn't used.
 - A project's file is still a file: the agent can read it with its tools, as it can any other in the project.
 

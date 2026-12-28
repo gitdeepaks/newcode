@@ -3,6 +3,7 @@ import type { PermissionAnswer, PermissionRequest } from "newcode-ai/client";
 import { useEffect, useRef, useState } from "react";
 import { usePages } from "../hooks/use-pages";
 import { oneLine } from "../lib/one-line";
+import { textWidth } from "../lib/text-width";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
 import { wrapText } from "../lib/wrap-text";
@@ -54,7 +55,7 @@ function linesOf(
 ): Line[] {
   const lines = questions.flatMap(({ text, reason }): Line[] => {
     const command = oneLine(text, Number.POSITIVE_INFINITY);
-    const isShort = Bun.stringWidth(`${command}  ${reason}`) <= width;
+    const isShort = textWidth(`${command}  ${reason}`) <= width;
     return isShort
       ? [{ command, reason: `  ${reason}` }]
       : [

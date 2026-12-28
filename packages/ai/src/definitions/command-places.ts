@@ -33,6 +33,18 @@ export function commandPlaces({
   return [...users, placeAt(path.join(root, PROJECT_COMMANDS), false)];
 }
 
+/** Whether a file, by its real path, is a Command File of one of these. */
+export function isInPlace(
+  places: readonly CommandPlace[],
+  realFile: string,
+): boolean {
+  return places.some(
+    ({ folder, linked }) =>
+      linked.includes(realFile) ||
+      (path.dirname(realFile) === folder && isCommandFile(realFile)),
+  );
+}
+
 function placeAt(named: string, isUsers: boolean): CommandPlace {
   const folder = realPathOf(named);
   return { isUsers, folder, linked: linksIn(folder) };
@@ -50,5 +62,6 @@ function linksIn(folder: string): string[] {
   }
 }
 
-export const isCommandFile = (name: string) =>
-  name.endsWith(".md") && !name.startsWith(".");
+/** By its name or its path. */
+export const isCommandFile = (file: string) =>
+  file.endsWith(".md") && !path.basename(file).startsWith(".");
