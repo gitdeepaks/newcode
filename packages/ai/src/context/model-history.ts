@@ -46,13 +46,17 @@ export async function toModelHistory(
   const anchors: HistoryAnchor[] = [];
   let previous: Addressee | null = null;
   const conversation = messages.filter(({ role }) => role !== "system");
+  const hasAgents =
+    agent !== null ||
+    conversation.some(({ metadata }) => metadata?.agent !== undefined);
   for (const [index, message] of conversation.entries()) {
     const from: Addressee | null = previous;
-    previous = addresseeOf(
-      previous,
-      modes.get(message.id),
-      agentOf(message, conversation[index + 1], agent),
-    );
+    const messageAgent = agentOf(message, conversation[index + 1], agent);
+    // A reply that was stopped doesn't say who wrote it. Where that can have
+    // been an agent from a file, its mode alone would be told wrongly.
+    if (messageAgent !== undefined || !hasAgents) {
+      previous = addresseeOf(previous, modes.get(message.id), messageAgent);
+    }
     const note =
       message.role === "user" && from !== null && previous !== null
         ? changeNote(from, previous)

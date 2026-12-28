@@ -1,5 +1,7 @@
 import {
   type AgentDefinition,
+  agentModel,
+  type CodingModelId,
   type CustomAgent,
   getModeConfig,
   type Mode,
@@ -27,6 +29,15 @@ export function agentForRequest({ file }: TrustedAgent): CustomAgent {
     definition: file.definition,
   };
 }
+
+/** The model it works with, given the user's. */
+export const modelOf = (
+  { trusted }: TurnAgent,
+  usersModelId: CodingModelId,
+): CodingModelId =>
+  trusted === null
+    ? usersModelId
+    : agentModel(agentForRequest(trusted), usersModelId).modelId;
 
 /** Whether it can run commands, and so a slash command's too. */
 export function hasBash(agent: TurnAgent): boolean {

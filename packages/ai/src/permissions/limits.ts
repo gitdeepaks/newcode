@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { filesChangedBy } from "../checkpoints/tool-files";
+import { isInside, writeTargets } from "../checkpoints/tool-files";
 import type { AgentLimits } from "../definitions/agent-definition";
 import { plainLine } from "../definitions/plain-line";
 import { evaluatePermission } from "./evaluate";
@@ -50,12 +50,11 @@ export function withLimits(
     if (paths === undefined) {
       return null;
     }
-    // The name fits; so must the file that it leads to.
-    const changed = filesChangedBy(root, tool, input);
-    return (
-      changed?.files.find((file) => !paths.some((glob) => glob.match(file))) ??
-      null
+    // The name fits; so must the file that it leads to, in the project.
+    const outOfBounds = writeTargets(root, tool, input)?.find(
+      (file) => !isInside(file) || !paths.some((glob) => glob.match(file)),
     );
+    return outOfBounds ?? null;
   }
 
   return {

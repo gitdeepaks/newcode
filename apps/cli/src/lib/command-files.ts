@@ -51,10 +51,10 @@ export async function trustCommandFile(
   | { ok: false; message: string }
   | "refused"
 > {
-  const { items, problems } = await commandFiles.refresh();
-  const command = items.find((each) => each.name === name);
+  const files = await commandFiles.refresh();
+  const command = files.items.find((each) => each.name === name);
   if (command === undefined) {
-    return { ok: false, message: whyMissing(name, problems) };
+    return { ok: false, message: whyMissing(name, files) };
   }
   const allowed = await allowFile<LoadedCommand>(command, {
     digests: trustedDigests(command.path),

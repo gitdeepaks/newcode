@@ -161,13 +161,27 @@ export function createWatchedFiles<File extends LoadedFile>({
 export const describeProblem = ({ path, message }: FileProblem) =>
   `${path}: ${message}`;
 
-/** What is wrong with a file that `refresh` didn't list, or that it is gone. */
-export function whyMissing(name: string, problems: readonly FileProblem[]) {
-  const problem = problems.find(({ file }) => file === `${name}.md`);
-  return problem === undefined
+/** Why `refresh` didn't list a file. */
+export function whyMissing(
+  name: string,
+  { problems, unread, gone }: Omit<Files<unknown>, "items">,
+) {
+  const problem = problemOf(name, { problems, unread });
+  if (problem !== undefined) {
+    return describeProblem(problem);
+  }
+  return gone.includes(name)
     ? `${name}.md is gone.`
-    : describeProblem(problem);
+    : `There is no file ${name}.md.`;
 }
+
+/** What is wrong with a file, or with its folder. */
+export const problemOf = (
+  name: string,
+  { problems, unread }: Pick<Files<unknown>, "problems" | "unread">,
+): FileProblem | undefined =>
+  problems.find(({ file }) => file === `${name}.md`) ??
+  unread.find((file) => file.name === name)?.problem;
 
 /** Under `--yolo` nobody is asked (ADR-0020). */
 export const nobodyToAsk = (path: string) =>

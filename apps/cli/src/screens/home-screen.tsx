@@ -3,10 +3,11 @@ import { DEFAULT_MODE, FRESH_CONTEXT_TOKENS } from "newcode-ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PromptTextArea } from "../components/prompt-text-area";
 
-import { toRoute, useAgents } from "../hooks/use-agents";
+import { useAgents } from "../hooks/use-agents";
 import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useStartSession } from "../hooks/use-start-session";
+import { toRoute } from "../lib/agent-choice";
 import { type AuthSession, authConfigService } from "../lib/auth/auth-config";
 import { getValidAuthSession } from "../lib/auth/oauth";
 import type { CommandRun } from "../lib/command-files";

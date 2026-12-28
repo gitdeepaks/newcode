@@ -3,6 +3,7 @@ import {
   baseModeOf,
   type CodingModelId,
   getCodingModel,
+  getModeConfig,
   type Mode,
   modeRegistry,
 } from "newcode-ai";
@@ -11,6 +12,7 @@ import { createElement, useEffect, useRef, useState } from "react";
 import { AgentsDialog } from "../components/agents-dialog";
 import { useDialog } from "../components/dialog";
 import { toast } from "../components/toast";
+import { type AgentChoice, choiceOf, isMain } from "../lib/agent-choice";
 import { agentFiles } from "../lib/definition-files";
 import { trustedDigests, trustFile } from "../lib/trusted-files";
 import { definitionOf, type TurnAgent } from "../lib/turn-agent";
@@ -19,13 +21,6 @@ import { useTrustQuestion } from "./use-trust-question";
 
 /** A file is gone for a moment while git or an editor writes it again. */
 const GONE_AFTER_MS = 1500;
-
-/** What the user selected: a Mode, or an agent from a file by its name. */
-export type AgentChoice = {
-  /** With a name, the Mode that takes the agent's place if its file goes. */
-  mode: Mode;
-  name: string | null;
-};
 
 /** The selected agent, for the screen. Nothing of it may be sent. */
 export type SelectedAgent = {
@@ -64,7 +59,7 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
     const { mode } = choiceRef.current;
     select({ mode, name: null });
     toast.warning(`The agent ${name} can't be used`, {
-      description: `${why} ${labelOf(mode)} mode takes its place.`,
+      description: `${why} ${getModeConfig(mode).label} mode takes its place.`,
       duration: 9000,
     });
   }
@@ -78,13 +73,13 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
     const timer = setTimeout(checkAgain, GONE_AFTER_MS);
     async function checkAgain() {
       const { name } = choiceRef.current;
-      const { items, problems } = await agentFiles.refresh();
+      const files = await agentFiles.refresh();
       if (
         name !== null &&
         name === choiceRef.current.name &&
-        !items.some(isNamed(name))
+        !files.items.some(isNamed(name))
       ) {
-        fallBack(name, whyMissing(name, problems));
+        fallBack(name, whyMissing(name, files));
       }
     }
     return () => clearTimeout(timer);
@@ -122,17 +117,15 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
   }
 
   async function takeFile(name: string): Promise<TurnAgent | null> {
-    const { items, problems } = await agentFiles.refresh();
-    const agent = items.find(isNamed(name));
+    const files = await agentFiles.refresh();
+    const agent = files.items.find(isNamed(name));
     if (agent === undefined) {
-      const why = whyMissing(name, problems);
+      const why = whyMissing(name, files);
       if (choiceRef.current.name === name) {
         fallBack(name, why);
       } else {
         toast.error(`There is no agent ${name} to work with`, {
-          description: problems.some(({ file }) => file === `${name}.md`)
-            ? why
-            : "No agent file has that name.",
+          description: why,
           duration: 9000,
         });
       }
@@ -205,32 +198,15 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
   };
 }
 
-/** For the screen that the route leads to. */
-export const toRoute = ({ mode, name }: AgentChoice) => ({
-  mode,
-  ...(name === null ? {} : { agent: name }),
-});
-
 const isNamed =
   (name: string | null) =>
   ({ definition }: LoadedAgent) =>
     definition.name === name;
 
-export const isMain = ({ definition }: LoadedAgent) =>
-  definition.use !== "subagent";
-
-export const choiceOf = ({ definition }: LoadedAgent): AgentChoice => ({
-  mode: baseModeOf(definition.tools),
-  name: definition.name,
-});
-
 const choices = (agents: readonly LoadedAgent[]): AgentChoice[] => [
   ...modeRegistry.map(({ name }) => ({ mode: name, name: null })),
   ...agents.filter(isMain).map(choiceOf),
 ];
-
-const labelOf = (mode: Mode) =>
-  modeRegistry.find(({ name }) => name === mode)?.label;
 
 function toSelected(
   { mode, name }: AgentChoice,

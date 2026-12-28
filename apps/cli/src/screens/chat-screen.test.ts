@@ -3588,6 +3588,25 @@ describe("agents from files (ADR-0020)", () => {
     expect(await Bun.file(join(workspace, "made")).exists()).toBe(false);
   }, 30_000);
 
+  test("a first message comes back if its agent isn't allowed", async () => {
+    await okapi();
+    const { output, exitCode, chatRequests } = await runSession({
+      opensAfterMs: 1_500,
+      prompt: null,
+      replies: [],
+      steps: [
+        { until: "Press Enter to open", input: "Fix the login" },
+        // The user looks at another agent while the chat opens.
+        { until: "Send a message", keys: tab(2) },
+        { until: "Always", keys: ["escape"] },
+        { until: "│ Fix the login", gone: "Always" },
+      ],
+    });
+    expect(output).toContain("okapi (new)");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toEqual([]);
+  }, 30_000);
+
   test("--yolo refuses one that wasn't approved", async () => {
     await okapi();
     const { output, exitCode, chatRequests } = await runSession({
@@ -3609,7 +3628,7 @@ describe("agents from files (ADR-0020)", () => {
     await Bun.write(ownAgent("mine.md"), agentFile("Mine", "Read only."));
     await Bun.write(
       projectAgent("helper.md"),
-      agentFile("Helps", "Help.", "use: subagent"),
+      agentFile('"He\\e[2Jlps"', "Help.", "use: subagent"),
     );
     // Attack 7: a name that would draw over the terminal.
     await Bun.write(projectAgent("b\u001b[2Jad.md"), "x");
@@ -3625,8 +3644,9 @@ describe("agents from files (ADR-0020)", () => {
       ],
     });
     expect(output).toContain("Can't be used");
-    expect(output).toContain("helper");
-    expect(output).not.toContain("\u001b[2J");
+    expect(output).toMatch(/helper.*Helps/);
+    expect(output).toMatch(/ bad\.md/);
+    expect(output).not.toContain("[2J");
     expect(exitCode).toBe(0);
     expect(askedFor(chatRequests)).toEqual(["build", "mine"]);
   }, 30_000);

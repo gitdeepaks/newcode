@@ -1,6 +1,6 @@
 import type { FileProblem, LoadedCommand } from "newcode-ai/client";
 import { TRUST_MARKS } from "./trusted-files";
-import type { Files } from "./watched-files";
+import { type Files, problemOf } from "./watched-files";
 
 type PromptCommandDefinition = {
   name: string;
@@ -220,8 +220,7 @@ export function chooseTyped(
     return { kind: "file", name, args: args.trim() };
   }
   const problem =
-    problems.find(({ file }) => file === `${name}.md`) ??
-    unread.find((file) => file.name === name)?.problem;
+    name === undefined ? undefined : problemOf(name, { problems, unread });
   if (problem !== undefined) {
     return { kind: "problem", problem };
   }

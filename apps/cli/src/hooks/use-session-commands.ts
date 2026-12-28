@@ -5,12 +5,12 @@ import { useDialog } from "../components/dialog";
 import { SearchListDialog } from "../components/search-list-dialog";
 import { TextInputDialog } from "../components/text-input-dialog";
 import { toast } from "../components/toast";
+import { type AgentChoice, toRoute } from "../lib/agent-choice";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { exportSession } from "../lib/session-export";
 import { fetchSessionTitle, forkSession, renameSession } from "../lib/sessions";
 import { workspaceRoot } from "../lib/workspace-root";
 import type { ChatLocationState } from "../routes/state";
-import { type AgentChoice, toRoute } from "./use-agents";
 
 /** `/rename`, `/fork` and `/export`: what is done to the open session. */
 export function useSessionCommands({

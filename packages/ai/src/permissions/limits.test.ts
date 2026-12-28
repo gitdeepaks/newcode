@@ -95,6 +95,49 @@ describe("the only paths it may change", () => {
   });
 });
 
+describe("a link that fits, but leads out of the project", () => {
+  const input = { path: "docs/adr/out/a.ts", content: "x" };
+  const patched = patch("*** Add File: docs/adr/out/a.ts", "+x");
+  test.each([
+    ["write_file", input, "folder"],
+    [
+      "edit_file",
+      { path: input.path, oldString: "a", newString: "b" },
+      "folder",
+    ],
+    ["multi_edit", { path: input.path, edits: [] }, "folder"],
+    ["delete_file", { path: input.path }, "folder"],
+    ["apply_patch", patched, "folder"],
+    ["write_file", { ...input, path: "docs/adr/out" }, "file"],
+  ])(
+    "%s %p through a %s is refused, and nobody is asked",
+    async (tool, call, kind) => {
+      const elsewhere = await realpath(
+        await mkdtemp(path.join(tmpdir(), "newcode-elsewhere-")),
+      );
+      try {
+        const file = path.join(elsewhere, "a.ts");
+        await Bun.write(file, "a");
+        await symlink(
+          kind === "file" ? file : elsewhere,
+          path.join(workspace, "docs/adr/out"),
+        );
+        // Also where the user allows such writes.
+        const { asked, check } = limited(DOCS, [
+          { effect: "allow", tool: "write_file", match: "*" },
+        ]);
+        expect(await check(tool, call)).toStartWith("Not run.");
+        expect(asked).toEqual([]);
+        const anywhere = limited({ edit: ["**"] });
+        expect(await anywhere.check(tool, call)).toStartWith("Not run.");
+        expect(anywhere.asked).toEqual([]);
+      } finally {
+        await rm(elsewhere, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe("the only commands it may run", () => {
   const LOG: AgentLimits = { bash: ["git log *", "git status"] };
 

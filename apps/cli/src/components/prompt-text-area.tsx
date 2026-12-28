@@ -51,6 +51,8 @@ type PromptTextAreaProps = {
   onRunCommand: (run: CommandRun) => Promise<NotSent | null>;
   /** One that was started before this prompt was there. Asked for once. */
   takeCommand?: () => CommandRun | null;
+  /** A message that this screen was opened with and didn't send. Once. */
+  takeUnsent?: () => string | null;
   /** Enter with nothing typed. Does nothing unless this is given. */
   onSubmitEmpty?: () => void;
   onPromptChange?: (prompt: string) => void;
@@ -74,6 +76,7 @@ export function PromptTextArea({
   takeAgent,
   onRunCommand,
   takeCommand,
+  takeUnsent,
   onSubmitEmpty,
   onPromptChange,
   onAcceptPlaceholder,
@@ -309,14 +312,20 @@ export function PromptTextArea({
   /** What was typed comes back if it isn't sent, before what is there now. */
   async function runCommandFile(run: CommandRun) {
     const notSent = await latestRef.current.onRunCommand(run);
-    const textarea = textareaRef.current;
-    if (notSent === null || textarea === null) {
+    if (notSent === null || textareaRef.current === null) {
       return;
     }
-    replacePrompt(
-      [run.typed, textarea.plainText].filter((text) => text !== "").join("\n"),
-    );
+    giveBack(run.typed);
     showNotSent(run.name, notSent.message, notSent.isStopped);
+  }
+
+  function giveBack(text: string) {
+    const typedSince = textareaRef.current?.plainText;
+    replacePrompt(
+      typedSince === undefined || typedSince === ""
+        ? text
+        : `${text}\n${typedSince}`,
+    );
   }
 
   function showNotSent(name: string, description: string, isStopped = false) {
@@ -330,6 +339,10 @@ export function PromptTextArea({
   useEffect(() => {
     if (opening || disabled) {
       return;
+    }
+    const unsent = takeUnsent?.() ?? null;
+    if (unsent !== null) {
+      giveBack(unsent);
     }
     const run = takeCommand?.() ?? null;
     if (run !== null) {

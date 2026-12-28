@@ -12,13 +12,14 @@ import { OpenSubagentContext } from "../components/chat/subagent-card";
 import { todosToShow } from "../components/chat/todo-panel";
 import { ContextMeter } from "../components/context-meter";
 import { PromptTextArea } from "../components/prompt-text-area";
-import { toRoute, useAgents } from "../hooks/use-agents";
+import { useAgents } from "../hooks/use-agents";
 import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useChatSession } from "../hooks/use-chat-session";
 import { useOpenSubagent } from "../hooks/use-open-subagent";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useRecommendedPrompt } from "../hooks/use-recommended-prompt";
 import { useSessionCommands } from "../hooks/use-session-commands";
+import { toRoute } from "../lib/agent-choice";
 import type { CommandRun } from "../lib/command-files";
 import { useModelSelection } from "../lib/model-selection";
 import { oneLine } from "../lib/one-line";
@@ -69,6 +70,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   // Whether a message was sent here: the session has had its warning.
   const [hasSent, setHasSent] = useState(false);
   const sentRoutePromptRef = useRef(false);
+  /** The first message, if its agent wasn't allowed. */
+  const [unsent, setUnsent] = useState<string | null>(null);
   const session = useChatSession({ sessionId, mode, modelId });
   const {
     messages,
@@ -147,6 +150,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     return notSent;
   }
 
+  // The user can leave while they are asked about an agent's file.
+  const isOpenRef = useRef(true);
+  useEffect(() => {
+    isOpenRef.current = true;
+    return () => {
+      isOpenRef.current = false;
+    };
+  }, []);
+
   // The prompt the session was opened with, unless it has history already.
   useEffect(() => {
     if (!hydrated || sentRoutePromptRef.current) {
@@ -163,9 +175,18 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     const taken = agents.take({ earlier });
     // At once where it can be: until then the user can type here.
     const agent = taken instanceof Promise ? await taken : taken;
-    if (agent !== null) {
+    if (agent === null) {
+      setUnsent(prompt);
+    } else if (isOpenRef.current) {
       submit(prompt, agent);
     }
+  }
+
+  function takeUnsent() {
+    if (unsent !== null) {
+      setUnsent(null);
+    }
+    return unsent;
   }
 
   function handleChatCommand(command: PromptCommandInvocation) {
@@ -301,7 +322,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           )}
           contentWidth={contentWidth}
           messages={messages}
-          agent={agent}
+          agent={session.turnAgent ?? agent}
           streaming={status === "streaming"}
           turnOpen={turnOpen}
           turns={undo.turns}
@@ -342,6 +363,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                 />
               )
             }
+            takeUnsent={takeUnsent}
             takeCommand={() => pendingCommand.take(routeState.commandTicket)}
             onSubmitPrompt={submit}
             onRunCommand={runCommand}

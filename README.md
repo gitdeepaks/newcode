@@ -121,7 +121,7 @@ Press Tab until the status line says `reviewer`, and write to it. Only `descript
 | `model` | The model it uses. | The one you selected. |
 | `permission.edit` | The only paths that its file tools may change, such as `["docs/**"]`. | No extra limit. |
 | `permission.bash` | The only commands it may run, such as `["git log *"]`. | No extra limit. |
-| `use` | `main` or `subagent`. newcode can't start one of yours as a subagent yet. | Both. |
+| `use` | `main`, `subagent` or `all`. newcode can't start one of yours as a subagent yet. | `all`. |
 
 - **A file can only take away.** newcode still asks where it would ask in Build, and its sandbox and checks work as before. Subagents have the limits of the agent that starts them.
 - **`permission.edit` doesn't hold for `bash`.** A command can change files too. Leave `bash` out of an agent that must not.
@@ -280,7 +280,7 @@ When the sandbox stops something the task needs, the agent asks you to run that 
 It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 
 - `/permissions` shows what you allowed and takes it back.
-- `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, sending `.env` to the model or changing a slash command, and no command leaves the sandbox.
+- `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, sending `.env` to the model or changing a command or agent file, and no command leaves the sandbox.
 - Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins, except that for `read_file` a `deny` always does. `read_file` stands for every tool that shows a file's content, and searches leave out what it denies. newcode never reads permissions from a project's files.

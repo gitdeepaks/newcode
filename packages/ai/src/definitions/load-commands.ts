@@ -4,6 +4,7 @@ import {
   type DefinitionFile,
   type FileProblem,
   type FileSource,
+  hasField,
   loadDefinitionFiles,
   type Problem,
   type UnreadFile,
@@ -21,7 +22,7 @@ export type LoadedCommand = {
   /** The agent it is for, which it selects first. Null for the selected one. */
   agent: string | null;
   template: readonly TemplatePart[];
-  /** Whose it is. A project's needs the user's yes: see `allowCommand`. */
+  /** Whose it is. A project's needs the user's yes: see `allowFile`. */
   source: FileSource;
   /** As the user would name it: `deploy.md`, `.newcode/commands/deploy.md`. */
   path: string;
@@ -45,7 +46,7 @@ const fieldsSchema = z.strictObject({
  * it is in `problems`.
  *
  * No two have the same name: a built-in's can't be taken, nor the user's by a
- * project. A project's file still needs the user's yes: see `allowCommand`.
+ * project. A project's file still needs the user's yes: see `allowFile`.
  */
 export async function loadCommands({
   userDir,
@@ -116,12 +117,9 @@ function badFields(fields: unknown, error: z.ZodError): Problem {
     if (issue.path[0] === "agent") {
       return "`agent` has to be the name of one agent.";
     }
-    return isMissing(fields)
+    return !hasField(fields, "description")
       ? "The description is missing."
       : `The description has to be text, of 1 to ${MAX_DESCRIPTION_CHARS} characters.`;
   });
   return { kind: "bad_field", message: messages.join(" ") };
 }
-
-const isMissing = (fields: unknown) =>
-  fields === null || (typeof fields === "object" && !("description" in fields));

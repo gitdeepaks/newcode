@@ -32,7 +32,6 @@ export {
   type AgentLimits,
   agentModel,
   agentSchema,
-  agentTools,
   baseModeOf,
   type CustomAgent,
 } from "./definitions/agent-definition";

@@ -1,6 +1,6 @@
 import { modeRegistry } from "newcode-ai";
 import { useState } from "react";
-import { type AgentChoice, choiceOf, isMain } from "../hooks/use-agents";
+import { type AgentChoice, choiceOf, isMain } from "../lib/agent-choice";
 import { agentFiles } from "../lib/definition-files";
 import { useTheme } from "../lib/theme";
 import { TRUST_MARKS } from "../lib/trusted-files";
@@ -64,7 +64,7 @@ export function AgentsDialog({
   const [activeId, setActiveId] = useState(
     active.name === null ? `mode ${active.mode}` : `file ${active.name}`,
   );
-  const row = rows.find(({ id }) => id === activeId) ?? rows[0];
+  const row = rows.find(({ id }) => id === activeId);
 
   return (
     <SearchListDialog
@@ -79,9 +79,11 @@ export function AgentsDialog({
       placeholder="Search agents"
       emptyMessage="No agents found"
       footer={
-        <text fg={theme.textMuted} wrapMode="word">
-          {row?.details ?? ""}
-        </text>
+        row === undefined ? null : (
+          <text fg={theme.textMuted} wrapMode="word">
+            {row.details}
+          </text>
+        )
       }
       onActiveOptionChange={({ id }) => setActiveId(id)}
       onOptionSelect={({ id }) => {

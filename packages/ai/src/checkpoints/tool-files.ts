@@ -56,28 +56,52 @@ export function filesChangedBy(
   if (CHANGES[tool] === "anything") {
     return { files: [], anything: true };
   }
-  const named = namedPaths(tool, input);
+  const targets = writeTargets(root, tool, input);
+  return targets === null
+    ? null
+    : { files: targets.filter(isInside), anything: false };
+}
+
+/**
+ * The files that a file tool's call writes to, from the Workspace root, links
+ * followed. One can lead out of it (`isInside`): the tools go by the name.
+ * Null for other tools, and for a call that the tool itself refuses.
+ */
+export function writeTargets(
+  root: string,
+  tool: string,
+  input: unknown,
+): string[] | null {
+  const named = isToolName(tool) ? namedPaths(tool, input) : null;
   if (named === null) {
     return null;
   }
   try {
-    const files = named.flatMap((each) => {
-      // The tool writes through links, so the file that changes is the target.
-      const target = realPathOf(resolveWithinWorkspace(root, each));
-      const file = path.relative(root, target);
-      const isInside =
-        file !== "" && !file.startsWith("..") && !path.isAbsolute(file);
-      return isInside ? [file.split(path.sep).join("/")] : [];
-    });
-    return { files: [...new Set(files)].sort(), anything: false };
+    const files = named.map((each) =>
+      path
+        .relative(root, realPathOf(resolveWithinWorkspace(root, each)))
+        .split(path.sep)
+        .join("/"),
+    );
+    return [...new Set(files)].sort();
   } catch {
-    // Outside the Workspace: the tool itself refuses.
+    // It names a path outside the Workspace.
     return null;
   }
 }
 
+/** Whether a path from the Workspace root is one in it. */
+export const isInside = (file: string): boolean =>
+  file !== "" &&
+  file !== ".." &&
+  !file.startsWith("../") &&
+  !path.isAbsolute(file);
+
 /** The paths a file tool's input names; null if it can't be read. */
 function namedPaths(tool: ToolName, input: unknown): string[] | null {
+  if (CHANGES[tool] === "nothing" || CHANGES[tool] === "anything") {
+    return null;
+  }
   if (CHANGES[tool] === "the files of its patch") {
     const parsed = applyPatchInput.safeParse(input);
     const operations = parsed.success ? parsePatch(parsed.data.patch) : null;

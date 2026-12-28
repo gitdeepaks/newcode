@@ -3,6 +3,7 @@ import type { Checks } from "../checks/result";
 import { validateCodingAgentMessages } from "../client";
 import type { Mode } from "../modes";
 import type { CodingAgentUIMessage } from "../server";
+import { NO_USAGE } from "../usage";
 import { toModelHistory } from "./model-history";
 
 function readFilePart(id: string) {
@@ -376,6 +377,38 @@ test("the first user message after another agent took over says so", async () =>
   expect(await notes("reviewer", history.slice(0, 3))).toEqual(
     (await notes(null)).slice(0, 2),
   );
+});
+
+test("a reply that was stopped, and doesn't say who wrote it, gives no false note", async () => {
+  const stopped = (id: string): CodingAgentUIMessage => ({
+    id,
+    role: "assistant",
+    parts: [{ type: "text", text: "Ok" }],
+  });
+  const history = [
+    userMessage("u1", "One"),
+    {
+      ...stopped("a1"),
+      metadata: { usage: NO_USAGE, contextTokens: 1, compactionId: null },
+    },
+    userMessage("u2", "Two"),
+    // The agent reviewer, which the user stopped.
+    stopped("a2"),
+    userMessage("u3", "Three"),
+  ];
+  const modes = new Map<string, Mode>([
+    ["u1", "build"],
+    ["u2", "plan"],
+    ["u3", "plan"],
+  ]);
+  const sent = async (agent: string | null) =>
+    JSON.stringify((await toModelHistory(history, modes, agent)).messages);
+  expect(await sent("reviewer")).not.toContain("to Plan mode");
+  expect(await sent("reviewer")).toContain(
+    'switched from Build mode to the agent \\"reviewer\\"',
+  );
+  // Without agents there is nothing to doubt: the mode is stored.
+  expect(await sent(null)).toContain("switched from Build to Plan mode");
 });
 
 test("a report of a subagent we don't know goes on to the model", async () => {

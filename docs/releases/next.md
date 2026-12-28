@@ -18,7 +18,7 @@
 - **New, changed and deleted files** are noticed within a second, without a restart.
 - **Nothing is replaced:** newcode's own command comes first, then yours, then the project's. The `/` menu says why a file isn't used.
 - **The agent has to ask before it changes a command or agent file.**
-- **`--yolo` refuses** a project's command that you haven't said yes to, and any change to a command file by the agent.
+- **`--yolo` refuses** a project's command or agent that you haven't said yes to, and any change to such a file by the agent.
 
 ## Secret files
 

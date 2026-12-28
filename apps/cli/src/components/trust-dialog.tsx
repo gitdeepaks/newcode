@@ -84,7 +84,7 @@ function describeAgent({ definition, notes }: LoadedAgent): string[] {
   return [
     "As newcode understands it:",
     `Tools: ${tools.join(", ")}`,
-    `Model: ${model === null ? "yours" : `${getCodingModel(model).label}, if it costs no more than yours`}`,
+    `Model: ${model === null ? "yours" : `${getCodingModel(model).label}, if your model is of the same provider and costs no less`}`,
     ...notes,
     ...(use === "all" ? [] : [`Use: only as a ${use} agent`]),
     ...(canChange

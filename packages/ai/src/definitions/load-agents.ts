@@ -18,6 +18,7 @@ import {
   type DefinitionFile,
   type FileProblem,
   type FileSource,
+  hasField,
   loadDefinitionFiles,
   type Problem,
   type UnreadFile,
@@ -27,7 +28,7 @@ import { plainLine } from "./plain-line";
 /** An agent from an Agent File. Made by `loadAgents` only. */
 export type LoadedAgent = {
   definition: AgentDefinition;
-  /** Whose it is. A project's needs the user's yes: see `allowAgent`. */
+  /** Whose it is. A project's needs the user's yes: see `allowFile`. */
   source: FileSource;
   /** As the user would name it: `.newcode/agents/reviewer.md`. */
   path: string;
@@ -75,7 +76,7 @@ const FIELDS: Record<string, string> = {
  * `problems`. No two have the same name.
  *
  * It asks nothing. A project's file needs the user's yes before anything of it
- * is sent, its name included: see `allowAgent`.
+ * is sent, its name included: see `allowFile`.
  */
 export async function loadAgents({
   userDir,
@@ -211,12 +212,9 @@ function badFields(fields: unknown, error: z.ZodError): Problem {
     }
     const named = `${first}.${second}`;
     const field = named in FIELDS ? named : first;
-    return first === "description" && !hasDescription(fields)
+    return first === "description" && !hasField(fields, "description")
       ? "The description is missing."
       : `\`${field}\` has to be ${FIELDS[field] ?? "something else"}.`;
   });
   return { kind: "bad_field", message: [...new Set(messages)].join(" ") };
 }
-
-const hasDescription = (fields: unknown) =>
-  typeof fields === "object" && fields !== null && "description" in fields;

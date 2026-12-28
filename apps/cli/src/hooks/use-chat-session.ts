@@ -5,7 +5,6 @@ import {
   isToolUIPart,
 } from "ai";
 import {
-  agentModel,
   type CodingModelId,
   describeChatError,
   type Mode,
@@ -39,6 +38,7 @@ import {
   agentForRequest,
   definitionOf,
   hasBash,
+  modelOf,
   type TurnAgent,
 } from "../lib/turn-agent";
 import { turnEnd } from "../lib/turn-end";
@@ -155,11 +155,7 @@ export function useChatSession({
       const { id, agent } = turnRef.current;
       return {
         mode: agent.mode,
-        modelId:
-          agent.trusted === null
-            ? modelIdRef.current
-            : agentModel(agentForRequest(agent.trusted), modelIdRef.current)
-                .modelId,
+        modelId: modelOf(agent, modelIdRef.current),
         agent: definitionOf(agent),
         turnId: id,
         projectContext,
@@ -497,6 +493,12 @@ export function useChatSession({
     void sendMessage({ id: messageId, parts });
   }
 
+  const describeTurnAgent = (agent: TurnAgent) => ({
+    mode: agent.mode,
+    name: definitionOf(agent)?.name ?? null,
+    modelId: modelOf(agent, modelId),
+  });
+
   const isReplying = status === "submitted" || status === "streaming";
   const isBusy = isReplying || turnOpen;
 
@@ -532,6 +534,8 @@ export function useChatSession({
     hydrated,
     subagent,
     turnOpen,
+    /** Who works on the open Turn: its file can have changed meanwhile. */
+    turnAgent: turnOpen ? describeTurnAgent(turnRef.current.agent) : null,
     isBusy,
     submit,
     runCommand,

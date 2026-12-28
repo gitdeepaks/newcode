@@ -6,11 +6,11 @@ import { useNavigate } from "react-router";
 import { useDialog } from "../components/dialog";
 import { SearchListDialog } from "../components/search-list-dialog";
 import { toast } from "../components/toast";
+import { type AgentChoice, toRoute } from "../lib/agent-choice";
 import { client } from "../lib/client";
 import { oneLine } from "../lib/one-line";
 import { subagentLabel } from "../lib/tool-summary";
 import type { ChatLocationState } from "../routes/state";
-import { type AgentChoice, toRoute } from "./use-agents";
 
 /** Opens a subagent's session, to read: from its card or from a list. */
 export function useOpenSubagent({

@@ -1,5 +1,6 @@
 import { lstat, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
+import { z } from "zod";
 import { isHiddenFile } from "../sandbox/hidden-files";
 import { DEFINITION_NAME } from "./definition-name";
 import {
@@ -440,4 +441,10 @@ function readYaml(
       },
     };
   }
+}
+
+/** Whether the part between the --- lines has a field, whatever is in it. */
+export function hasField(fields: unknown, name: string): boolean {
+  const parsed = z.record(z.string(), z.unknown()).safeParse(fields);
+  return parsed.success && Object.hasOwn(parsed.data, name);
 }

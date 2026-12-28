@@ -25,7 +25,8 @@ export function ChatTranscript({
   contentWidth: number;
   messages: readonly CodingAgentUIMessage[];
   /** What a message not labelled yet is labelled with. */
-  agent: SelectedAgent;
+  /** Who a reply is from until it says so itself. */
+  agent: Pick<SelectedAgent, "mode" | "name" | "modelId">;
   /** Whether the last message is still coming in. */
   streaming: boolean;
   turnOpen: boolean;
