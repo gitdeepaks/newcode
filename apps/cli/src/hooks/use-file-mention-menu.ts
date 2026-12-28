@@ -1,6 +1,5 @@
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { subagentNames } from "newcode-ai";
 import { useMemo, useState } from "react";
 import type { FileMentionOption } from "../components/file-mention-popover";
 import { agentFiles } from "../lib/definition-files";
@@ -94,20 +93,13 @@ export function useFileMentionMenu() {
 function subagentOptions(
   files: ReturnType<typeof agentFiles.use>["items"],
 ): FileMentionOption[] {
-  return [
-    ...subagentNames.map((name) => ({
-      path: name,
+  return files
+    .filter(({ definition }) => definition.use !== "main")
+    .map(({ definition, trust }) => ({
+      path: definition.name,
       type: "agent" as const,
-      description: "subagent",
-    })),
-    ...files
-      .filter(({ definition }) => definition.use !== "main")
-      .map(({ definition, trust }) => ({
-        path: definition.name,
-        type: "agent" as const,
-        description: `subagent  ${TRUST_MARKS[trust]}${definition.description}`,
-      })),
-  ];
+      description: `${TRUST_MARKS[trust]}${definition.description}`,
+    }));
 }
 
 function getWorkspaceFileOptions() {

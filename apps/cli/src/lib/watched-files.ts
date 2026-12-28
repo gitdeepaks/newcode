@@ -163,12 +163,16 @@ export function createWatchedFiles<File extends LoadedFile>({
 export const describeProblem = ({ path, message }: FileProblem) =>
   `${path}: ${message}`;
 
-/** Whether there is a file of that name, or was one. */
+/** Whether there is a file for that name, or was one. */
 export const isMissingFile = (
   name: string,
   { problems, unread, gone }: Omit<Files<unknown>, "items">,
 ): boolean =>
-  gone.includes(name) || problemOf(name, { problems, unread }) !== undefined;
+  gone.includes(name) || isUnusable(problemOf(name, { problems, unread }));
+
+/** A file with a name of newcode's own takes nothing from that. */
+const isUnusable = (problem: FileProblem | undefined) =>
+  problem !== undefined && problem.kind !== "built_in_name";
 
 /** Why `refresh` didn't list a file. */
 export function whyMissing(

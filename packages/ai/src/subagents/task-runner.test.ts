@@ -407,6 +407,26 @@ describe("from an Agent File", () => {
     await expect(runTask("fixer", done, null, [custom()])).rejects.toThrow(
       "Not run. fixer isn't available in plan mode.",
     );
+    mode = "build";
+    // Only some models have apply_patch, but it writes all the same.
+    const patcher = custom({ tools: ["read_file", "apply_patch"] });
+    for (const tools of [
+      ["read_file", "bash", "task"],
+      ["read_file", "edit_file", "task"],
+    ] as const) {
+      const parent = { ...reader, tools: [...tools] };
+      await expect(runTask("fixer", done, parent, [patcher])).rejects.toThrow(
+        /has no apply_patch, so it can't start fixer/,
+      );
+    }
+    const writes = custom({
+      tools: ["write_file", "edit_file", "delete_file", "task"],
+    }).definition;
+    const allowed = await runTask("fixer", [replies(text("Done"))], writes, [
+      custom({ tools: ["write_file", "apply_patch"] }),
+    ]);
+    expect(allowed.output.text).toBe("Done");
+    mode = "plan";
     const looks = custom({ name: "looker", tools: ["read_file"] });
     const { output } = await runTask("looker", done, reader, [looks]);
     expect(output.text).toBe("Done");

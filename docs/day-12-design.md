@@ -185,6 +185,12 @@ A command that ends with an exit code other than 0 is no error: `grep` and `diff
 **Built in PR 5**, where it says more than the above:
 
 - **`subagentTraits` (`subagents/subagent.ts`) makes a custom Subagent like one of newcode's own.** The server and the CLI ask it for the tools, the model, the limits and the Modes it can be started from.
+- **`trustedOnly(files, digestsAt)` is back**, for the list in `task`: the files that already have a yes, without a question.
+- **A Subagent's model is compared with that of the agent that starts it**, as ADR-0002 has it for `general`. So a project's file never raises the price of a Turn. `/agents` says when a file doesn't get the model it names.
+- **The list is from the last look, at most a second old.** Waiting for a new read would hold up each message. Only a text with a yes is in it, so a change in that second counts one message later. An `@name` and a selected agent are read again.
+- **`@explore` and `@general` aren't in the `@` menu**, and a file with a name of newcode's own doesn't get in their way.
+- **A deleted Session loses its saved agent too**, like its Messages.
+- **The server of PR 4 drops `subagents` without a word**, so the CLI is released after PR 5's server is live.
 - **The chat body has `subagents`**, a name and a description each, and nothing else of the files. The whole file goes to the server once, when the Child Session is made.
 - **An agent from a file starts no Subagent with a tool that it lacks itself**, except one that only reads (ADR-0020 §2). Both agents' limits hold.
 - **`@name` in a message asks about the file first**, and also counts in what is typed after a slash command. If the file can't be used, or can't be started by the selected agent, nothing is sent and the text stays. An `@name` in the text of a Command File asks nothing: it works if the user said yes to that agent before.

@@ -63,9 +63,11 @@ beforeAll(() => {
     _input: Parameters<typeof fetch>[0],
     init?: Parameters<typeof fetch>[1],
   ) {
-    const body = JSON.parse(String(init?.body));
+    const body: unknown = JSON.parse(String(init?.body));
     sent.push(sentSchema.parse(body));
-    sentTools.push(body.tools);
+    sentTools.push(
+      z.object({ tools: z.unknown().optional() }).parse(body).tools,
+    );
     const reply = replies.shift();
     if (reply === undefined) {
       throw new Error("the test scripted no reply for this call");

@@ -134,11 +134,12 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   async function runCommand(run: CommandRun) {
     // From the home screen, another agent can have been selected since.
-    const agent = await agents.take({ earlier: run.agent });
+    const agent = await agents.take({ text: run.typed, earlier: run.agent });
     if (agent === null) {
       return {
         isStopped: false,
-        message: "It has no agent to run it. Select one with Tab.",
+        message:
+          "The selected agent, or one that you named, can't be used for it.",
       };
     }
     suggestions.expect();

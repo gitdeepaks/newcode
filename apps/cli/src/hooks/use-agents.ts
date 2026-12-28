@@ -23,6 +23,7 @@ import { mentionedNames } from "../lib/mentions";
 import { trustedDigests, trustFile } from "../lib/trusted-files";
 import {
   definitionOf,
+  type MainAgent,
   subagentsFor,
   type TurnAgent,
   whyNotSubagent,
@@ -137,19 +138,20 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
     const files = agentFiles.current();
     return name === null && mentions.length === 0 && files.isRead
       ? withSubagents({ mode: current.mode, trusted: null }, files.items, [])
-      : takeFiles(name, mentions);
+      : takeFiles({ mode: current.mode, name }, mentions);
   }
 
-  /** All from one read: what the user is asked about is what is used. */
+  /**
+   * All from one read: what the user is asked about is what is used. `mode` and
+   * `name` are as they were at the Enter: the user can press Tab meanwhile.
+   */
   async function takeFiles(
-    name: string | null,
+    { mode, name }: AgentChoice,
     mentions: readonly string[],
   ): Promise<TurnAgent | null> {
     const files = await agentFiles.refresh();
     const main =
-      name === null
-        ? { mode: choiceRef.current.mode, trusted: null }
-        : await takeMain(name, files);
+      name === null ? { mode, trusted: null } : await takeMain(name, files);
     if (main === null) {
       return null;
     }
@@ -160,24 +162,29 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
         // Just a word with an @, or one of newcode's own.
         continue;
       }
-      const why =
-        agent === undefined
-          ? whyMissing(mention, files)
-          : whyNotSubagent(agent, main);
-      if (why !== null) {
-        toast.error(`@${mention} can't be started`, {
-          description: why,
-          duration: 9000,
-        });
-      }
       const trusted =
-        agent === undefined || why !== null ? null : await allow(agent);
+        agent === undefined
+          ? refuse(mention, whyMissing(mention, files))
+          : await takeSubagent(agent, main);
       if (trusted === null) {
         return null;
       }
       mentioned.push(trusted);
     }
     return withSubagents(main, files.items, mentioned);
+  }
+
+  async function takeSubagent(agent: LoadedAgent, main: MainAgent) {
+    const why = whyNotSubagent(agent, main);
+    return why === null ? allow(agent) : refuse(agent.definition.name, why);
+  }
+
+  function refuse(name: string, why: string): null {
+    toast.error(`@${name} can't be started`, {
+      description: why,
+      duration: 9000,
+    });
+    return null;
   }
 
   async function takeMain(name: string, files: Files<LoadedAgent>) {
@@ -252,6 +259,7 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
       title: "Agents",
       content: createElement(AgentsDialog, {
         active: choiceRef.current,
+        modelId: usersModelId,
         onSelect: (next: AgentChoice) => {
           closeDialog();
           select(next);
@@ -272,7 +280,7 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
 
 /** With the files that the user has said yes to already, unasked. */
 const withSubagents = (
-  main: Pick<TurnAgent, "mode" | "trusted">,
+  main: MainAgent,
   files: readonly LoadedAgent[],
   mentioned: readonly TrustedAgent[],
 ): TurnAgent => ({

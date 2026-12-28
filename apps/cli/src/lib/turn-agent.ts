@@ -12,14 +12,17 @@ import {
 } from "newcode-ai";
 import type { LoadedAgent, TrustedAgent } from "newcode-ai/client";
 
+export type MainAgent = {
+  /** Of an agent from a file, its Base Mode. */
+  mode: Mode;
+  trusted: TrustedAgent | null;
+};
+
 /**
  * Who works on one Turn: a Mode, or an agent from a file as it was when the
  * user said yes to it. It stays the same until the Turn is over.
  */
-export type TurnAgent = {
-  /** Of an agent from a file, its Base Mode. */
-  mode: Mode;
-  trusted: TrustedAgent | null;
+export type TurnAgent = MainAgent & {
   /** From files, each as the user allowed it: those that `task` can start. */
   subagents: readonly TrustedAgent[];
 };
@@ -40,7 +43,7 @@ const asCustom = ({ source, definition }: LoadedAgent): CustomAgent => ({
 /** Why an agent can't start one of a file as its subagent. Null if it can. */
 export function whyNotSubagent(
   file: LoadedAgent,
-  main: Pick<TurnAgent, "mode" | "trusted">,
+  main: MainAgent,
 ): string | null {
   const agent = main.trusted?.file.definition ?? null;
   if (agent !== null && !agent.tools.includes("task")) {
@@ -57,7 +60,7 @@ export function whyNotSubagent(
  * others. Always in the same order, for the provider's prompt cache.
  */
 export function subagentsFor(
-  main: Pick<TurnAgent, "mode" | "trusted">,
+  main: MainAgent,
   allowed: readonly TrustedAgent[],
   mentioned: readonly TrustedAgent[],
 ): TrustedAgent[] {

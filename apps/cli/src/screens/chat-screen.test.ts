@@ -3811,7 +3811,7 @@ describe("subagents from files (ADR-0020)", () => {
         // Back in Build, to ask for it.
         { until: "okapi (new)", keys: ["tab"] },
         { until: "Build ·", typeAhead: "Ask @oka" },
-        { until: "okapi  subagent  [project, new] Zebra", keys: ["enter"] },
+        { until: "okapi  [project, new] Zebra", keys: ["enter"] },
         { until: "│ Ask @okapi", keys: ["enter"] },
         { until: "Always", keys: ["down", "enter"] },
         { until: "okapi: Review auth → done" },
@@ -3844,7 +3844,7 @@ describe("subagents from files (ADR-0020)", () => {
       replies: [says("Hello")],
       steps: [
         { until: "Press Enter to open", typeAhead: "Hi @numbat" },
-        { until: "numbat  subagent", keys: ["enter"] },
+        { until: "numbat  [project, new]", keys: ["enter"] },
         { until: "│ Hi @numbat", keys: ["enter"] },
         { until: "Always", keys: ["up", "up", "enter"] },
         { until: "Hello" },
@@ -3915,6 +3915,47 @@ describe("subagents from files (ADR-0020)", () => {
     },
     30_000,
   );
+
+  test("a project's file can't take @explore or @plan away", async () => {
+    await agentFile("explore");
+    await agentFile("plan");
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready", "first"), says("Looked", "second")],
+      steps: [
+        { until: "Ready", input: "Ask @explore about the @plan here" },
+        { until: "Looked" },
+      ],
+    });
+    expect(output).toContain("Looked");
+    expect(exitCode).toBe(0);
+    expect(chatRequests.map(listedIn)).toEqual([[], []]);
+  }, 30_000);
+
+  test("one that a command names is judged by the mode it is sent in", async () => {
+    await Bun.write(
+      join(sandbox, "home/newcode/agents/fixer.md"),
+      "---\ndescription: Fixes\ntools: [edit_file]\n---\nFix it.\n",
+    );
+    await Bun.write(
+      join(sandbox, "home/newcode/commands/fix.md"),
+      "---\ndescription: Fixes\n---\n!`echo hi` $ARGUMENTS\n",
+    );
+    const { exitCode, chatRequests } = await runSession({
+      opensAfterMs: 1_500,
+      prompt: null,
+      replies: [],
+      steps: [
+        { until: "Press Enter to open", input: "/fix with @fixer please" },
+        // The user turns to Plan while the chat opens.
+        { until: "Send a message", keys: ["tab"] },
+        { until: "@fixer can't be started" },
+        { until: "│ /fix with @fixer please" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toEqual([]);
+  }, 30_000);
 
   test("one that is named after a slash command is asked about too", async () => {
     await agentFile("okapi");
@@ -3995,7 +4036,7 @@ describe("subagents from files (ADR-0020)", () => {
       ],
     });
     expect(output).toMatch(
-      /okapi {2}subagent[^\n]*\n(?:[^\n]*okapi\.md[^\n]*\n)?[^\n]*okapi\.ts/,
+      /okapi {2}\[project[^\n]*\n(?:[^\n]*okapi\.md[^\n]*\n)?[^\n]*okapi\.ts/,
     );
     expect(exitCode).toBe(0);
     expect(chatRequests).toHaveLength(1);

@@ -275,7 +275,7 @@ function howItEnded({ agent, outcome, reason }: TaskOutput): string {
   }
 }
 
-/** Empty for a subagent we don't know, whose number we don't either. */
+/** Empty for one from a file: a result has only its name, not its number. */
 function requestLimit(agent: string): string {
   const known = subagentSchema.safeParse(agent);
   return known.success ? `${getSubagentConfig(known.data).maxRequests} ` : "";

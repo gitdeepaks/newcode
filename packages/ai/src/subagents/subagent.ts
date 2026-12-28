@@ -87,7 +87,7 @@ export function subagentTraits(subagent: Subagent): SubagentTraits {
     name: definition.name,
     custom: subagent,
     mode,
-    startsIn: definition.use === "main" ? [] : alike.startsIn,
+    startsIn: alike.startsIn,
     toolsFor: (model) =>
       agentTools(definition, model).filter(
         (tool) => !PARENT_ONLY_TOOLS.includes(tool),
@@ -97,6 +97,13 @@ export function subagentTraits(subagent: Subagent): SubagentTraits {
     maxReplyTokens: alike.maxReplyTokens,
   };
 }
+
+/** Who has all of these can do what `apply_patch` does. */
+const PATCHES_BY_OTHER_MEANS: readonly ToolName[] = [
+  "write_file",
+  "edit_file",
+  "delete_file",
+];
 
 /**
  * Why a subagent can't be started from a mode, or by an agent from a file.
@@ -114,16 +121,27 @@ export function whyNotStartable(
   if (!startsIn.includes(parent.mode)) {
     return `${name} isn't available in ${parent.mode} mode. Use ${subagentsIn(parent.mode).join(" or ")}.`;
   }
-  // Without apply_patch: it does no more than the other file tools together.
-  const tools = toolsFor();
-  if (tools.length === 0) {
+  // Without apply_patch, which not every model has.
+  if (toolsFor().length === 0) {
     return `${name} can't be a subagent: it has no tool that one may have.`;
   }
   const { agent = null } = parent;
   if (agent === null || mode === "plan") {
     return null;
   }
-  const missing = tools.filter((tool) => !agent.tools.includes(tool));
+  const canPatch = PATCHES_BY_OTHER_MEANS.every((tool) =>
+    agent.tools.includes(tool),
+  );
+  const missing = new Set([
+    ...toolsFor(),
+    ...toolsFor({ capabilities: { applyPatch: true } }),
+  ])
+    .values()
+    .filter(
+      (tool) =>
+        !agent.tools.includes(tool) && !(tool === "apply_patch" && canPatch),
+    )
+    .toArray();
   return missing.length === 0
     ? null
     : `The agent "${agent.name}" has no ${missing.join(", ")}, so it can't start ${name}, which has. Use explore to search, and do the rest yourself or tell the user what is needed.`;

@@ -48,7 +48,10 @@ export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
  */
 export const AGENT_HEADER = "x-newcode-agent";
 
-/** The Main Agent of a chat request, when it isn't simply a Mode. */
+/**
+ * An agent from a file, as a request says it: the Main Agent of a chat, or a
+ * subagent to start.
+ */
 export const agentSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("custom"),
