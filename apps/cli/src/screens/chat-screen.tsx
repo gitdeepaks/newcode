@@ -305,7 +305,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                 <ContextMeter metadata={latestMetadata} modelId={modelId} />
               )
             }
-            takeCommand={pendingCommand.take}
+            takeCommand={() => pendingCommand.take(routeState.commandTicket)}
             onSubmitPrompt={submit}
             onRunCommand={runCommand}
             onPromptChange={suggestions.onPromptChange}

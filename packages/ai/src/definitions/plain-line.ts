@@ -21,8 +21,9 @@ export function plainLine(text: string): string {
     .trim();
 }
 
+/** All but the tab and the end of a line. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what it removes.
-const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+export const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /**
  * What a command printed, without what only a terminal understands. Lines and

@@ -121,6 +121,8 @@ type Step = {
     | "hold ctrl+d"
     | "tab"
   )[];
+  /** A text on the screen to click on. */
+  click?: string;
   quit?: boolean;
   crash?: boolean;
 };
@@ -3129,6 +3131,55 @@ describe("commands in a slash command (ADR-0020)", () => {
     expect(await Bun.file(join(workspace, "b.txt")).exists()).toBe(false);
   }, 40_000);
 
+  test("it goes with a message that changed no files too", async () => {
+    inGit();
+    await putCommand(
+      "tidy.md",
+      commandFile("Tidy", "!`echo 2 > b.txt` !`git commit --amend` Go on."),
+    );
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        says("Ready", "first reply"),
+        calls(bashCall("call_1", "echo 1 > a.txt")),
+        says("Written"),
+      ],
+      steps: [
+        { until: "Ready", input: "/tidy" },
+        { until: "rewrites the last commit", keys: ["escape"] },
+        { until: "Could not send /tidy", waitMs: 200 },
+        { until: "/tidy", keys: Array(5).fill("delete") },
+        { until: "Ready", input: "Second" },
+        // /revert lists only messages that changed files.
+        { until: "Written", waitMs: 300, click: "First" },
+        { until: "the 2 turns after", keys: ["enter"] },
+        { until: "from 2 turns" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(3);
+    expect(await Bun.file(join(workspace, "a.txt")).exists()).toBe(false);
+    expect(await Bun.file(join(workspace, "b.txt")).exists()).toBe(false);
+  }, 40_000);
+
+  test("one that was left while its chat opened never runs in another", async () => {
+    await putCommand("make.md", commandFile("Make", "!`touch made` Go on."));
+    const { exitCode, chatRequests } = await runSession({
+      prompt: null,
+      opensAfterMs: 1_500,
+      replies: [says("Hello there")],
+      steps: [
+        { until: "Press Enter to open chat", input: "/make" },
+        { until: "opening…", gone: "Press Enter", keys: ["escape"] },
+        { until: "Press Enter to open chat", input: "Hi" },
+        { until: "Hello there", waitMs: 300 },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(await Bun.file(join(workspace, "made")).exists()).toBe(false);
+  }, 30_000);
+
   test("Esc stops it, and nothing is sent", async () => {
     await putCommand(
       "slow.md",
@@ -3147,6 +3198,29 @@ describe("commands in a slash command (ADR-0020)", () => {
     expect(exitCode).toBe(0);
     expect(chatRequests).toHaveLength(1);
     expect(await Bun.file(join(workspace, "after")).exists()).toBe(false);
+  }, 30_000);
+
+  test("Tab in the question doesn't change the mode it was asked in", async () => {
+    await Bun.write(
+      projectCommand("make.md"),
+      commandFile("Make", "!`touch made` Go on."),
+    );
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready"), says("Made it", "reply 2")],
+      steps: [
+        { until: "Ready", input: "/make" },
+        { until: "It runs, each time", keys: ["tab", "down", "enter"] },
+        { until: "Made it" },
+      ],
+    });
+    expect(output).not.toContain("Plan ");
+    expect(exitCode).toBe(0);
+    expect(chatRequests.map((body) => JSON.parse(body).mode)).toEqual([
+      "build",
+      "build",
+    ]);
+    expect(await Bun.file(join(workspace, "made")).exists()).toBe(true);
   }, 30_000);
 
   test("in plan mode it doesn't run", async () => {

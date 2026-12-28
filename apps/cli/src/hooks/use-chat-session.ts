@@ -24,7 +24,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "../components/toast";
 import { client, getAuthHeaders } from "../lib/client";
-import type { CommandRun, NotSent } from "../lib/command-files";
+import { type CommandRun, hasBash, type NotSent } from "../lib/command-files";
 import { configService } from "../lib/config";
 import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
@@ -393,24 +393,47 @@ export function useChatSession({
     command,
     typed,
   }: CommandRun): Promise<NotSent | null> {
+    const lastSent = messagesRef.current.findLast(
+      ({ role }) => role === "user",
+    );
     const turn = openTurn(typed);
     isRunningCommandRef.current = true;
     const { signal, done } = runningTools.watch(turn.id);
-    const rendered = await command.render({
-      runTool: createGuardedRunTool(toolOptions),
-      signal,
-      onCommand: setRunningCommand,
-    });
-    done();
-    isRunningCommandRef.current = false;
-    setRunningCommand(null);
-    if (rendered.ok) {
+    // The mode of now: the user can have changed it since they typed this.
+    const { mode } = latestRef.current;
+    let isSent = false;
+    try {
+      const rendered = await command.render(
+        hasBash(mode)
+          ? {
+              runTool: createGuardedRunTool({ ...toolOptions, mode }),
+              signal,
+              onCommand: setRunningCommand,
+            }
+          : null,
+      );
+      if (!rendered.ok) {
+        return rendered;
+      }
       send(rendered.text, turn.id);
+      isSent = true;
       return null;
+    } catch (error) {
+      // Such as a project folder that is gone.
+      return {
+        isStopped: false,
+        message: error instanceof Error ? error.message : String(error),
+      };
+    } finally {
+      done();
+      isRunningCommandRef.current = false;
+      setRunningCommand(null);
+      if (!isSent) {
+        checkpoints.markUnsent(lastSent?.id ?? null);
+        turn.isClosed = true;
+        setTurnOpen(false);
+      }
     }
-    turn.isClosed = true;
-    setTurnOpen(false);
-    return rendered;
   }
 
   function send(text: string, messageId: string) {

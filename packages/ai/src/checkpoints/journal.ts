@@ -40,6 +40,11 @@ const turnSchema = z.object({
   messageId: z.string().nullable().default(null),
   /** How the user's message starts, to name the Turn. */
   prompt: z.string(),
+  /**
+   * Set when its message was never sent: a slash command that ran something
+   * and then ended. `after` is the message before it, if there is one.
+   */
+  unsent: z.object({ after: z.string().nullable() }).nullable().default(null),
   startedAt: z.number(),
   /** What each tool call changed, in order. */
   calls: z.array(recordingSchema),

@@ -18,10 +18,11 @@ import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
 import { useTrustQuestion } from "../hooks/use-trust-question";
 import { cliOptions } from "../lib/cli-options";
 import {
-  allowCommandFile,
   type CommandRun,
   describeProblem,
+  hasBash,
   type NotSent,
+  trustCommandFile,
 } from "../lib/command-files";
 import { getModeColor } from "../lib/mode-style";
 import type {
@@ -34,11 +35,6 @@ import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { FileMentionPopover } from "./file-mention-popover";
 import { PromptCommandPopover } from "./prompt-command-popover";
 import { toast } from "./toast";
-
-function hasBash(mode: Mode): boolean {
-  const tools: readonly string[] = getModeConfig(mode).allowedTools;
-  return tools.includes("bash");
-}
 
 const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 
@@ -94,6 +90,9 @@ export function PromptTextArea({
   const commandMenu = usePromptCommandMenu();
   const fileMentionMenu = useFileMentionMenu();
   const askForTrust = useTrustQuestion();
+  // For what goes on after a question, during which these can change.
+  const latestRef = useRef({ mode, onSubmitPrompt, onRunCommand });
+  latestRef.current = { mode, onSubmitPrompt, onRunCommand };
 
   const clearPrompt = useCallback(() => {
     commandMenu.clearPrompt();
@@ -247,7 +246,8 @@ export function PromptTextArea({
       return;
     }
     isRenderingRef.current = true;
-    const allowed = await allowCommandFile(name, args, askForTrust);
+    const allowed = await trustCommandFile(name, args, askForTrust);
+    const { mode, onRunCommand } = latestRef.current;
     const runsNow =
       onRunCommand !== undefined &&
       allowed !== "refused" &&
@@ -274,13 +274,13 @@ export function PromptTextArea({
     if ("command" in rendered) {
       void runCommandFile({ name, typed, command: rendered.command });
     } else {
-      onSubmitPrompt?.(rendered.text, typed);
+      latestRef.current.onSubmitPrompt?.(rendered.text, typed);
     }
   }
 
   /** What was typed comes back if it isn't sent, before what is there now. */
   async function runCommandFile(run: CommandRun) {
-    const notSent = (await onRunCommand?.(run)) ?? null;
+    const notSent = (await latestRef.current.onRunCommand?.(run)) ?? null;
     const textarea = textareaRef.current;
     if (notSent === null || textarea === null) {
       return;

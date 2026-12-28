@@ -1,10 +1,7 @@
+import { CONTROL_CHARACTERS } from "../definitions/plain-line";
 import { type CheckRun, MAX_CHECK_OUTPUT_CHARS } from "./result";
 
 type Tests = NonNullable<CheckRun["tests"]>;
-
-/** Colours and other control characters, without line breaks and tabs. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: that is what it removes.
-const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /** Output as plain text, with one line per line of a progress display. */
 export function plainText(raw: string): string {

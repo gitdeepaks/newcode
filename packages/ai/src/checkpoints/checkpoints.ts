@@ -127,6 +127,10 @@ export type TurnSummary = {
   /** The user's message that started it; null for older Turns. */
   messageId: string | null;
   prompt: string;
+  /**
+   * Set when that message was never sent, with the id of the one before it.
+   */
+  unsent: { after: string | null } | null;
   startedAt: number;
   /** Files it left different, and those it changed that aren't covered. */
   files: string[];
@@ -550,6 +554,7 @@ export function openCheckpoints({
       id: randomUUID(),
       messageId,
       prompt: turnName(prompt),
+      unsent: null,
       startedAt: now(),
       calls: [],
       uncovered: [],
@@ -787,13 +792,20 @@ export function openCheckpoints({
       ...recording,
       fates: Object.fromEntries(fates),
     };
-    for (const [file, fate] of fates) {
-      journal.untold[file] = fate;
+    // The model never heard of what an unsent one changed.
+    if (target.unsent === null) {
+      for (const [file, fate] of fates) {
+        journal.untold[file] = fate;
+      }
     }
     const putBack = [...fates.values()].some(
       (fate) => fate === "restored" || fate === "deleted",
     );
-    if (putBack && !journal.untoldTurns.some(({ id }) => id === target.id)) {
+    if (
+      target.unsent === null &&
+      putBack &&
+      !journal.untoldTurns.some(({ id }) => id === target.id)
+    ) {
       const { id, prompt, startedAt } = target;
       journal.untoldTurns.push({ id, prompt, startedAt });
     }
@@ -970,6 +982,21 @@ export function openCheckpoints({
     },
 
     /**
+     * Says that the current Turn ended without its message being sent, so the
+     * model never hears of it. `after` is the message before it.
+     */
+    markUnsent(after: string | null): void {
+      const { id } = currentTurn();
+      enqueue(async () => {
+        const known = journal.turns.find((each) => each.id === id);
+        if (known !== undefined) {
+          known.unsent = { after };
+          await save();
+        }
+      }).catch(() => {});
+    },
+
+    /**
      * Runs a tool and records the files it changes. The tool runs, and its
      * result or error comes back, even when recording fails.
      */
@@ -1133,6 +1160,7 @@ export function openCheckpoints({
                 {
                   messageId: known.messageId,
                   prompt: known.prompt,
+                  unsent: known.unsent,
                   startedAt: known.startedAt,
                   files,
                   undone: known.undo?.finished === true,

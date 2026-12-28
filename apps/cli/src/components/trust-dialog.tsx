@@ -135,6 +135,9 @@ export function TrustDialog({
           }
           return true;
         }
+        case "tab":
+          // The screen behind would change the mode that the user reads this in.
+          return true;
         default:
           return false;
       }

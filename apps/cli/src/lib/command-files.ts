@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { getModeConfig, type Mode } from "newcode-ai";
 import {
   allowCommand,
   type CommandRunner,
@@ -135,11 +136,17 @@ function subscribe(listener: () => void) {
   };
 }
 
+/** Whether the agent can run commands in this mode, and so a file's too. */
+export function hasBash(mode: Mode): boolean {
+  const tools: readonly string[] = getModeConfig(mode).allowedTools;
+  return tools.includes("bash");
+}
+
 /** Why a command wasn't sent, for the user. */
 export type NotSent = { isStopped: boolean; message: string };
 
 /** A command that the user may send, from its file as it was read once. */
-export type AllowedCommandFile = {
+export type TrustedCommandFile = {
   /** Whether it runs commands, which need a Turn and the agent's `bash`. */
   runsCommands: boolean;
   render(
@@ -152,19 +159,19 @@ export type CommandRun = {
   name: string;
   /** All that the user typed, to give back if it isn't sent. */
   typed: string;
-  command: AllowedCommandFile;
+  command: TrustedCommandFile;
 };
 
 /**
  * Reads a command's file as it is now, and asks about it if it has to. What
  * the user is asked about is what is sent.
  */
-export async function allowCommandFile(
+export async function trustCommandFile(
   name: string,
   args: string,
   ask: Parameters<typeof allowCommand>[1]["ask"],
 ): Promise<
-  | { ok: true; command: AllowedCommandFile }
+  | { ok: true; command: TrustedCommandFile }
   | { ok: false; message: string }
   | "refused"
 > {

@@ -878,6 +878,35 @@ test("the next message says once what was undone", async () => {
   expect(restarted.takeNote()).toBeNull();
 });
 
+describe("a turn whose message was never sent", () => {
+  test("is undone without telling the model, which never heard of it", async () => {
+    await put("a.ts", "a");
+    const agent = openAgent();
+    agent.beginTurn("Hello", "m1");
+    agent.beginTurn("/tidy now", "m2");
+    await agent.write("a.ts", "tidied");
+    agent.markUnsent("m1");
+    await agent.undo();
+
+    expect(await Bun.file(inRoot("a.ts")).text()).toBe("a");
+    expect(agent.takeNote()).toBeNull();
+  });
+
+  test("says which message it came after, also after a restart", async () => {
+    const agent = openAgent();
+    agent.beginTurn("Hello", "m1");
+    await agent.write("a.ts", "agent");
+    agent.beginTurn("/tidy now", "m2");
+    await agent.write("a.ts", "tidied");
+    agent.markUnsent("m1");
+    await agent.listTurns();
+    agent.close();
+
+    const turns = await openAgent().listTurns();
+    expect(turns.map(({ unsent }) => unsent)).toEqual([null, { after: "m1" }]);
+  });
+});
+
 test("the state from before an undo is kept, so it can be reversed", async () => {
   await put("a.ts", "a");
   const agent = openAgent();
