@@ -280,14 +280,16 @@ function printedInput(
   { readsFrom }: ShellCommand,
   context: Context,
 ): Risk | null {
-  return context.sandboxed || readsFrom.length === 0
-    ? null
-    : worst(
-        (fillIn(readsFrom, context) ?? []).map((files) =>
-          assessPrintedInput(files, context),
-        ),
-      );
+  if (context.sandboxed || readsFrom.length === 0) {
+    return null;
+  }
+  const variants = fillIn(readsFrom, context);
+  return variants === null
+    ? ask(TOO_COMPLEX)
+    : worst(variants.map((files) => assessPrintedInput(files, context)));
 }
+
+const TOO_COMPLEX = "is too complex for newcode to read";
 
 function forEachVariant(
   words: Args,
@@ -298,9 +300,7 @@ function forEachVariant(
   if (variants === null && /^(?:echo|printf)$/.test(words[0]?.text ?? "")) {
     return null;
   }
-  return variants === null
-    ? ask("is too complex for newcode to read")
-    : worst(variants.map(assess));
+  return variants === null ? ask(TOO_COMPLEX) : worst(variants.map(assess));
 }
 
 const SHOWS_VARIABLES = "shows the variables of other programs";
@@ -632,7 +632,7 @@ function assessNested(
     depth: context.depth + 1,
   });
   if (assessed === null) {
-    return ask("is too complex for newcode to read");
+    return ask(TOO_COMPLEX);
   }
   const { seen } = context;
   for (const { text, startsToo, isExact, secret } of assessed.commands) {

@@ -906,6 +906,32 @@ describe("commands that print a file that may hold secrets", () => {
       expect(evaluate(command)).toEqual({ effect: "allow" });
     });
 
+    test("a folder is only left out of a search by its name below that search", async () => {
+      const root = path.join(sandbox, "printing/build/app");
+      await mkdir(path.join(root, "config/build"), { recursive: true });
+      await writeFile(path.join(root, "config/.env"), "KEY=1\n");
+      const look = (command: string) =>
+        evaluatePermission(
+          [],
+          { ...secrets, root },
+          "bash",
+          { command },
+          { sandboxed: false },
+        );
+      for (const command of [
+        "grep -r KEY . --exclude-dir=build",
+        "grep -r KEY . --exclude-dir={node_modules,dist,build}",
+      ]) {
+        expect(look(command)).toMatchObject({
+          effect: "ask",
+          questions: [{ reason: expect.stringContaining("config/.env") }],
+        });
+      }
+      expect(look("grep -r KEY . --exclude-dir=config")).toEqual({
+        effect: "allow",
+      });
+    });
+
     test("one that prints nothing is asked about, but doesn't need an answer", () => {
       // It was asked about before, and `--yolo` still runs it.
       expect(evaluate("cp .env.example .env")).toMatchObject({
@@ -965,6 +991,18 @@ describe("commands that print a file that may hold secrets", () => {
       "git -C src log -p",
       "git grep KEY",
       "git grep KEY HEAD~2",
+      "git grep -ne KEY .env src",
+      // A folder, and what only looks like `commit:file`.
+      "git diff main~1:certs main:certs",
+      "git grep KEY HEAD:certs",
+      "git grep KEY HEAD:certs -- dev.pem",
+      "git archive HEAD:certs",
+      "git show HEAD:./src/../certs",
+      "git show HEAD^{tree}:certs",
+      "git show ':/add env'",
+      "git show 'HEAD^{/add: env}'",
+      "git show 'HEAD@{2030-01-01 10:00:00}'",
+      "git show HEAD:a.ts HEAD",
       "git cat-file -p HEAD:.env",
       "git cat-file -p 1a2b3c",
       "git stash show -p",
@@ -975,13 +1013,16 @@ describe("commands that print a file that may hold secrets", () => {
       "echo HEAD:.env | xargs git show",
     ])("%s is asked about", (command) => {
       for (const sandboxed of [true, false]) {
-        const permission = evaluate(command, { sandboxed, inGit: [".env"] });
+        const permission = evaluate(command, {
+          sandboxed,
+          inGit: [".env", "certs/dev.pem"],
+        });
         const questions =
           permission.effect === "ask" ? permission.questions : [];
         const secret = questions.find(({ needsAnswer }) => needsAnswer);
         expect([command, secret?.reason]).toEqual([
           command,
-          expect.stringContaining(".env"),
+          expect.stringMatching(/\.env|certs\/dev\.pem/),
         ]);
       }
     });
@@ -997,6 +1038,10 @@ describe("commands that print a file that may hold secrets", () => {
       "git diff --quiet",
       "git show HEAD:a.ts",
       "git show HEAD:src/gone.ts",
+      "git show HEAD:src",
+      "git diff HEAD~1:src HEAD:src",
+      "git diff HEAD:a.ts a.ts",
+      "git grep -ne KEY src",
       "git diff src/a.ts",
       "git log -p -- src",
       "git log -p -- src/gone.ts",

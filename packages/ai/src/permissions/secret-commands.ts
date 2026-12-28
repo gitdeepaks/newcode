@@ -70,7 +70,7 @@ export function assessPrintedFiles(
       [
         ...namedSecrets(args, context),
         ...(name === "diff" && has(options, "r recursive")
-          ? options.operands.flatMap((word) => secretsUnder(word, context))
+          ? secretsUnder(options.operands, context)
           : []),
       ],
       context,
@@ -87,9 +87,11 @@ export function assessPrintedFiles(
     [
       ...namedSecrets([...targets, ...valuesOf(options, "f file")], context),
       ...(isRecursive
-        ? (targets.length === 0 ? [HERE] : targets)
-            .flatMap((word) => secretsUnder(word, context))
-            .filter(isSearched)
+        ? secretsUnder(
+            targets.length === 0 ? [HERE] : targets,
+            context,
+            isSearched,
+          )
         : []),
     ],
     context,
@@ -112,12 +114,15 @@ export function assessPrintedInput(files: Args, context: Context): Risk | null {
 const found = (files: readonly string[], context: Context) =>
   files.length === 0 ? null : secretRisk("shows", [...new Set(files)], context);
 
-/** Which files of a folder a search looks at, by its options. */
+/** Whether a search that starts in a folder looks at a file below it. */
+type IsSearched = (file: string, from: string) => boolean;
+
+/** Which files a search looks at, by its options. */
 function searchScope(
   name: string,
   options: ReturnType<typeof parseOptions>,
   { folders }: Context,
-): (file: string) => boolean {
+): IsSearched {
   const globs = (names: string) =>
     valuesOf(options, names).map(({ text }) => text);
   const isIn = (file: string, patterns: readonly string[]) =>
@@ -144,11 +149,12 @@ function searchScope(
   const include = globs("include");
   const exclude = globs("exclude");
   const excludedFolders = globs("exclude-dir");
-  return (file) =>
+  return (file, from) =>
     (include.length === 0 || isIn(file, include)) &&
     !isIn(file, exclude) &&
+    // Not the folders above it: a project can be in one named `build`.
     !path
-      .dirname(file)
+      .dirname(path.relative(from, file))
       .split(path.sep)
       .some((part) =>
         excludedFolders.some((pattern) => new Bun.Glob(pattern).match(part)),
@@ -227,16 +233,30 @@ const MAX_ENTRIES = 50_000;
 /** Git's own, and packages, whose certificates aren't the user's. */
 const SKIPPED_FOLDERS = new Set([".git", "node_modules", "site-packages"]);
 
-/** The secret files in a folder that a command goes through. */
-function secretsUnder(word: ShellWord, context: Context): string[] {
-  if (!word.isFixed) {
-    return [];
-  }
+/** The secret files in the folders that a command goes through. */
+function secretsUnder(
+  words: Args,
+  context: Context,
+  isSearched: IsSearched = () => true,
+): string[] {
   const isSecret = secretCheckOf(context);
+  return words
+    .filter(({ isFixed }) => isFixed)
+    .flatMap((word) =>
+      word.isPattern ? expand(word, context) : pathsOf(word, context),
+    )
+    .filter(isFolder)
+    .flatMap((from) =>
+      secretsBelow(from, isSecret).filter((file) => isSearched(file, from)),
+    );
+}
+
+function secretsBelow(
+  from: string,
+  isSecret: (file: string) => boolean,
+): string[] {
   const secrets: string[] = [];
-  const queue = (
-    word.isPattern ? expand(word, context) : pathsOf(word, context)
-  ).filter(isFolder);
+  const queue = [from];
   let left = MAX_ENTRIES;
   for (const folder of queue) {
     for (const entry of entriesOf(folder)) {
@@ -352,24 +372,20 @@ function shownBy(
     return () => true;
   }
   const end = args.findIndex(({ text }) => text === "--");
-  const { operands } = parseOptions(end === -1 ? args : args.slice(0, end), {
+  const options = parseOptions(end === -1 ? args : args.slice(0, end), {
     values: GIT_VALUES[command] ?? DIFF_VALUES,
   });
-  const isPattern =
-    command === "grep" && !args.some(({ text }) => /^-[ef]/.test(text));
-  const before = operands.slice(isPattern ? 1 : 0).map(({ text }) => text);
+  const isPattern = command === "grep" && !has(options, "e f");
+  const before = options.operands
+    .slice(isPattern ? 1 : 0)
+    .map(({ text }) => text);
 
-  // `HEAD:src/a.ts` is that file and no other.
-  const objects = before.map((text) => /^[^:]*:(?:\d:)?(.+)$/s.exec(text)?.[1]);
-  if (
-    end === -1 &&
-    objects.length > 0 &&
-    objects.every((file) => file !== undefined)
-  ) {
-    const areSecret = objects.some(
-      (file) => file !== undefined && isHiddenFile(path.posix.normalize(file)),
-    );
-    return () => areSecret;
+  // `HEAD:src/a.ts` is that file and no other, and `HEAD:src` that folder.
+  const objects = before.flatMap((text) => objectPath(text) ?? []);
+  const isInObject = (file: string) =>
+    objects.some((object) => mayHold(object, folders, file));
+  if (end === -1 && objects.length > 0 && objects.length === before.length) {
+    return isInObject;
   }
   const specs = [
     ...before.filter((text) =>
@@ -380,6 +396,7 @@ function shownBy(
   const wanted = specs.filter(({ isExclude }) => !isExclude);
   const left = specs.filter(({ isExclude }) => isExclude);
   return (file) =>
+    isInObject(file) ||
     folders.some(
       (folder) =>
         (wanted.length === 0 ||
@@ -387,6 +404,40 @@ function shownBy(
         !left.some((spec) => mayMatch(spec, folder, file) === true),
     );
 }
+
+/**
+ * The path in `HEAD:src/a.ts` and `:0:a.ts`. Null for a commit, also one with
+ * a colon: `:/text of its message` and `HEAD@{10:00}`.
+ */
+function objectPath(text: string): string | null {
+  if (text.startsWith(":/")) {
+    return null;
+  }
+  const [, file] = /^(?:[^:{]|\{[^}]*\})*:(?:\d:)?(.+)$/s.exec(text) ?? [];
+  return file ?? null;
+}
+
+/** Whether what a commit has at a path is a secret file, or a folder with it. */
+function mayHold(
+  object: string,
+  folders: readonly string[],
+  file: string,
+): boolean {
+  if (isHiddenFile(path.posix.normalize(object))) {
+    return true;
+  }
+  // From the folder that git runs in.
+  if (/^\.\.?(?:\/|$)/.test(object)) {
+    return folders.some((folder) =>
+      isAtOrBelow(path.resolve(folder, object), file),
+    );
+  }
+  // From the repository's top, which isn't known here.
+  return `${file}/`.includes(`/${object.replace(/\/+$/, "")}/`);
+}
+
+const isAtOrBelow = (place: string, file: string) =>
+  file === place || file.startsWith(place === "/" ? "/" : `${place}/`);
 
 type Pathspec = {
   isExclude: boolean;
@@ -417,7 +468,7 @@ function mayMatch(
     return null;
   }
   const full = path.resolve(folder, text);
-  if (file === full || file.startsWith(full === "/" ? "/" : `${full}/`)) {
+  if (isAtOrBelow(full, file)) {
     return true;
   }
   // In git, `*` stands for a `/` too.

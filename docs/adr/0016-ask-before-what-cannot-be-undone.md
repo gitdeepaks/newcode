@@ -72,9 +72,9 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 **A command that prints such a file is asked about too** (added 2026-12-27), since the model gets what a command prints (`secret-commands.ts`).
 
 - **Without a sandbox**, before a command that prints a file with such a name (`cat .env`, `head < .env`, `cat .e*`), or that searches a folder with one in it (`grep -r KEY .`). In the sandbox these fail by themselves.
-- **Everywhere, before a git command that prints files from history** (`git show`, `git log -p`, `git diff`, `git grep`, `git cat-file` and the like), if git tracks such a file or ever did. The sandbox can't stop these: git keeps old files in objects of its own.
+- **Everywhere, before a git command that prints files from history** (`git show`, `git log -p`, `git diff`, `git grep`, `git cat-file` and the like), if git tracks such a file or ever did. The sandbox can't stop these: git keeps old files in objects of its own. To find their names newcode runs git itself, outside the sandbox and before any answer, in the folder that the command names. A clone can hold a whole repository there, so settings that start programs are switched off.
 - `git-secrets.ts` finds out by reading the names of all files in the commits that branches, tags, stashes and the reflog lead to. That took 0.2 seconds in this repository and 3 in one of 17,000 commits; after that it reads only what is new. After 10 seconds it gives up, and then such a command is asked about without a name.
-- What can't show the file isn't asked about: `git log`, `git diff --stat`, `git show HEAD:src/a.ts`, `git diff -- src`, `git diff -- . ':(exclude).env'`. `ls .env` and `wc .env` neither.
+- What can't show the file isn't asked about: `git log`, `git diff --stat`, `git show HEAD:src/a.ts`, `git diff -- src`, `git diff -- . ':(exclude).env'`. `ls .env` and `wc .env` neither. `git show HEAD:config` is asked about if a secret is in that folder.
 - As with `read_file`, `--yolo` refuses these, and tells the model how to leave the file out.
 - Here the rules for `bash` count, not those for `read_file`: an `allow` for `git *` includes `git show HEAD:.env`.
 - `git push` runs outside the sandbox after a yes, with the commands next to it if they only read. Not if one of them prints a secret: then all of it stays inside.
