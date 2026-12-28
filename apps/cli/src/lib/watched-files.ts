@@ -154,12 +154,21 @@ export function createWatchedFiles<File extends LoadedFile>({
 
   return {
     refresh,
+    /** What the last look found. */
+    current: () => current,
     use: () => useSyncExternalStore(subscribe, () => current),
   };
 }
 
 export const describeProblem = ({ path, message }: FileProblem) =>
   `${path}: ${message}`;
+
+/** Whether there is a file of that name, or was one. */
+export const isMissingFile = (
+  name: string,
+  { problems, unread, gone }: Omit<Files<unknown>, "items">,
+): boolean =>
+  gone.includes(name) || problemOf(name, { problems, unread }) !== undefined;
 
 /** Why `refresh` didn't list a file. */
 export function whyMissing(

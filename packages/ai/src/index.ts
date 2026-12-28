@@ -111,6 +111,16 @@ export {
   subagentsIn,
   subagentTools,
 } from "./subagents/registry";
+export {
+  type ListedSubagent,
+  listedSubagentsSchema,
+  MAX_LISTED_SUBAGENTS,
+  type Subagent,
+  type SubagentTraits,
+  startableSubagentSchema,
+  subagentTraits,
+  whyNotStartable,
+} from "./subagents/subagent";
 export { withoutShownFiles } from "./tools/assert-seen";
 export {
   allCodingTools,

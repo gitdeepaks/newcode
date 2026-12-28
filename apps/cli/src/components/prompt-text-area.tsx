@@ -39,9 +39,11 @@ type PromptTextAreaProps = {
   onSubmitPrompt: (prompt: string, agent: TurnAgent, typed?: string) => void;
   /**
    * Who the message is for, before it is sent: the agent a command names, or
-   * the selected one. Null: nothing may be sent, and the user knows why.
+   * the selected one, with the subagents that `text` names. Null: nothing may
+   * be sent, and the user knows why.
    */
-  takeAgent: (options?: {
+  takeAgent: (options: {
+    text: string;
     named?: string | null;
   }) => TurnAgent | Promise<TurnAgent | null>;
   /**
@@ -186,7 +188,7 @@ export function PromptTextArea({
     if (isPreparingRef.current) {
       return;
     }
-    const agent = takeAgent();
+    const agent = takeAgent({ text });
     if (agent instanceof Promise) {
       void submitOnceTaken(text, agent);
     } else {
@@ -286,7 +288,10 @@ export function PromptTextArea({
       return;
     }
     const { command } = allowed;
-    const agent = await latestRef.current.takeAgent({ named: command.agent });
+    const agent = await latestRef.current.takeAgent({
+      text: args,
+      named: command.agent,
+    });
     const runsNow = agent !== null && command.runsCommands && hasBash(agent);
     const rendered =
       agent === null || runsNow ? null : await command.render(null);

@@ -2,6 +2,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import type {
   AgentDefinition,
   CodingModelId,
+  CustomAgent,
   Mode,
   ProjectContext,
 } from "newcode-ai";
@@ -26,6 +27,8 @@ type Parent = {
   modelId: CodingModelId;
   /** From a file: its limits hold for its subagents too. */
   agent: AgentDefinition | null;
+  /** Those from files that it can start, besides newcode's own. */
+  subagents: CustomAgent[];
   /** The turn under way: the id of the user's message. */
   turnId: string;
   projectContext: Promise<ProjectContext>;
@@ -56,8 +59,8 @@ export function useSubagents({
       diagnostics,
       getPassEnv: configService.getPassEnv,
       getParent: () => {
-        const { mode, modelId, agent } = getParentRef.current();
-        return { mode, modelId, agent };
+        const { mode, modelId, agent, subagents } = getParentRef.current();
+        return { mode, modelId, agent, subagents };
       },
       startSession: (child, signal) =>
         startSubagent(

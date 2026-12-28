@@ -1,4 +1,4 @@
-import { type Prisma, prisma } from "@newcode/db";
+import { Prisma, prisma } from "@newcode/db";
 import { chargeSessionTurns } from "./billing";
 
 /**
@@ -70,7 +70,12 @@ export async function deleteSession(
     await db.session.updateMany({
       where: { OR: [{ id }, { ...children, deletedAt: null }] },
       // The title was written from the conversation, so it goes too.
-      data: { deletedAt: new Date(), title: null },
+      // So does the text of an agent's file.
+      data: {
+        deletedAt: new Date(),
+        title: null,
+        agentDefinition: Prisma.DbNull,
+      },
     });
     await db.message.deleteMany({
       where: { OR: [{ sessionId: id }, { session: children }] },

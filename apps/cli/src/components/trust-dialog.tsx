@@ -233,7 +233,7 @@ export function TrustDialog({
         )}
         <text fg={theme.warn} wrapMode="word" flexShrink={0}>
           {"definition" in file
-            ? "This file came with the project. Its text would tell the agent how to work, in each Turn that you select it for."
+            ? "This file came with the project. Its text would tell an agent how to work, when you select it or another agent starts it."
             : "This file came with the project. Its text would be sent as your message, with what is then in each @file it names."}
         </text>
         <box flexDirection="column" flexShrink={0}>

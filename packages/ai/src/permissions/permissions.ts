@@ -1,7 +1,6 @@
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { definitionPlaces } from "../definitions/definition-places";
-import type { SubagentName } from "../subagents/registry";
 import { bashInput } from "../tools/specs";
 import type { Place } from "./command-risk";
 import {
@@ -22,7 +21,7 @@ export type PermissionRequest = {
   /** Whether "always" can be offered: every question can be remembered. */
   canRemember: boolean;
   /** The subagent that wants to; null for the main agent. */
-  askedBy: SubagentName | null;
+  askedBy: string | null;
 };
 
 export type PermissionAnswer =
@@ -53,7 +52,7 @@ export type Permissions = {
   check(
     tool: string,
     input: unknown,
-    askedBy?: SubagentName | null,
+    askedBy?: string | null,
   ): Promise<{ outsideSandbox: boolean }>;
   /**
    * Which files a search leaves out, by their absolute paths, under the rules

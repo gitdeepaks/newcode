@@ -172,7 +172,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   async function submitFromRoute(prompt: string) {
     const earlier = pendingAgent.take(routeState.agentTicket);
-    const taken = agents.take({ earlier });
+    const taken = agents.take({ text: prompt, earlier });
     // At once where it can be: until then the user can type here.
     const agent = taken instanceof Promise ? await taken : taken;
     if (agent === null) {

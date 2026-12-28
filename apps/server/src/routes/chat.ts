@@ -24,8 +24,8 @@ import {
   creditsForCall,
   creditsForUsage,
   getCodingModel,
-  getSubagentConfig,
   isEmptyMessage,
+  listedSubagentsSchema,
   messageDataSchemas,
   messageMetadataSchema,
   modeSchema,
@@ -98,6 +98,8 @@ const chatRequestSchema = z.object({
   runsSubagents: z.boolean().default(false),
   /** An agent from a file, instead of the mode. `modelId` stays the user's. */
   agent: agentSchema.nullable().default(null),
+  /** Subagents from files that the model may start, if it has `task`. */
+  subagents: listedSubagentsSchema.default([]),
 });
 const placeholderRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
@@ -140,13 +142,24 @@ export const chatRoutes = new Hono<AuthVariables>()
       // the request says about it doesn't count.
       const child = childOf(session);
       const agent = child === null ? asked.agent : null;
-      const { mode, modelId } = child ?? {
-        // Worked out here, so a request can't name one that says less.
-        mode: agent === null ? asked.mode : baseModeOf(agent.definition.tools),
-        modelId:
-          agent === null
-            ? asked.modelId
-            : agentModel(agent, asked.modelId).modelId,
+      const { mode, modelId } =
+        child === null
+          ? {
+              // Worked out here, so a request can't name one that says less.
+              mode:
+                agent === null
+                  ? asked.mode
+                  : baseModeOf(agent.definition.tools),
+              modelId:
+                agent === null
+                  ? asked.modelId
+                  : agentModel(agent, asked.modelId).modelId,
+            }
+          : { mode: child.traits.mode, modelId: child.modelId };
+      /** What of files goes into the prompt and the tools. */
+      const fromFiles = {
+        agent: child === null ? agent : child.traits.custom,
+        subagents: child === null && runsSubagents ? asked.subagents : [],
       };
       const agentName = agent === null ? null : agent.definition.name;
       const model = getCodingModel(modelId);
@@ -198,7 +211,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const requestsLeft =
         child === null
           ? null
-          : await childRequestsLeft(session.id, child.agent);
+          : await childRequestsLeft(session.id, child.traits);
       if (requestsLeft !== null && requestsLeft <= 0) {
         return c.json(
           { error: "Refused", message: "This subagent has no requests left." },
@@ -225,7 +238,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const call = {
         model,
         contextTokens: billableContextTokens(
-          { contextTokens, reportedTokens, projectContext, agent },
+          { contextTokens, reportedTokens, projectContext, ...fromFiles },
           model,
         ),
       };
@@ -326,14 +339,14 @@ export const chatRoutes = new Hono<AuthVariables>()
           contextTokens: sentTokens,
           reportedTokens: seenTokens,
           projectContext,
-          agent,
+          ...fromFiles,
         },
         model,
       );
       const maxReplyTokens =
         child === null
           ? model.limits.maxOutputTokens
-          : getSubagentConfig(child.agent).maxReplyTokens;
+          : child.traits.maxReplyTokens;
       const spendLimit = {
         // Several subagents can spend the same credits at once, so each
         // request of one is held to the cost of a single whole reply.
@@ -374,7 +387,8 @@ export const chatRoutes = new Hono<AuthVariables>()
         spendLimit,
         runsChecks,
         runsSubagents,
-        subagent: child === null ? null : { name: child.agent, isLastRequest },
+        subagents: fromFiles.subagents,
+        subagent: child === null ? null : { agent: child.agent, isLastRequest },
       });
       const result = await codingAgent.stream({
         prompt: buildModelContext({

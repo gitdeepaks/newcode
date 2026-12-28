@@ -152,7 +152,7 @@ describe("createCodingAgent as a subagent", () => {
     const agent = createCodingAgent("build", "claude-haiku-5-5", {
       fetch: provider.fetch,
       runsSubagents: true,
-      subagent: { name: "explore", ...subagent },
+      subagent: { agent: "explore", ...subagent },
     });
     await agent.generate({ prompt: conversation });
     return subagentRequestSchema.parse(

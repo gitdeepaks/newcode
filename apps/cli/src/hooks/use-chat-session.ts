@@ -38,6 +38,7 @@ import {
   agentForRequest,
   definitionOf,
   hasBash,
+  listedSubagents,
   modelOf,
   type TurnAgent,
 } from "../lib/turn-agent";
@@ -97,7 +98,7 @@ export function useChatSession({
   const turnRef = useRef<Turn>({
     id: "",
     isClosed: true,
-    agent: { mode, trusted: null },
+    agent: { mode, trusted: null, subagents: [] },
   });
 
   // Discovered once per session: the system prompt, and so the prompt cache,
@@ -118,7 +119,8 @@ export function useChatSession({
       // body lazily so each request sees the Turn's agent.
       body: async () => {
         reads.startRequest();
-        const { mode, trusted } = turnRef.current.agent;
+        const { agent } = turnRef.current;
+        const { mode, trusted } = agent;
         return {
           mode,
           modelId: modelIdRef.current,
@@ -126,6 +128,7 @@ export function useChatSession({
           projectContext: await projectContext,
           runsChecks,
           runsSubagents: true,
+          subagents: listedSubagents(agent),
         };
       },
       headers: getAuthHeaders,
@@ -157,6 +160,7 @@ export function useChatSession({
         mode: agent.mode,
         modelId: modelOf(agent, modelIdRef.current),
         agent: definitionOf(agent),
+        subagents: agent.subagents.map(agentForRequest),
         turnId: id,
         projectContext,
       };

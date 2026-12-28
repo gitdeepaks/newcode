@@ -1,4 +1,4 @@
-import type { CodingModelId, Mode, SubagentName } from "newcode-ai";
+import type { CodingModelId, Mode, Subagent } from "newcode-ai";
 import { toast } from "../components/toast";
 import { client } from "./client";
 
@@ -81,7 +81,7 @@ export async function forkSession(
 export async function startSubagent(
   parentId: string,
   child: {
-    agent: SubagentName;
+    agent: Subagent;
     turnId: string;
     mode: Mode;
     modelId: CodingModelId;

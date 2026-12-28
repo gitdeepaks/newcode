@@ -4,9 +4,13 @@ import {
   type CodingModelId,
   type CustomAgent,
   getModeConfig,
+  type ListedSubagent,
+  MAX_LISTED_SUBAGENTS,
   type Mode,
+  subagentTraits,
+  whyNotStartable,
 } from "newcode-ai";
-import type { TrustedAgent } from "newcode-ai/client";
+import type { LoadedAgent, TrustedAgent } from "newcode-ai/client";
 
 /**
  * Who works on one Turn: a Mode, or an agent from a file as it was when the
@@ -16,19 +20,61 @@ export type TurnAgent = {
   /** Of an agent from a file, its Base Mode. */
   mode: Mode;
   trusted: TrustedAgent | null;
+  /** From files, each as the user allowed it: those that `task` can start. */
+  subagents: readonly TrustedAgent[];
 };
 
 export const definitionOf = ({ trusted }: TurnAgent): AgentDefinition | null =>
   trusted === null ? null : trusted.file.definition;
 
-/** What a chat request says of an agent. Only a file with a yes gets here. */
-export function agentForRequest({ file }: TrustedAgent): CustomAgent {
-  return {
-    kind: "custom",
-    source: file.source,
-    definition: file.definition,
-  };
+/** What a request says of an agent. Only a file with a yes gets here. */
+export const agentForRequest = ({ file }: TrustedAgent): CustomAgent =>
+  asCustom(file);
+
+const asCustom = ({ source, definition }: LoadedAgent): CustomAgent => ({
+  kind: "custom",
+  source,
+  definition,
+});
+
+/** Why an agent can't start one of a file as its subagent. Null if it can. */
+export function whyNotSubagent(
+  file: LoadedAgent,
+  main: Pick<TurnAgent, "mode" | "trusted">,
+): string | null {
+  const agent = main.trusted?.file.definition ?? null;
+  if (agent !== null && !agent.tools.includes("task")) {
+    return `The agent "${agent.name}" has no \`task\` tool, so it can't start subagents.`;
+  }
+  return whyNotStartable(subagentTraits(asCustom(file)), {
+    mode: main.mode,
+    agent,
+  });
 }
+
+/**
+ * The subagents that a Turn can start. `mentioned` are never left out for the
+ * others. Always in the same order, for the provider's prompt cache.
+ */
+export function subagentsFor(
+  main: Pick<TurnAgent, "mode" | "trusted">,
+  allowed: readonly TrustedAgent[],
+  mentioned: readonly TrustedAgent[],
+): TrustedAgent[] {
+  const nameOf = ({ file }: TrustedAgent) => file.definition.name;
+  const names = new Set(mentioned.map(nameOf));
+  return [...mentioned, ...allowed.filter((each) => !names.has(nameOf(each)))]
+    .filter(({ file }) => whyNotSubagent(file, main) === null)
+    .slice(0, MAX_LISTED_SUBAGENTS)
+    .sort((one, other) => (nameOf(one) < nameOf(other) ? -1 : 1));
+}
+
+/** What the main model is told of them. */
+export const listedSubagents = ({ subagents }: TurnAgent): ListedSubagent[] =>
+  subagents.map(({ file: { definition } }) => ({
+    name: definition.name,
+    description: definition.description,
+  }));
 
 /** The model it works with, given the user's. */
 export const modelOf = (

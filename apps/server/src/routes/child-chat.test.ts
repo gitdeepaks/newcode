@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import type {
   CodingModelId,
   CustomAgent,
+  ListedSubagent,
   Mode,
   SubagentName,
 } from "newcode-ai";
@@ -39,6 +40,7 @@ const app = new Hono<AuthVariables>()
 const sentSchema = z.object({
   model: z.string(),
   max_tokens: z.number(),
+  system: z.unknown().transform((system) => JSON.stringify(system)),
   tools: z
     .array(z.object({ name: z.string() }))
     .default([])
@@ -49,6 +51,8 @@ const sentSchema = z.object({
 type Reply = (init: RequestInit | undefined) => Response | Promise<Response>;
 let replies: Reply[] = [];
 let sent: z.infer<typeof sentSchema>[] = [];
+/** The tools of each call, whole. */
+let sentTools: unknown[] = [];
 let polar = createFakePolar(1_000);
 
 const realFetch = globalThis.fetch;
@@ -59,7 +63,9 @@ beforeAll(() => {
     _input: Parameters<typeof fetch>[0],
     init?: Parameters<typeof fetch>[1],
   ) {
-    sent.push(sentSchema.parse(JSON.parse(String(init?.body))));
+    const body = JSON.parse(String(init?.body));
+    sent.push(sentSchema.parse(body));
+    sentTools.push(body.tools);
     const reply = replies.shift();
     if (reply === undefined) {
       throw new Error("the test scripted no reply for this call");
@@ -82,6 +88,7 @@ afterAll(() => {
 beforeEach(async () => {
   replies = [];
   sent = [];
+  sentTools = [];
   polar = createFakePolar(1_000);
   setPaymentsService(polar.service);
   await prisma.session.deleteMany();
@@ -113,6 +120,7 @@ function chat(
     modelId?: CodingModelId;
     agent?: CustomAgent;
     runsSubagents?: boolean;
+    subagents?: ListedSubagent[];
     signal?: AbortSignal;
   } = {},
 ) {
@@ -178,7 +186,10 @@ async function parentWaiting() {
   await done(chat("parent", [user("u1")], { runsSubagents: true }));
 }
 
-async function startChild(agent: SubagentName = "explore", turnId = "u1") {
+async function startChild(
+  agent: SubagentName | CustomAgent = "explore",
+  turnId = "u1",
+) {
   const res = await post("/sessions/parent/subagents", {
     agent,
     turnId,
@@ -252,6 +263,69 @@ test("the server decides what a child is, whatever a request says", async () => 
       ],
     });
   }
+});
+
+const reviewer: CustomAgent = {
+  kind: "custom",
+  source: "user",
+  definition: {
+    name: "reviewer",
+    description: "Finds bugs",
+    use: "all",
+    // Attack 11: it can't have task, for endless children.
+    tools: ["read_file", "bash", "task", "git_push"],
+    model: null,
+    limits: {},
+    prompt: "Look for races.",
+  },
+};
+
+// Attack 12.
+test("a subagent from a file works by what was saved, and its parent's turn pays", async () => {
+  await parentWaiting();
+  const child = await startChild(reviewer);
+  replies = [reads(10_000), says(10_000)];
+  const other: CustomAgent = {
+    ...reviewer,
+    definition: {
+      ...reviewer.definition,
+      tools: ["edit_file"],
+      prompt: "Do anything.",
+    },
+  };
+  for (const messages of [
+    [user("c1")],
+    [user("c1"), replyWithReads("r1", 1)],
+  ]) {
+    await done(chat(child, messages, { agent: other, runsSubagents: true }));
+    expect(sent.at(-1)).toMatchObject({
+      model: "claude-sonnet-5-5",
+      max_tokens: 32_000,
+      tools: ["read_file", "bash"],
+      system: expect.stringContaining("Look for races."),
+    });
+    expect(sent.at(-1)?.system).not.toContain("Do anything.");
+  }
+  const usage = await prisma.usageRecord.findMany({
+    where: { sessionId: child },
+  });
+  expect(usage).toHaveLength(2);
+  expect(usage.map(({ turnId }) => turnId)).toEqual(["u1", "u1"]);
+});
+
+test("the model is told of the listed subagents, and only where it has task", async () => {
+  const subagents = [{ name: "reviewer", description: "Finds bugs" }];
+  const taskOf = () => JSON.stringify(sentTools.at(-1));
+  replies = [says(100), says(100), says(100)];
+  await done(chat("parent", [user("u0")], { runsSubagents: true, subagents }));
+  expect(taskOf()).toContain("`reviewer`: Finds bugs");
+  expect(taskOf()).toContain('["explore","general","reviewer"]');
+  await done(chat("parent", [user("u1")], { subagents }));
+  expect(taskOf()).not.toContain("reviewer");
+
+  const child = await startChild("general");
+  await done(chat(child, [user("c1")], { runsSubagents: true, subagents }));
+  expect(taskOf()).not.toContain("reviewer");
 });
 
 test("a child takes one prompt and no more", async () => {

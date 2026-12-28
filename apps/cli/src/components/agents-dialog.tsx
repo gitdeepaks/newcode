@@ -45,7 +45,9 @@ export function AgentsDialog({
         description: `${TRUST_MARKS[trust]}${definition.description}`,
         details: [
           path,
-          ...(isMain(agent) ? [] : ["only a subagent"]),
+          ...(isMain(agent)
+            ? []
+            : [`only a subagent: write @${definition.name} in a message`]),
           `tools: ${definition.tools.join(", ")}`,
           ...notes,
         ].join(" · "),

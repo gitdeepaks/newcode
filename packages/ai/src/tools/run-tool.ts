@@ -5,7 +5,6 @@ import type { FileReads } from "../edits/file-reads";
 import { getModeConfig, type Mode } from "../modes";
 import type { Permissions } from "../permissions/permissions";
 import type { Sandbox } from "../sandbox/sandbox";
-import type { SubagentName } from "../subagents/registry";
 import type { BackgroundCommands } from "./background-commands";
 import type { ToolCallWatch, ToolOutput } from "./definition";
 import { withDiagnostics } from "./diagnostics-tool";
@@ -135,7 +134,7 @@ export function createGuardedRunTool({
   checkpoints: Pick<Checkpoints, "record">;
   permissions: Permissions;
   /** The subagent the calls are from, for the user to see who asks. */
-  askedBy?: SubagentName | null;
+  askedBy?: string | null;
 }): (name: string, input: unknown, watch?: ToolCallWatch) => Promise<unknown> {
   const options = { ...rest, searchFilter: permissions.searchFilter };
   const workspaceRoot = realpathSync(options.workspaceRoot);

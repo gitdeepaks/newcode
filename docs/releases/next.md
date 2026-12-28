@@ -8,7 +8,8 @@
 - **It can only do less.** The file can name its tools, the paths it may change, the commands it may run and its model. It can't allow anything. Without a list of tools it has Plan's, so it changes nothing.
 - **A project's**, in `.newcode/agents/`, is asked about at your first message to it, and again when it changes. Until you say yes, newcode sends nothing of the file. It can't pick another provider or a dearer model than yours.
 - **If its file goes away**, Plan or Build takes its place and newcode says so. One that only reads never becomes Build.
-- **`use: subagent` does nothing yet.** Sessions with subagents from files come in a later version, and this is the first version that can open them.
+- **As a subagent:** write `@reviewer` in a message, and the agent has it do a piece of the work in a session of its own. The agent can also choose it by its description. A file with `use: main` is left out, and one with `use: subagent` is only for this.
+- **Older versions can't open a session in which such a subagent ran.** The version before this one shows it as "unknown subagent"; `v0.7.3` and older show an empty chat. Update newcode on every computer you use.
 
 ## Slash commands from files
 

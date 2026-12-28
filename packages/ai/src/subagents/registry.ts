@@ -39,8 +39,8 @@ type SubagentConfig = {
   };
 };
 
-/** What `general` leaves to its parent: delegating, asking and publishing. */
-const PARENT_ONLY_TOOLS: readonly ToolName[] = [
+/** What a subagent leaves to its parent: delegating, asking and publishing. */
+export const PARENT_ONLY_TOOLS: readonly ToolName[] = [
   "task",
   "question",
   "todo_write",
@@ -48,10 +48,10 @@ const PARENT_ONLY_TOOLS: readonly ToolName[] = [
   "git_push",
 ];
 
-const ON_YOUR_OWN =
+export const ON_YOUR_OWN =
   "You see nothing of the conversation your work came from, and you can't ask anyone. Where the brief leaves something open, decide yourself and say so in your report.";
 
-const REPORT_LENGTH =
+export const REPORT_LENGTH =
   "Put the conclusion first and keep the whole report under 5,000 characters: a longer one is cut at the end.";
 
 const subagents: Record<SubagentName, SubagentConfig> = {

@@ -21,8 +21,9 @@ import {
   readFile,
   writeFile,
 } from "./runners";
-import { isToolName, storedTaskInput, type ToolName, toolSpecs } from "./specs";
+import { isToolName, type ToolName, toolSpecs } from "./specs";
 import { task } from "./task";
+import { taskTool } from "./task-tool";
 import { todoWrite } from "./todos";
 
 export const allCodingTools = {
@@ -43,7 +44,7 @@ export const allCodingTools = {
   bash_output: defineAiTool(toolSpecs.bash_output),
   todo_write: defineAiTool(toolSpecs.todo_write),
   question: defineAiTool(toolSpecs.question),
-  task: defineAiTool(toolSpecs.task),
+  task: taskTool(),
   bash: defineAiTool(toolSpecs.bash),
 } satisfies AiToolMap<typeof toolSpecs>;
 
@@ -53,7 +54,7 @@ export const allCodingTools = {
  */
 export const storedCodingTools = {
   ...allCodingTools,
-  task: defineAiTool({ ...toolSpecs.task, inputSchema: storedTaskInput }),
+  task: defineAiTool(toolSpecs.task),
 };
 
 export const allCodingToolHandlers = {

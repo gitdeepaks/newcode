@@ -2,6 +2,7 @@ import type { ModelMessage, ToolResultPart } from "ai";
 import type { CustomAgent } from "../definitions/agent-definition";
 import type { CodingModelConfig } from "../models";
 import type { ProjectContext } from "../project-context/schema";
+import type { ListedSubagent } from "../subagents/subagent";
 
 /**
  * The most history one model call carries, in tokens. Every tool round-trip
@@ -94,6 +95,7 @@ export function billableContextTokens(
     reportedTokens,
     projectContext = null,
     agent = null,
+    subagents = [],
   }: {
     /** From {@link estimateContextTokens}. */
     contextTokens: number;
@@ -101,16 +103,19 @@ export function billableContextTokens(
     projectContext?: ProjectContext | null;
     /** From a file: its text comes on top of {@link BASE_PROMPT_TOKENS}. */
     agent?: CustomAgent | null;
+    /** Those from files that `task` lists. */
+    subagents?: readonly ListedSubagent[];
   },
   model: ModelLimits,
 ): number {
   const sentTokens = Math.min(contextTokens, contextTokenBudget(model));
-  // Also when there is a count: that can be of a call without this agent.
+  // Also when there is a count: that can be of a call without these agents.
   const agentTokens =
-    agent === null
-      ? 0
-      : (JSON.stringify(agent.definition).length / CHARS_PER_TOKEN) *
-        ESTIMATE_SHORTFALL;
+    [...(agent === null ? [] : [agent.definition]), ...subagents].reduce(
+      (chars, each) => chars + JSON.stringify(each).length,
+      0,
+    ) *
+    (ESTIMATE_SHORTFALL / CHARS_PER_TOKEN);
   if (reportedTokens !== null) {
     const newTokens = Math.max(0, sentTokens - reportedTokens);
     return Math.ceil(

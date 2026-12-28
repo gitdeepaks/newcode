@@ -15,7 +15,7 @@ export type TrustAnswer = "always" | "session" | "no";
 type LoadedFile = LoadedCommand | LoadedAgent;
 
 /**
- * A file that may be used. Only `allowFile` makes one, and what builds a
+ * A file that may be used. Only this module makes one, and what builds a
  * message or a request takes no other, so that a project's file can't get
  * there unread.
  */
@@ -45,6 +45,18 @@ export function trustOf(
     return "trusted";
   }
   return digests.length === 0 ? "new" : "changed";
+}
+
+/** Those that may be used without a question. */
+export function trustedOnly<File extends LoadedFile>(
+  files: readonly File[],
+  digestsAt: (path: string) => readonly string[],
+): Trusted<File>[] {
+  return files
+    .filter((file) =>
+      ["own", "trusted"].includes(trustOf(file, digestsAt(file.path))),
+    )
+    .map((file) => new Trusted(file));
 }
 
 /**

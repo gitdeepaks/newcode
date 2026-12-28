@@ -8,9 +8,10 @@ import type {
 } from "./project-context/schema";
 import {
   getSubagentConfig,
-  type SubagentName,
-  subagentTools,
+  ON_YOUR_OWN,
+  REPORT_LENGTH,
 } from "./subagents/registry";
+import { type Subagent, subagentTraits } from "./subagents/subagent";
 import type { ToolName } from "./tools/specs";
 
 export type SystemInstructionsOptions = {
@@ -23,7 +24,7 @@ export type SystemInstructionsOptions = {
   /** Whether the CLI can run subagents, so the model gets `task`. */
   runsSubagents?: boolean;
   /** The subagent this is, instead of the main agent in `mode`. */
-  subagent?: SubagentName | null;
+  subagent?: Subagent | null;
   /** The agent from a file that this is, instead of one of the modes. */
   agent?: CustomAgent | null;
 };
@@ -53,7 +54,7 @@ export function getSystemInstructions({
 
   function toRole(): Role {
     if (subagent !== null) {
-      return subagentRole(subagent, subagentTools(subagent, model));
+      return subagentRole(subagent, subagentTraits(subagent).toolsFor(model));
     }
     return agent === null
       ? modeRole(mode, toolsFor(mode, model, { runsSubagents }), runsChecks)
@@ -104,30 +105,41 @@ function modeRole(
 }
 
 function agentRole(
-  { source, definition }: CustomAgent,
+  agent: CustomAgent,
   tools: readonly ToolName[],
   runsChecks: boolean,
 ): Role {
-  const { name, description, limits, prompt } = definition;
+  const { name, description, prompt } = agent.definition;
   return {
     kind: "agent",
     label: name,
     purpose: description,
-    constraints: [
-      `Work as the instructions below say. They are from ${source === "user" ? "a file of the user's" : "a file of this project, which the user approved"}. What the user asks for in this conversation wins over them, and they allow nothing that the tool rules above don't.`,
-      ...(limits.edit === undefined
-        ? []
-        : [onlyThese("change", "files", limits.edit)]),
-      ...(limits.bash === undefined
-        ? []
-        : [onlyThese("run", "commands", limits.bash)]),
-    ],
+    constraints: fileConstraints(
+      agent,
+      "What the user asks for in this conversation",
+    ),
     text: prompt,
     tools,
     finish:
       "When you finish, report the way the agent's instructions say. If they don't say how, say briefly what you did or found, and how you checked it.",
     checkedBy: runsChecks ? "newcode" : "agent",
   };
+}
+
+/** `stronger` is what wins over an Agent File. */
+function fileConstraints(
+  { source, definition: { limits } }: CustomAgent,
+  stronger: string,
+): string[] {
+  return [
+    `Work as the instructions below say. They are from ${source === "user" ? "a file of the user's" : "a file of this project, which the user approved"}. ${stronger} wins over them, and they allow nothing that the tool rules above don't.`,
+    ...(limits.edit === undefined
+      ? []
+      : [onlyThese("change", "files", limits.edit)]),
+    ...(limits.bash === undefined
+      ? []
+      : [onlyThese("run", "commands", limits.bash)]),
+  ];
 }
 
 function onlyThese(
@@ -140,10 +152,23 @@ function onlyThese(
     : `You can ${verb} only ${things} that match ${matches.map((match) => `\`${match}\``).join(", ")}: anything else is refused.`;
 }
 
-function subagentRole(
-  subagent: SubagentName,
-  tools: readonly ToolName[],
-): Role {
+function subagentRole(subagent: Subagent, tools: readonly ToolName[]): Role {
+  if (typeof subagent !== "string") {
+    const { name, description, prompt } = subagent.definition;
+    return {
+      kind: "subagent",
+      label: name,
+      purpose: description,
+      constraints: [
+        ...fileConstraints(subagent, "The brief you are given"),
+        ON_YOUR_OWN,
+      ],
+      text: prompt,
+      tools,
+      finish: `When you finish, report the way your instructions say. If they don't say how, report what you did or found, how you checked it, and what is left. ${REPORT_LENGTH}`,
+      checkedBy: "parent",
+    };
+  }
   return {
     kind: "subagent",
     label: subagent,

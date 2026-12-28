@@ -182,6 +182,15 @@ A command that ends with an exit code other than 0 is no error: `grep` and `diff
 - A custom Subagent runs alone and has `general`'s limits, or `explore`'s if its base Mode is plan. It never gets `task`, `question`, `todo_write`, `git_commit` or `git_push`.
 - `createTestGate({ runTests })` gives `check(tool, input)`, called before permissions, and the runner for `run_tests`.
 
+**Built in PR 5**, where it says more than the above:
+
+- **`subagentTraits` (`subagents/subagent.ts`) makes a custom Subagent like one of newcode's own.** The server and the CLI ask it for the tools, the model, the limits and the Modes it can be started from.
+- **The chat body has `subagents`**, a name and a description each, and nothing else of the files. The whole file goes to the server once, when the Child Session is made.
+- **An agent from a file starts no Subagent with a tool that it lacks itself**, except one that only reads (ADR-0020 §2). Both agents' limits hold.
+- **`@name` in a message asks about the file first**, and also counts in what is typed after a slash command. If the file can't be used, or can't be started by the selected agent, nothing is sent and the text stays. An `@name` in the text of a Command File asks nothing: it works if the user said yes to that agent before.
+- **More than 20:** those that the message names, then the others by the order they are listed in.
+- **A Session whose saved agent the server can't read** opens to read only, like one with an unknown Subagent.
+
 ## 4. What a hostile repository could try
 
 | # | Attack | What stops it | Test |
