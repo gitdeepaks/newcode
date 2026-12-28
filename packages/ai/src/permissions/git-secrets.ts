@@ -79,8 +79,6 @@ async function searchHistory(
   const ran = await run(
     root,
     [
-      "-c",
-      "log.showSignature=false",
       "log",
       "--all",
       "--reflog",
@@ -109,6 +107,17 @@ const secretsAmong = (names: string) => [
   ),
 ];
 
+/**
+ * This runs outside the sandbox, in folders that a command names. One of them
+ * can be a repository that came with a clone, with settings that start
+ * programs.
+ */
+const STARTS_NOTHING = [
+  "core.fsmonitor=false",
+  "core.hooksPath=/dev/null",
+  "log.showSignature=false",
+].flatMap((setting) => ["-c", setting]);
+
 /** Only for git commands that read. */
 async function run(
   cwd: string,
@@ -119,7 +128,7 @@ async function run(
     return { ok: false, output: "" };
   }
   try {
-    const proc = Bun.spawn(["git", ...args], {
+    const proc = Bun.spawn(["git", ...STARTS_NOTHING, ...args], {
       cwd,
       env: {
         ...process.env,

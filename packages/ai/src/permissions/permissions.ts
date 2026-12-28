@@ -168,10 +168,8 @@ export function createPermissions({
       const request = toAsk(permission, leaving);
       if (neverAsks) {
         const kept = request?.questions.find((each) => each.needsAnswer);
-        if (kept !== undefined) {
-          throw new PermissionDeniedError(
-            yoloKeeps(request?.tool ?? "bash", kept),
-          );
+        if (request !== null && kept !== undefined) {
+          throw new PermissionDeniedError(yoloKeeps(request.tool, kept));
         }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
         // sandbox, also not by a rule.

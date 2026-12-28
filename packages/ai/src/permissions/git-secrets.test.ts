@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
@@ -97,4 +97,43 @@ test("a later look only searches what is new", async () => {
 
 test("null when it takes too long", async () => {
   expect(await createGitSecrets({ timeLimitMs: 0 })(repo)).toBeNull();
+});
+
+test("a repository in a folder of a clone can't make git run something", async () => {
+  // A clone brings no `.git/config`, but it can hold all files of a repository.
+  const ran = path.join(folder, "ran");
+  const program = path.join(folder, "program.sh");
+  await Bun.write(program, `#!/bin/sh\ntouch '${ran}'\n`);
+  await chmod(program, 0o755);
+  await commit(".env");
+  const inner = path.join(repo, "vendor/lib");
+  await cp(path.join(repo, ".git"), inner, { recursive: true });
+  await Bun.write(path.join(inner, "a.ts"), "KEY=2\n");
+  await Bun.write(path.join(inner, ".gitattributes"), "* diff=x filter=x\n");
+  await Bun.write(
+    path.join(inner, "config"),
+    `[core]
+  repositoryformatversion = 0
+  worktree = .
+  fsmonitor = ${program}
+  pager = ${program}
+  hooksPath = ${folder}
+  sshCommand = ${program}
+  alternateRefsCommand = ${program}
+[diff]
+  external = ${program}
+[diff "x"]
+  textconv = ${program}
+[filter "x"]
+  clean = ${program}
+[log]
+  showSignature = true
+[gpg]
+  program = ${program}
+`,
+  );
+  for (const at of [inner, path.join(inner, "refs")]) {
+    expect(await find(at)).toEqual([path.join(inner, ".env")]);
+  }
+  expect(await Bun.file(ran).exists()).toBe(false);
 });
