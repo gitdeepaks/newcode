@@ -133,7 +133,8 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 5. The parts are joined. Arguments go in as text. Without a `$ARGUMENTS` in the template they are added at the end, so they aren't lost.
 
 - `@file` needs a `/` or a `.` in it, so `@reviewer` stays text. It must lead, through links too, to a text file inside the Workspace that isn't in `.git` and isn't one the Sandbox hides. That is stricter than `read_file`, because no one looks at it in between. An `@path` in the arguments stays text, as it does in any prompt today.
-- `` !`…` `` works only where `bash` is allowed, so not in plan mode. A command that fails doesn't stop the rest: its output goes in, with its exit code.
+- `` !`…` `` works only where `bash` is allowed, so not in plan mode. A command that fails doesn't stop the rest: its output goes in, with its exit code. One that takes too long ends it, since its output isn't what the text was written for.
+- The trust question lists the commands after the text, so that none is overlooked. The yes is to the text: each command is still judged as the agent's own would be.
 - The message is stored and shown as it was sent, so the user sees what the model got. No new message part, and no server change.
 
 **Trade-off:** ``!`gh issue view $ARGUMENTS` `` is a popular command, and it won't work. The template can say "Read issue $ARGUMENTS with gh", which costs one more model call and goes through the same checks.

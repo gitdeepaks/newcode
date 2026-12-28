@@ -142,11 +142,15 @@ Use the words from @GLOSSARY.md.
 - newcode doesn't include `.env` files, keys, anything in `.git`, files outside the project (also through a link), or files over 24,000 characters. It says so, sends nothing, and keeps what you typed.
 - For these characters as plain text, write `\@`, `\$` or `\!`.
 - The `commands` folder can be a link, for example to your dotfiles. A single file in it that links to somewhere else isn't used, and newcode says so.
-- `` !`command` `` isn't supported yet. A file that has one can't be used, and newcode says why.
+- **`` !`command` ``** runs a command and puts in what it prints. `/review` could start with ``Review this diff: !`git diff` ``.
+  - It runs as one of the agent's would: newcode asks about the same commands, it is in the sandbox, it has 60 seconds, and `/undo` takes back what it changed. Commands run one after the other, once all files are read.
+  - One that fails doesn't stop the rest: the agent gets its output and its exit code. If you say no, press Esc, or it takes too long, nothing is sent and you get back what you typed.
+  - `$ARGUMENTS` can't be in one, so nothing you type or paste can run. Write "Read issue $ARGUMENTS with gh" instead, and let the agent run it.
+  - In plan mode, which has no `bash`, such a command isn't sent.
 
 **A project can bring commands too**, in `.newcode/commands/`. They can come from a stranger, so newcode asks before you use one for the first time:
 
-- The question shows the whole file. Characters that a terminal hides are spelled out, such as `\u{200b}`. Until you say yes, newcode sends nothing of the file: not its name, its description or its text.
+- The question shows the whole file, and lists the commands it runs. Your yes to the file isn't a yes to them: newcode still asks where it would ask the agent. Characters that a terminal hides are spelled out, such as `\u{200b}`. Until you say yes, newcode sends nothing of the file: not its name, its description or its text.
 - "Always" holds for that text in this project, and is saved in your own `config.json`. When the file changes, newcode asks again. `/permissions` takes a yes back.
 - Your yes doesn't cover the files that an `@path` includes: they are read each time.
 - With `--yolo` newcode doesn't ask, so it refuses a project's command that you haven't said yes to.

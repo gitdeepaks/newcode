@@ -26,16 +26,35 @@ const MAX_WIDTH = 84;
 /** Rows around the file: the dialog's own, its texts, the answers, hints. */
 const OTHER_ROWS = 23;
 
-/** All of a file, as lines that fit, with nothing in it hidden. */
-function linesOf(text: string, width: number): string[] {
-  return text
-    .replaceAll("\r\n", "\n")
-    .replace(/\n$/, "")
-    .split("\n")
-    .flatMap((line) => {
-      const parts = wrapText(spellOut(line.replaceAll("\t", "  ")), width);
-      return parts.length === 0 ? [""] : parts;
-    });
+type Line = { text: string; from: "file" | "newcode" };
+
+/**
+ * All of a file, then the commands in it, as lines that fit, with nothing in
+ * them hidden.
+ */
+function linesOf({ text, template }: LoadedCommand, width: number): Line[] {
+  const fitting = (line: string) => {
+    const parts = wrapText(spellOut(line.replaceAll("\t", "  ")), width);
+    return parts.length === 0 ? [""] : parts;
+  };
+  const commands = template.flatMap((part) =>
+    part.kind === "command" ? [part.command] : [],
+  );
+  const lines = text.replaceAll("\r\n", "\n").replace(/\n$/, "").split("\n");
+  return [
+    ...lines
+      .flatMap(fitting)
+      .map((line) => ({ text: line, from: "file" as const })),
+    ...(commands.length === 0
+      ? []
+      : [
+          "",
+          "It runs, each time and before it is sent:",
+          ...commands.map((command) => `$ ${command}`),
+        ]
+          .flatMap(fitting)
+          .map((line) => ({ text: line, from: "newcode" as const }))),
+  ];
 }
 
 /**
@@ -60,7 +79,7 @@ export function TrustDialog({
 
   const { width, height } = useTerminalDimensions();
   const lines = linesOf(
-    command.text,
+    command,
     Math.max(20, Math.min(MAX_WIDTH, Math.floor(width * 0.8)) - 10),
   );
   const { shown, isAllSeen, label, back, forward } = usePages(
@@ -141,8 +160,10 @@ export function TrustDialog({
               wrapMode="none"
             >
               {/* So that no line of the file looks like one of newcode's. */}
-              <span fg={theme.textMuted}>{"│ "}</span>
-              {line}
+              <span fg={theme.textMuted}>
+                {line.from === "file" ? "│ " : "  "}
+              </span>
+              {line.text}
             </text>
           ))}
           {label === null ? null : (

@@ -29,6 +29,7 @@ const keySchema = z.enum([
   "enter",
   "escape",
   "delete",
+  "tab",
   "ctrl+o",
   "ctrl+d",
   "hold ctrl+d",
@@ -147,6 +148,8 @@ async function press(key: z.infer<typeof keySchema>) {
         return screen.mockInput.pressEscape();
       case "delete":
         return screen.mockInput.pressBackspace();
+      case "tab":
+        return screen.mockInput.pressTab();
       case "ctrl+o":
         return screen.mockInput.pressKey("o", { ctrl: true });
       case "ctrl+d":

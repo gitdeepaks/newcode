@@ -284,15 +284,44 @@ describe("files that can't be used", () => {
 });
 
 describe("the text of a template", () => {
-  test("a command in it is refused, and the message says why", async () => {
+  test("a command in it is one part, as it is written", async () => {
+    await put(
+      "commands/x.md",
+      file("Fix", "See !`git diff | cat -A $x @a.ts`."),
+    );
+    const { commands } = await load();
+    expect(commands[0]?.template).toEqual([
+      { kind: "text", text: "See " },
+      { kind: "command", command: "git diff | cat -A $x @a.ts" },
+      { kind: "text", text: "." },
+    ]);
+  });
+
+  test("a command has to end on its line, and has to be one", async () => {
+    // Else the text up to the next backtick would run.
     for (const body of [
-      "Look at !`git diff`.",
-      "```\n!`ls`\n```",
       "Open !`ls",
+      "Run !`git diff\nand see `src`",
+      "None !`` x",
+      "None !` ` x",
     ]) {
       const problem = await problemOf(file("Fix", body));
-      expect(problem?.kind).toBe("commands_not_supported");
+      expect([body, problem?.kind]).toEqual([body, "open_command"]);
       expect(problem?.message).toContain("!`");
+    }
+  });
+
+  test("$ARGUMENTS can't be in a command", async () => {
+    for (const body of [
+      "See !`gh issue view $ARGUMENTS`",
+      "See !`echo '$ARGUMENTS'`",
+      "See !`echo \\$ARGUMENTS`",
+      `See !\`echo "$${"{ARGUMENTS}"}"\``,
+      `See !\`echo $${"{ARGUMENTS:-x}"}\``,
+    ]) {
+      const problem = await problemOf(file("Fix", body));
+      expect([body, problem?.kind]).toEqual([body, "arguments_in_command"]);
+      expect(problem?.message).toContain("agent");
     }
   });
 

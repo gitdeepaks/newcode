@@ -13,6 +13,7 @@ import {
 } from "newcode-ai";
 import {
   createCallSchedule,
+  createGuardedRunTool,
   createOnToolCall,
   discoverProjectContext,
   type TurnEnd,
@@ -23,6 +24,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "../components/toast";
 import { client, getAuthHeaders } from "../lib/client";
+import type { CommandRun, NotSent } from "../lib/command-files";
 import { configService } from "../lib/config";
 import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
@@ -72,6 +74,10 @@ export function useChatSession({
   const announcedCompactionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
   const namedRef = useRef(false);
+
+  /** What a slash command runs now, before its message is sent. */
+  const [runningCommand, setRunningCommand] = useState<string | null>(null);
+  const isRunningCommandRef = useRef(false);
 
   // The turn under way. Once it is closed, nothing goes on by itself: the AI
   // SDK would take a subagent's late result for the end of the step.
@@ -133,29 +139,35 @@ export function useChatSession({
   // below keeps the ref pointed at the latest `addToolOutput`.
   const addToolOutputRef =
     useRef<ChatAddToolOutputFunction<CodingAgentUIMessage> | null>(null);
+  const toolOptions = useMemo(
+    () => ({
+      workspaceRoot,
+      mode,
+      sandbox,
+      reads,
+      checkpoints,
+      permissions,
+      background: backgroundCommands,
+      diagnostics,
+      askUser,
+      runTask,
+      getPassEnv: configService.getPassEnv,
+    }),
+    [mode, reads, checkpoints, permissions, askUser, runTask],
+  );
   const onToolCall = useMemo(
     () =>
       createOnToolCall<CodingAgentUIMessage>({
-        workspaceRoot,
-        mode,
-        sandbox,
-        reads,
+        ...toolOptions,
         schedule,
-        checkpoints,
-        permissions,
-        background: backgroundCommands,
-        diagnostics,
-        askUser,
-        runTask,
         watchCall: runningTools.watch,
-        getPassEnv: configService.getPassEnv,
         getAddToolOutput: () => {
           const fn = addToolOutputRef.current;
           if (!fn) throw new Error("addToolOutput not bound yet");
           return fn;
         },
       }),
-    [mode, reads, schedule, checkpoints, permissions, askUser, runTask],
+    [toolOptions, schedule],
   );
 
   const {
@@ -357,13 +369,51 @@ export function useChatSession({
     toast.error(title, { description, duration: 9000 });
   }, [error, offerToRaiseBudget, sendMessage]);
 
-  /** Sends the user's message, which opens a Turn. */
-  function submit(text: string) {
+  /** `name` is what `/undo` calls it. */
+  function openTurn(name: string) {
     setTurnOpen(true);
     // Named here, so its Turn can be found by it for "revert to here".
-    const messageId = crypto.randomUUID();
-    turnRef.current = { id: messageId, isClosed: false };
-    checkpoints.beginTurn(text, messageId);
+    const turn = { id: crypto.randomUUID(), isClosed: false };
+    turnRef.current = turn;
+    checkpoints.beginTurn(name, turn.id);
+    return turn;
+  }
+
+  /** Sends the user's message, which opens a Turn. */
+  function submit(text: string) {
+    send(text, openTurn(text).id);
+  }
+
+  /**
+   * Runs what a slash command runs, in the Turn that its message then goes
+   * out in. Gives why it wasn't sent; the Turn is over then, and `/undo`
+   * takes back what it changed.
+   */
+  async function runCommand({
+    command,
+    typed,
+  }: CommandRun): Promise<NotSent | null> {
+    const turn = openTurn(typed);
+    isRunningCommandRef.current = true;
+    const { signal, done } = runningTools.watch(turn.id);
+    const rendered = await command.render({
+      runTool: createGuardedRunTool(toolOptions),
+      signal,
+      onCommand: setRunningCommand,
+    });
+    done();
+    isRunningCommandRef.current = false;
+    setRunningCommand(null);
+    if (rendered.ok) {
+      send(rendered.text, turn.id);
+      return null;
+    }
+    turn.isClosed = true;
+    setTurnOpen(false);
+    return rendered;
+  }
+
+  function send(text: string, messageId: string) {
     const parts: CodingAgentUIMessage["parts"] = [{ type: "text", text }];
     const undone = checkpoints.takeNote();
     if (undone !== null) {
@@ -382,6 +432,10 @@ export function useChatSession({
   function stopTurn() {
     // The tools first: the stream ends only after their results.
     closeTurn();
+    if (isRunningCommandRef.current) {
+      // Nothing was sent yet, and `runCommand` ends the turn.
+      return;
+    }
     void stop();
     const reply = messages.at(-1);
     const waitsForTools =
@@ -405,6 +459,8 @@ export function useChatSession({
     turnOpen,
     isBusy,
     submit,
+    runCommand,
+    runningCommand,
     stopTurn,
     runningCheck,
     skipChecks,

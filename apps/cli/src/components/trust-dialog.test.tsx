@@ -15,10 +15,13 @@ afterEach(() => {
   rendered = undefined;
 });
 
-const withText = (text: string): LoadedCommand => ({
+const withText = (
+  text: string,
+  template: LoadedCommand["template"] = [],
+): LoadedCommand => ({
   name: "deploy",
   description: "Deploy",
-  template: [],
+  template,
   source: "project",
   path: ".newcode/commands/deploy.md",
   text,
@@ -27,9 +30,11 @@ const withText = (text: string): LoadedCommand => ({
 
 function Opener({
   text,
+  template,
   onAnswer,
 }: {
   text: string;
+  template: LoadedCommand["template"] | undefined;
   onAnswer: (answer: TrustAnswer) => void;
 }) {
   const { openDialog } = useDialog();
@@ -38,20 +43,28 @@ function Opener({
     openDialog({
       title: "Use it?",
       content: (
-        <TrustDialog command={withText(text)} trust="new" onAnswer={onAnswer} />
+        <TrustDialog
+          command={withText(text, template)}
+          trust="new"
+          onAnswer={onAnswer}
+        />
       ),
     });
   }, []);
   return null;
 }
 
-async function open(text: string) {
+async function open(text: string, template?: LoadedCommand["template"]) {
   const answers: TrustAnswer[] = [];
   const screen = await testRender(
     <ThemeProvider>
       <TuiLayerManagerProvider>
         <DialogProvider>
-          <Opener text={text} onAnswer={(answer) => answers.push(answer)} />
+          <Opener
+            text={text}
+            template={template}
+            onAnswer={(answer) => answers.push(answer)}
+          />
         </DialogProvider>
       </TuiLayerManagerProvider>
     </ThemeProvider>,
@@ -180,4 +193,21 @@ test.each([
     .map((line) => line.replaceAll(/[│┃║]/g, "").trim())
     .join("");
   expect(shown.replaceAll(/\s/g, "")).toContain("Firstrun:npmrunpostreview");
+});
+
+test("the commands it runs are named, spelled out, before any yes", async () => {
+  const text = Array.from({ length: 13 }, (_, index) => `line ${index}`);
+  const { press, frame } = await open(text.join("\n"), [
+    { kind: "text", text: "Look at " },
+    { kind: "command", command: "git\u200b diff" },
+  ]);
+  expect(frame()).not.toContain("Always");
+  while (!frame().includes("Always")) {
+    expect(frame()).not.toContain("$ git");
+    await press("right");
+  }
+  expect(frame()).toContain("It runs, each time and before it is sent:");
+  expect(frame()).toContain("$ git\\u{200b} diff");
+  // Not a line of the file.
+  expect(frame()).not.toContain("│ $ git");
 });
