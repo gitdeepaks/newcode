@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { commandPlaces } from "../definitions/command-places";
+import { definitionPlaces } from "../definitions/definition-places";
 import type { SubagentName } from "../subagents/registry";
 import { bashInput } from "../tools/specs";
 import type { Place } from "./command-risk";
@@ -67,8 +67,8 @@ const YOLO_STAYS_INSIDE =
 
 function yoloKeeps(tool: GuardedTool, question: PermissionQuestion): string {
   const { text, reason, needsAnswer } = question;
-  if (needsAnswer === "command_file") {
-    return `Not run. newcode was started with --yolo, so nobody can be asked: \`${text}\` ${reason}. Only the user decides about a slash command. Don't try to change it another way: write the text to another file, or tell the user what to change.`;
+  if (needsAnswer === "definition_file") {
+    return `Not run. newcode was started with --yolo, so nobody can be asked: \`${text}\` ${reason}. Only the user decides about their slash commands and agents. Don't try to change it another way: write the text to another file, or tell the user what to change.`;
   }
   const narrower =
     tool === "bash"
@@ -104,7 +104,7 @@ export function createPermissions({
   neverAsks?: boolean;
   /** Where newcode keeps its settings and snapshots. */
   ownDirs?: readonly string[];
-  /** The user's `~/.config/newcode`, whose slash commands are asked about. */
+  /** The user's `~/.config/newcode`, whose slash commands and agents are asked about. */
   userDir?: string | null;
   /** Variables that `bash` may see besides the usual ones, by name. */
   getPassEnv?: () => readonly string[];
@@ -149,7 +149,7 @@ export function createPermissions({
     searchFilter: () => createSearchFilter(rules(), place, { neverAsks }),
     async check(tool, input, askedBy = null) {
       // Again for each call: the one before may have made the folder.
-      const places = commandPlaces({ root: place.root, userDir });
+      const places = definitionPlaces({ root: place.root, userDir });
       const permission = await withGitSecrets((secretsInGit) =>
         evaluatePermission(
           rules(),
@@ -157,7 +157,7 @@ export function createPermissions({
             ...place,
             env: shellEnv(getPassEnv()),
             secretsInGit,
-            commandPlaces: places,
+            definitionPlaces: places,
           },
           tool,
           input,

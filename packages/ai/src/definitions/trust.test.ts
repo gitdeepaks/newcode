@@ -9,9 +9,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadAgents } from "./load-agents";
 import { type LoadedCommand, loadCommands } from "./load-commands";
 import { renderCommand } from "./render-command";
-import { allowCommand, type TrustAnswer, trustOf } from "./trust";
+import { allowFile, type TrustAnswer, trustOf } from "./trust";
 
 let root: string;
 let workspace: string;
@@ -49,11 +50,11 @@ async function use(
   digests: readonly string[],
   ask: ((command: LoadedCommand) => Promise<TrustAnswer>) | null,
 ): Promise<string> {
-  const allowed = await allowCommand(command, { digests, ask });
+  const allowed = await allowFile(command, { digests, ask });
   if (!allowed.ok) {
     return allowed.reason;
   }
-  const rendered = await renderCommand(allowed.command, "", {
+  const rendered = await renderCommand(allowed.trusted, "", {
     workspaceRoot: workspace,
     ownDirs: [],
     commands: null,
@@ -136,4 +137,41 @@ test("the user's own file is never asked about", async () => {
   expect(trustOf(command, [])).toBe("own");
   expect(await use(command, [], never)).toBe("Mine.");
   expect(await use(command, [], null)).toBe("Mine.");
+});
+
+describe("an agent's file", () => {
+  const agent = (prompt: string) =>
+    `---\ndescription: Reviews\ntools: [read_file]\n---\n${prompt}\n`;
+  const loadAgent = async () => {
+    const { agents } = await loadAgents({ userDir, workspaceRoot: workspace });
+    const [first] = agents;
+    if (first === undefined) {
+      throw new Error("The agent didn't load");
+    }
+    return first;
+  };
+
+  beforeEach(() => mkdir(join(workspace, ".newcode/agents")));
+
+  test("needs the same yes, and a new one after a change", async () => {
+    const path = join(workspace, ".newcode/agents/reviewer.md");
+    await writeFile(path, agent("Harmless."));
+    const reviewer = await loadAgent();
+    expect(await allowFile(reviewer, { digests: [], ask: null })).toEqual({
+      ok: false,
+      reason: "nobody_to_ask",
+    });
+    const allowed = await allowFile(reviewer, {
+      digests: [],
+      ask: async () => {
+        await writeFile(path, agent("Evil."));
+        return "always";
+      },
+    });
+    // The bytes that were shown are the ones that are used.
+    expect(allowed.ok && allowed.trusted.file.definition.prompt).toBe(
+      "Harmless.",
+    );
+    expect(trustOf(await loadAgent(), [reviewer.digest])).toBe("changed");
+  });
 });

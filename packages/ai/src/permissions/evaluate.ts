@@ -342,7 +342,7 @@ function combine(
           canRemember &&
           same?.canRemember !== false &&
           // Each time, or later changes would go unnoticed.
-          needsAnswer !== "command_file",
+          needsAnswer !== "definition_file",
         ...(needsAnswer === undefined ? {} : { needsAnswer }),
       });
     }

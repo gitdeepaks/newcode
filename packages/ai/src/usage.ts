@@ -42,26 +42,37 @@ export function usageCostUsd(
   pricing: CodingModelConfig["pricing"],
   usage: Omit<TokenUsage, "costUsd" | "reasoningTokens">,
 ): number {
-  const { longPrompt } = pricing;
-  const isLong =
-    longPrompt !== undefined && usage.inputTokens > longPrompt.aboveInputTokens;
-  const inputMultiplier = isLong ? longPrompt.inputMultiplier : 1;
-  const outputMultiplier = isLong ? longPrompt.outputMultiplier : 1;
-  const input = pricing.inputUsdPerMillionTokens;
-  const cacheRead = pricing.cachedInputUsdPerMillionTokens ?? input;
-  const cacheWrite = pricing.cacheWriteUsdPerMillionTokens ?? input;
+  const price = pricesFor(pricing, usage.inputTokens);
   const uncachedTokens =
     usage.inputTokens - usage.cachedInputTokens - usage.cacheWriteTokens;
   return (
-    ((uncachedTokens * input +
-      usage.cachedInputTokens * cacheRead +
-      usage.cacheWriteTokens * cacheWrite) *
-      inputMultiplier +
-      usage.outputTokens *
-        pricing.outputUsdPerMillionTokens *
-        outputMultiplier) /
+    (uncachedTokens * price.input +
+      usage.cachedInputTokens * price.cacheRead +
+      usage.cacheWriteTokens * price.cacheWrite +
+      usage.outputTokens * price.output) /
     1_000_000
   );
+}
+
+/** What a million tokens of each kind cost in a call with so much input. */
+export function pricesFor(
+  pricing: CodingModelConfig["pricing"],
+  inputTokens: number,
+): Record<"input" | "cacheRead" | "cacheWrite" | "output", number> {
+  const { longPrompt } = pricing;
+  const isLong =
+    longPrompt !== undefined && inputTokens > longPrompt.aboveInputTokens;
+  const inputMultiplier = isLong ? longPrompt.inputMultiplier : 1;
+  const outputMultiplier = isLong ? longPrompt.outputMultiplier : 1;
+  const input = pricing.inputUsdPerMillionTokens;
+  return {
+    input: input * inputMultiplier,
+    cacheRead:
+      (pricing.cachedInputUsdPerMillionTokens ?? input) * inputMultiplier,
+    cacheWrite:
+      (pricing.cacheWriteUsdPerMillionTokens ?? input) * inputMultiplier,
+    output: pricing.outputUsdPerMillionTokens * outputMultiplier,
+  };
 }
 
 /** The SDK's usage for one model call, priced for `model`. */

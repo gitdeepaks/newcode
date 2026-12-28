@@ -31,8 +31,9 @@ import {
   questionOutput,
   readFileInput,
   readFileOutput,
+  storedTaskInput,
+  subagentSchema,
   type TaskOutcome,
-  taskInput,
   taskOutput,
   todoWriteOutput,
   withoutShownFiles,
@@ -174,9 +175,9 @@ function formatToolAction(name: string, input: unknown) {
         : "asking you";
     }
     case "task": {
-      const parsed = taskInput.safeParse(input);
+      const parsed = storedTaskInput.safeParse(input);
       return parsed.success
-        ? `${parsed.data.agent}: ${truncateCommand(oneLine(parsed.data.description))}`
+        ? `${subagentLabel(parsed.data.agent)}: ${truncateCommand(oneLine(parsed.data.description))}`
         : "starting a subagent";
     }
     default:
@@ -338,6 +339,12 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
       return "done";
   }
 }
+
+/** A stored call can name one that a newer newcode or a file had. */
+export const subagentLabel = (agent: string): string =>
+  subagentSchema.safeParse(agent).success
+    ? agent
+    : `unknown subagent "${oneLine(agent, 40)}"`;
 
 /** How a subagent ended, for the user. */
 function describeOutcome(outcome: TaskOutcome, reason: string | undefined) {

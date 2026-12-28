@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { refreshCommandFiles, useCommandFiles } from "../lib/command-files";
+import { commandFiles } from "../lib/definition-files";
 import {
   chooseItem,
   chooseTyped,
@@ -10,7 +10,7 @@ import {
 export function usePromptCommandMenu() {
   const [prompt, setPrompt] = useState("");
   const [selectedIndex, setActiveIndex] = useState(0);
-  const files = useCommandFiles();
+  const files = commandFiles.use();
   const query = prompt.trim();
   const canShowSuggestions = query.startsWith("/") && !/\s/.test(query);
   const commands = canShowSuggestions ? getPromptMenuItems(query, files) : [];
@@ -39,7 +39,7 @@ export function usePromptCommandMenu() {
   const updatePrompt = (value: string) => {
     // A file may have been added or mended since the last command.
     if (value.trimStart().startsWith("/") && !query.startsWith("/")) {
-      void refreshCommandFiles();
+      void commandFiles.refresh();
     }
     setPrompt(value);
     setActiveIndex(0);
@@ -65,7 +65,7 @@ export function usePromptCommandMenu() {
   const chooseAgain = async (
     value: string,
   ): Promise<PromptCommandChoice | null> =>
-    chooseTyped(value, await refreshCommandFiles());
+    chooseTyped(value, await commandFiles.refresh());
 
   const chooseAtIndex = (index: number): PromptCommandChoice | null => {
     const command = commands[index];

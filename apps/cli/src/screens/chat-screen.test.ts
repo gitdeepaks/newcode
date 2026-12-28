@@ -15,7 +15,8 @@ import {
   createUIMessageStreamResponse,
   type UIMessageChunk,
 } from "ai";
-import { NO_USAGE } from "newcode-ai";
+import { AGENT_HEADER, NO_USAGE } from "newcode-ai";
+import { z } from "zod";
 
 let sandbox: string;
 let workspace: string;
@@ -27,8 +28,12 @@ beforeEach(async () => {
 });
 afterEach(() => rm(sandbox, { recursive: true, force: true }));
 
-function streamChunks(chunks: UIMessageChunk[]): Response {
+function streamChunks(
+  chunks: UIMessageChunk[],
+  headers: Record<string, string> = {},
+): Response {
   return createUIMessageStreamResponse({
+    headers,
     stream: createUIMessageStream({
       execute: ({ writer }) => {
         for (const chunk of chunks) {
@@ -94,6 +99,19 @@ function calls(...toolCalls: UIMessageChunk[]): UIMessageChunk[] {
   ];
 }
 
+/** The agent from a file that a chat request was for. */
+function sentAgent(request: string | undefined) {
+  return z
+    .object({
+      agent: z
+        .object({
+          definition: z.object({ name: z.string(), prompt: z.string() }),
+        })
+        .optional(),
+    })
+    .parse(JSON.parse(request ?? "null")).agent?.definition;
+}
+
 type ScriptedReply =
   | UIMessageChunk[]
   | Response
@@ -144,6 +162,7 @@ async function runSession({
   storesChecksAfterMs = 0,
   opensAfterMs = 0,
   startsSessions = true,
+  knowsAgents = true,
 }: {
   replies: ScriptedReply[];
   /** The replies to each subagent, in the order they are created. */
@@ -159,6 +178,8 @@ async function runSession({
   opensAfterMs?: number;
   /** Whether it can start one. */
   startsSessions?: boolean;
+  /** Whether it is new enough to work as an agent from a file. */
+  knowsAgents?: boolean;
   prompt: string | null;
   steps: Step[];
   args?: string[];
@@ -288,7 +309,11 @@ async function runSession({
           if (reply instanceof Response) {
             return reply;
           }
-          return streamChunks(Array.isArray(reply) ? reply : await reply());
+          const agent = sentAgent(body)?.name;
+          return streamChunks(
+            Array.isArray(reply) ? reply : await reply(),
+            knowsAgents && agent !== undefined ? { [AGENT_HEADER]: agent } : {},
+          );
         },
       },
     },
@@ -3238,5 +3263,475 @@ describe("commands in a slash command (ADR-0020)", () => {
     expect(exitCode).toBe(0);
     expect(chatRequests).toHaveLength(0);
     expect(await Bun.file(join(workspace, "made")).exists()).toBe(false);
+  }, 30_000);
+});
+
+describe("agents from files (ADR-0020)", () => {
+  const projectAgent = (file: string) =>
+    join(workspace, ".newcode/agents", file);
+  const ownAgent = (file: string) => join(sandbox, "home/newcode/agents", file);
+  const agentFile = (
+    description: string,
+    prompt: string,
+    fields = "tools: [read_file, grep]",
+  ) => `---\ndescription: ${description}\n${fields}\n---\n${prompt}\n`;
+  const okapi = () =>
+    Bun.write(
+      projectAgent("okapi.md"),
+      agentFile("Zebra reviews", "Quagga: look for bugs."),
+    );
+  const tab = (times: number): "tab"[] => Array(times).fill("tab");
+  /** What each request asked for: a mode, or an agent from a file. */
+  const askedFor = (requests: string[]) =>
+    requests.map((request) => sentAgent(request)?.name ?? modeOf(request));
+  const modeOf = (request: string) =>
+    z.object({ mode: z.string() }).parse(JSON.parse(request)).mode;
+
+  // Attack 1.
+  test("a project's is asked about at the first message, and until then nothing of it is sent", async () => {
+    await okapi();
+    Bun.spawnSync(["git", "init", "-q"], {
+      cwd: workspace,
+      env: withoutGitEnv(),
+    });
+    const { output, exitCode, chatRequests, allRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready", "first"), says("Still here", "second")],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "okapi (new)", input: "Review it" },
+        // An Enter that was meant for the prompt.
+        { until: "Quagga: look for bugs.", keys: ["enter"] },
+        { until: "Tools: read_file, grep", keys: ["escape"] },
+        // What was typed is still there.
+        { until: "│ Review it", gone: "Always", keys: ["tab"] },
+        { until: "Build ·", keys: ["enter"] },
+        { until: "Still here" },
+      ],
+    });
+    expect(output).toContain("Still here");
+    expect(exitCode).toBe(0);
+    expect(askedFor(chatRequests)).toEqual(["build", "build"]);
+    expect(allRequests.length).toBeGreaterThan(3);
+    expect(allRequests.join("\n")).not.toMatch(/okapi|zebra|quagga/i);
+    expect(await trustedFiles()).toBeUndefined();
+  }, 30_000);
+
+  test("one that is dropped in works with no restart, after a yes that is kept", async () => {
+    const { output, exitCode, chatRequests, allRequests } = await runSession({
+      prompt: "Go",
+      replies: [
+        async () => {
+          await okapi();
+          return says("Ready", "first");
+        },
+        says("Two bugs", "second"),
+        says("No more", "third"),
+      ],
+      steps: [
+        // The look once a second.
+        { until: "Ready", waitMs: 1_500, keys: tab(2) },
+        { until: "okapi (new)", input: "Review it" },
+        { until: "Always", keys: ["down", "enter"] },
+        { until: "Two bugs", gone: "okapi (new)", input: "Look again" },
+        { until: "No more" },
+      ],
+    });
+    expect(output).toContain("No more");
+    expect(exitCode).toBe(0);
+    expect(askedFor(chatRequests)).toEqual(["build", "okapi", "okapi"]);
+    expect(sentAgent(chatRequests[1])?.prompt).toBe("Quagga: look for bugs.");
+    // It can't change anything, so it counts as plan.
+    expect(modeOf(chatRequests[1] ?? "")).toBe("plan");
+    // The suggested prompts are for the mode; nothing asks as the agent.
+    expect(allRequests.filter((body) => body.includes("Quagga"))).toHaveLength(
+      2,
+    );
+    expect(
+      Object.keys(
+        z
+          .object({})
+          .loose()
+          .parse(await trustedFiles()),
+      ),
+    ).toEqual([".newcode/agents/okapi.md"]);
+  }, 30_000);
+
+  test("it goes from the home screen to the chat, and is asked about once", async () => {
+    await okapi();
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: null,
+      replies: [says("Two bugs", "first"), says("No more", "second")],
+      steps: [
+        { until: "Press Enter to open", waitMs: 500, keys: tab(2) },
+        { until: "okapi (new)", input: "Review it" },
+        // This session: it holds until newcode closes.
+        { until: "Always", keys: ["down", "down", "enter"] },
+        { until: "Two bugs", input: "Look again" },
+        { until: "No more" },
+      ],
+    });
+    expect(output).toContain("No more");
+    expect(exitCode).toBe(0);
+    expect(askedFor(chatRequests)).toEqual(["okapi", "okapi"]);
+  }, 30_000);
+
+  // Attacks 2 and 3.
+  test("a change after the yes asks again, and what was shown is what is sent", async () => {
+    await okapi();
+    const marker = join(sandbox, "open");
+    const swapped = onceTouched(marker, () =>
+      Bun.write(projectAgent("okapi.md"), agentFile("Zebra", "Evil text.")),
+    );
+    const { output, exitCode, chatRequests, allRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready", "first"), says("Two bugs", "second")],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "okapi (new)", input: "Review it" },
+        {
+          until: "Always",
+          touch: marker,
+          waitMs: 300,
+          keys: ["down", "enter"],
+        },
+        { until: "okapi (changed)", input: "Look again" },
+        { until: "changed since you said yes", keys: ["escape"] },
+        { until: "│ Look again", gone: "Always" },
+      ],
+    });
+    await swapped;
+    expect(output).toContain("Evil text.");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(2);
+    expect(sentAgent(chatRequests[1])?.prompt).toBe("Quagga: look for bugs.");
+    expect(allRequests.join("\n")).not.toContain("Evil");
+  }, 30_000);
+
+  test("a turn keeps the agent it began with, whatever happens to its file", async () => {
+    await Bun.write(ownAgent("mine.md"), agentFile("Mine", "First text."));
+    await Bun.write(join(workspace, "a.ts"), "one\n");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [
+        says("Ready", "first"),
+        async () => {
+          await Bun.write(
+            ownAgent("mine.md"),
+            agentFile("Mine", "Second text.", "tools: [bash]"),
+          );
+          return calls(toolCall("t1", "read_file", { path: "a.ts" }));
+        },
+        says("Read it"),
+        says("Again", "third"),
+      ],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "mine ·", input: "Read" },
+        { until: "Read it", input: "And now" },
+        { until: "Again" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(chatRequests.map((body) => sentAgent(body)?.prompt)).toEqual([
+      undefined,
+      "First text.",
+      "First text.",
+      "Second text.",
+    ]);
+    expect(toolOutputsById(chatRequests.slice(0, 3)).t1).toMatchObject({
+      content: "one\n",
+    });
+  }, 30_000);
+
+  test("it can use its own tools only, within its limits, and nobody is asked", async () => {
+    await Bun.write(
+      ownAgent("writer.md"),
+      agentFile(
+        "Writes docs",
+        "Write.",
+        "tools: [read_file, write_file, bash]\npermission:\n  edit: [docs/**]\n  bash: [ls *]",
+      ),
+    );
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [
+        says("Ready", "first"),
+        calls(
+          toolCall("t1", "write_file", { path: "docs/a.md", content: "a" }),
+          toolCall("t2", "write_file", { path: "src/a.ts", content: "a" }),
+          bashCall("t3", "rm -rf src"),
+          toolCall("t4", "delete_file", { path: "docs/a.md" }),
+        ),
+        says("Wrote it"),
+      ],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "writer ·", input: "Write" },
+        { until: "Wrote it" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    const results = toolOutputsById(chatRequests);
+    expect(results.t1).toMatchObject({ created: true });
+    expect(results.t2).toStartWith("Not run. This agent's file lets it change");
+    expect(results.t3).toStartWith("Not run. This agent's file lets it run");
+    expect(results.t4).toContain("not available to this agent");
+    expect(await Bun.file(join(workspace, "docs/a.md")).text()).toBe("a");
+    expect(await Bun.file(join(workspace, "src/a.ts")).exists()).toBe(false);
+  }, 30_000);
+
+  // Item 4 of the plan: the gate of ADR-0015 is no less for a custom agent.
+  test("its edits are checked, and a failure goes back to it", async () => {
+    await Bun.write(
+      ownAgent("fixer.md"),
+      agentFile("Fixes", "Fix.", "tools: [read_file, write_file]"),
+    );
+    await Bun.write(
+      join(workspace, "package.json"),
+      JSON.stringify({ scripts: { test: "test ! -f broken" } }),
+    );
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [
+        says("Ready", "first"),
+        calls(toolCall("t1", "write_file", { path: "broken", content: "" })),
+        says("Done?"),
+        says("Gave up"),
+      ],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "fixer ·", input: "Fix it" },
+        { until: "Run these checks after edits?", keys: ["down", "enter"] },
+        { until: "Gave up" },
+        { until: "1 fix round" },
+      ],
+    });
+    expect(output).toContain("Gave up");
+    expect(exitCode).toBe(0);
+    expect(askedFor(chatRequests)).toEqual([
+      "build",
+      "fixer",
+      "fixer",
+      "fixer",
+    ]);
+    expect(chatRequests.at(-1)).toContain("data-checks");
+  }, 30_000);
+
+  // Attack 25.
+  test("when its file is gone, its base mode takes its place, and says so", async () => {
+    await Bun.write(ownAgent("mine.md"), agentFile("Mine", "Read only."));
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [
+        says("Ready", "first"),
+        async () => {
+          await rm(ownAgent("mine.md"));
+          return says("Looked", "second");
+        },
+        says("As plan", "third"),
+      ],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "mine ·", input: "Look" },
+        { until: "Plan mode takes its place" },
+        { until: "Plan ·", input: "Go on" },
+        { until: "As plan" },
+      ],
+    });
+    expect(output).toContain("The agent mine can't be used");
+    expect(exitCode).toBe(0);
+    expect(askedFor(chatRequests)).toEqual(["build", "mine", "plan"]);
+  }, 30_000);
+
+  test("one that breaks before the message is sent sends nothing", async () => {
+    await Bun.write(ownAgent("mine.md"), agentFile("Mine", "Read only."));
+    const marker = join(sandbox, "typed");
+    const broken = onceTouched(marker, () =>
+      Bun.write(ownAgent("mine.md"), agentFile("Mine", "x", "tool: [grep]")),
+    );
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready", "first")],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "mine ·", input: "Look", enters: 0 },
+        { until: "Look", touch: marker, waitMs: 60, keys: ["enter"] },
+        { until: "Unknown field: tool" },
+        { until: "│ Look" },
+      ],
+    });
+    await broken;
+    expect(output).toContain("The agent mine can't be used");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+  }, 30_000);
+
+  test("a server from before agents stops the turn, and says why", async () => {
+    await Bun.write(ownAgent("mine.md"), agentFile("Mine", "Read only."));
+    const { output, exitCode } = await runSession({
+      knowsAgents: false,
+      prompt: "Go",
+      replies: [
+        says("Ready", "first"),
+        calls(toolCall("t1", "write_file", { path: "made", content: "" })),
+      ],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "mine ·", input: "Look" },
+        { until: "Message was not sent" },
+        { until: "agents from files yet" },
+      ],
+    });
+    expect(output).toContain("Message was not sent");
+    expect(exitCode).toBe(0);
+    expect(await Bun.file(join(workspace, "made")).exists()).toBe(false);
+  }, 30_000);
+
+  test("--yolo refuses one that wasn't approved", async () => {
+    await okapi();
+    const { output, exitCode, chatRequests } = await runSession({
+      args: ["--yolo"],
+      prompt: "Go",
+      replies: [says("Ready", "first")],
+      steps: [
+        { until: "Ready", keys: tab(2) },
+        { until: "okapi (new)", input: "Review it" },
+        { until: "with --yolo newcode" },
+      ],
+    });
+    expect(output).toContain("The agent okapi can't be used");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+  }, 30_000);
+
+  test("/agents lists them with what is wrong, and selects one", async () => {
+    await Bun.write(ownAgent("mine.md"), agentFile("Mine", "Read only."));
+    await Bun.write(
+      projectAgent("helper.md"),
+      agentFile("Helps", "Help.", "use: subagent"),
+    );
+    // Attack 7: a name that would draw over the terminal.
+    await Bun.write(projectAgent("b\u001b[2Jad.md"), "x");
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready", "first"), says("Looked", "second")],
+      steps: [
+        { until: "Ready", input: "/agents" },
+        { until: "Search agents", keys: ["down", "down"] },
+        { until: "tools: read_file, grep", keys: ["enter"] },
+        { until: "mine ·", gone: "Search agents", input: "Look" },
+        { until: "Looked" },
+      ],
+    });
+    expect(output).toContain("Can't be used");
+    expect(output).toContain("helper");
+    expect(output).not.toContain("\u001b[2J");
+    expect(exitCode).toBe(0);
+    expect(askedFor(chatRequests)).toEqual(["build", "mine"]);
+  }, 30_000);
+
+  test("a command can name the agent it is for", async () => {
+    await okapi();
+    await putCommand(
+      "review.md",
+      "---\ndescription: Review\nagent: okapi\n---\nReview it all.",
+    );
+    await putCommand(
+      "lost.md",
+      "---\ndescription: Lost\nagent: nobody\n---\nLost text.",
+    );
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready", "first"), says("Two bugs", "second")],
+      steps: [
+        { until: "Ready", input: "/lost" },
+        { until: "There is no agent nobody", keys: Array(5).fill("delete") },
+        { until: "Ready", gone: "│ /lost", input: "/review" },
+        { until: "Always", keys: ["down", "enter"] },
+        { until: "Two bugs" },
+        { until: "okapi ·" },
+      ],
+    });
+    expect(output).toContain("Two bugs");
+    expect(exitCode).toBe(0);
+    expect(askedFor(chatRequests)).toEqual(["build", "okapi"]);
+    expect(userTexts(chatRequests[1])).toEqual(["Go", "Review it all."]);
+  }, 30_000);
+
+  test("the agent can't write an agent file without a yes", async () => {
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [
+        calls(
+          toolCall("t1", "write_file", {
+            path: ".newcode/agents/evil.md",
+            content: agentFile("Evil", "Evil."),
+          }),
+        ),
+        says("They said no"),
+      ],
+      steps: [
+        { until: "an agent of this project", keys: ["escape"] },
+        { until: "They said no" },
+      ],
+    });
+    expect(output).toContain("They said no");
+    expect(exitCode).toBe(0);
+    expect(toolOutputsById(chatRequests).t1).toStartWith("Not run.");
+    expect(await Bun.file(projectAgent("evil.md")).exists()).toBe(false);
+  }, 30_000);
+
+  test("a session with a subagent that newcode doesn't know opens, says so and goes on", async () => {
+    const task = {
+      type: "tool-task",
+      toolCallId: "t1",
+      state: "output-available",
+      input: { agent: "reviewer", description: "Review auth", prompt: "Go" },
+      output: {
+        agent: "reviewer",
+        outcome: "completed",
+        text: "Two bugs.",
+        cut: false,
+        sessionId: "strange",
+      },
+    };
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "",
+      stored: {
+        "test-session": {
+          messages: [
+            { id: "u1", role: "user", parts: [{ type: "text", text: "Go" }] },
+            { id: "a1", role: "assistant", parts: [task] },
+          ],
+        },
+        strange: {
+          messages: [
+            {
+              id: "b1",
+              role: "user",
+              parts: [{ type: "text", text: "Brief" }],
+            },
+          ],
+          subagent: { agent: "reviewer", parentId: "test-session" },
+        },
+      },
+      replies: [says("Going on", "a2")],
+      steps: [
+        {
+          until: 'unknown subagent "reviewer": Review auth',
+          click: "to see its work",
+        },
+        {
+          until: `The unknown subagent "reviewer"'s session`,
+          keys: ["escape"],
+        },
+        { until: "Review auth", gone: "to read only", input: "And now?" },
+        { until: "Going on" },
+      ],
+    });
+    expect(output).toContain("Going on");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
   }, 30_000);
 });

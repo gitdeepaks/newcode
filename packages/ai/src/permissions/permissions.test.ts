@@ -418,7 +418,7 @@ test("--yolo doesn't change a command file, and says what to do", async () => {
   const { run, asked } = setUp({ allow: "once" }, { neverAsks: true });
   const input = { path: ".newcode/commands/deploy.md", content: "x" };
   await expect(run("write_file", input)).rejects.toThrow(
-    /--yolo.*slash command.*tell the user/s,
+    /--yolo.*slash commands and agents.*tell the user/s,
   );
   expect(asked).toEqual([]);
   expect(await Bun.file(path.join(workspace, input.path)).exists()).toBe(false);

@@ -136,6 +136,10 @@ async function press(key: z.infer<typeof keySchema>) {
   if (key === "hold ctrl+d") {
     return holdCtrlD();
   }
+  if (key === "tab") {
+    // It does nothing while a turn runs either.
+    await waitForTextField();
+  }
   act(() => {
     switch (key) {
       case "up":

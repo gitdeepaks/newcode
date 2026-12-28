@@ -1,7 +1,7 @@
-import type { CodingModelId, Mode } from "newcode-ai";
 import type { TurnSummary } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { useMemo } from "react";
+import type { SelectedAgent } from "../../hooks/use-agents";
 import { messageLabels } from "../../lib/message-labels";
 import { useTheme } from "../../lib/theme";
 import { ChatMessage } from "./chat-message";
@@ -12,8 +12,7 @@ export function ChatTranscript({
   height,
   contentWidth,
   messages,
-  mode,
-  modelId,
+  agent,
   streaming,
   turnOpen,
   turns,
@@ -26,8 +25,7 @@ export function ChatTranscript({
   contentWidth: number;
   messages: readonly CodingAgentUIMessage[];
   /** What a message not labelled yet is labelled with. */
-  mode: Mode;
-  modelId: CodingModelId;
+  agent: SelectedAgent;
   /** Whether the last message is still coming in. */
   streaming: boolean;
   turnOpen: boolean;
@@ -82,7 +80,12 @@ export function ChatTranscript({
                 key={message.id}
                 message={message}
                 width={contentWidth}
-                {...messageLabels(messages, index, { mode, modelId, turnOpen })}
+                {...messageLabels(messages, index, {
+                  mode: agent.mode,
+                  agent: agent.name,
+                  modelId: agent.modelId,
+                  turnOpen,
+                })}
                 streaming={streaming && message === last}
                 turnOpen={turnOpen && message === last}
                 undone={turns.some(

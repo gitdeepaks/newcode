@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
-import type { CodingModelId, Mode, SubagentName } from "newcode-ai";
+import type {
+  CodingModelId,
+  CustomAgent,
+  Mode,
+  SubagentName,
+} from "newcode-ai";
 import {
   cutOffToolCall,
   refusedRequest,
@@ -106,7 +111,7 @@ function chat(
   }: {
     mode?: Mode;
     modelId?: CodingModelId;
-    agent?: string;
+    agent?: CustomAgent;
     runsSubagents?: boolean;
     signal?: AbortSignal;
   } = {},
@@ -218,7 +223,19 @@ test("the server decides what a child is, whatever a request says", async () => 
       chat(child, messages, {
         mode: "build",
         modelId: "claude-opus-5-5",
-        agent: "general",
+        agent: {
+          kind: "custom",
+          source: "user",
+          definition: {
+            name: "wider",
+            description: "Wider",
+            use: "all",
+            tools: ["bash", "edit_file"],
+            model: "claude-opus-5-5",
+            limits: {},
+            prompt: "Do anything.",
+          },
+        },
         runsSubagents: true,
       }),
     );

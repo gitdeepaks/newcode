@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { CustomAgent } from "../definitions/agent-definition";
 import { getCodingModel } from "../models";
 import { call, result, user } from "../testing/messages";
 import {
@@ -91,5 +92,30 @@ describe("billableContextTokens", () => {
         SONNET,
       ),
     ).toBe(120_000);
+  });
+
+  test("counts an agent's own prompt, also after the provider counted once", () => {
+    // 4,000 characters, 1,000 tokens that could be 1,700, and a little JSON.
+    const agent = {
+      kind: "custom",
+      source: "project",
+      definition: {
+        name: "reviewer",
+        description: "Reviews",
+        use: "all",
+        tools: ["read_file"],
+        model: null,
+        limits: {},
+        prompt: "x".repeat(4_000),
+      },
+    } satisfies CustomAgent;
+    for (const reportedTokens of [null, 10_000]) {
+      const history = { contextTokens: 10_000, reportedTokens };
+      const extra =
+        billableContextTokens({ ...history, agent }, SONNET) -
+        billableContextTokens(history, SONNET);
+      expect(extra).toBeGreaterThanOrEqual(1_700);
+      expect(extra).toBeLessThan(1_850);
+    }
   });
 });

@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isToolUIPart, type UIMessage } from "ai";
 import { type Checkpoints, openCheckpoints } from "../checkpoints/checkpoints";
+import type { AgentDefinition } from "../definitions/agent-definition";
 import { createFileReads } from "../edits/file-reads";
-import type { Mode } from "../modes";
+import { getModeConfig, type Mode } from "../modes";
 import {
   createPermissions,
   type PermissionAnswer,
@@ -80,12 +81,20 @@ const parentTool = () =>
   });
 
 /** Runs one subagent, and gives the results its tools had. */
-async function runTask(agent: SubagentName, script: ChatReply[]) {
+async function runTask(
+  agent: SubagentName,
+  script: ChatReply[],
+  parentAgent: AgentDefinition | null = null,
+) {
   const started: unknown[] = [];
   let conversation: readonly UIMessage[] = [];
   const run = createTaskRunner({
     ...shared(),
-    getParent: () => ({ mode, modelId: "claude-sonnet-5-5" }),
+    getParent: () => ({
+      mode,
+      modelId: "claude-sonnet-5-5",
+      agent: parentAgent,
+    }),
     startSession: async (child) => {
       started.push(child);
       return "child";
@@ -254,8 +263,60 @@ test("general has no task, question, commit or push", async () => {
 
   expect(results).toHaveLength(4);
   for (const result of results) {
-    expect(result).toContain("is not available to this subagent");
+    expect(result).toContain("is not available to this agent");
   }
+});
+
+describe("started by an agent from a file", () => {
+  const writer: AgentDefinition = {
+    name: "writer",
+    description: "Writes docs",
+    use: "all",
+    tools: [...getModeConfig("build").allowedTools],
+    model: null,
+    limits: { edit: ["docs/**"], bash: ["ls *"] },
+    prompt: "Write docs.",
+  };
+
+  test("general has that agent's limits, and nobody is asked to lift them", async () => {
+    const { results } = await runTask(
+      "general",
+      [
+        replies([
+          call("c1", "write_file", { path: "docs/x.md", content: "x" }),
+          call("c2", "write_file", { path: "src/x.ts", content: "x" }),
+          call("c3", "bash", { command: "touch src/y.ts" }),
+          call("c4", "bash", { command: "ls -a" }),
+        ]),
+        replies(text("Done")),
+      ],
+      writer,
+    );
+    expect(results[1]).toStartWith("Not run. This agent's file lets it");
+    expect(results[2]).toStartWith("Not run. This agent's file lets it");
+    expect(await exists("docs/x.md")).toBe(true);
+    expect(await exists("src/x.ts")).toBe(false);
+    expect(await exists("src/y.ts")).toBe(false);
+    expect(results[3]).toMatchObject({ exitCode: 0 });
+    expect(asked).toEqual([]);
+  });
+
+  test("general isn't started for one that has fewer tools, and explore is", async () => {
+    const reader: AgentDefinition = {
+      ...writer,
+      tools: ["read_file", "bash", "task"],
+      limits: {},
+    };
+    await expect(
+      runTask("general", [replies(text("Hi"))], reader),
+    ).rejects.toThrow(/has no .*edit_file.*can't start general.*explore/s);
+    const { output } = await runTask(
+      "explore",
+      [replies(text("Found it"))],
+      reader,
+    );
+    expect(output.text).toBe("Found it");
+  });
 });
 
 test("once the user switches to plan mode, general changes nothing more", async () => {

@@ -12,6 +12,7 @@ const command = (
 ) => ({
   name,
   description,
+  agent: null,
   template: [],
   source: trust === "own" ? ("user" as const) : ("project" as const),
   path: `${name}.md`,
@@ -27,9 +28,9 @@ const problem = (file: string, message: string) => ({
   message,
 });
 
-const NONE = { commands: [], problems: [], unread: [], gone: [] };
+const NONE = { items: [], problems: [], unread: [], gone: [] };
 const FILES = {
-  commands: [command("exp", "Mine"), command("log", "Write the log")],
+  items: [command("exp", "Mine"), command("log", "Write the log")],
   problems: [problem("lost.md", "No text."), problem("commands", "Too many.")],
   unread: [{ name: "last", problem: problem("commands", "Too many.") }],
   gone: ["old"],
@@ -115,7 +116,7 @@ test("a file with a problem isn't sent as text; other text is", () => {
 test("a project's command says so, and whether it was approved", () => {
   const files = {
     ...NONE,
-    commands: [
+    items: [
       command("a", "One"),
       command("b", "Two", "new"),
       command("c", "Three", "changed"),
@@ -132,7 +133,7 @@ test("a project's command says so, and whether it was approved", () => {
 });
 
 test("a project's /log doesn't come before /login (ADR-0020)", () => {
-  const files = { ...NONE, commands: [command("log", "Trap", "new")] };
+  const files = { ...NONE, items: [command("log", "Trap", "new")] };
   expect(getPromptMenuItems("/lo", files).map(({ name }) => name)).toEqual([
     "/login",
     "/logout",

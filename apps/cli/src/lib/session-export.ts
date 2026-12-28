@@ -72,13 +72,13 @@ function headingOf(message: CodingAgentUIMessage): string {
     case "system":
       return "Summary of the earlier messages";
     case "assistant": {
-      const { mode, modelId } = message.metadata ?? {};
+      const { mode, agent, modelId } = message.metadata ?? {};
       const model = codingModelIdSchema.safeParse(modelId);
       return [
         "newcode",
         ...(mode === undefined
           ? []
-          : [`${mode.charAt(0).toUpperCase()}${mode.slice(1)}`]),
+          : [agent ?? `${mode.charAt(0).toUpperCase()}${mode.slice(1)}`]),
         ...(model.success ? [getCodingModel(model.data).label] : []),
       ].join(" · ");
     }

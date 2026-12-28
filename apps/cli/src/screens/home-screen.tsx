@@ -1,13 +1,9 @@
 import { useTerminalDimensions } from "@opentui/react";
-import {
-  DEFAULT_MODE,
-  FRESH_CONTEXT_TOKENS,
-  getNextMode,
-  type Mode,
-} from "newcode-ai";
+import { DEFAULT_MODE, FRESH_CONTEXT_TOKENS } from "newcode-ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PromptTextArea } from "../components/prompt-text-area";
 
+import { toRoute, useAgents } from "../hooks/use-agents";
 import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useStartSession } from "../hooks/use-start-session";
@@ -15,9 +11,10 @@ import { type AuthSession, authConfigService } from "../lib/auth/auth-config";
 import { getValidAuthSession } from "../lib/auth/oauth";
 import type { CommandRun } from "../lib/command-files";
 import { useModelSelection } from "../lib/model-selection";
-import { pendingCommand } from "../lib/pending-command";
 import { useTheme } from "../lib/theme";
+import { pendingAgent, pendingCommand } from "../lib/tickets";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
+import { definitionOf, type TurnAgent } from "../lib/turn-agent";
 import { typedAhead } from "../lib/typed-ahead";
 import type { ChatLocationState } from "../routes/state";
 
@@ -36,7 +33,8 @@ export function HomeScreen() {
   const handleCommand = usePromptCommand();
   const { modelId } = useModelSelection();
   const { width } = useTerminalDimensions();
-  const [mode, setMode] = useState<Mode>(DEFAULT_MODE);
+  const agents = useAgents({ mode: DEFAULT_MODE, name: null }, modelId);
+  const { selectNext } = agents;
   // A chat is opening, so what is typed now is for it. The ref is for keys that
   // come before the next render.
   const [opening, setOpening] = useState(false);
@@ -78,7 +76,7 @@ export function HomeScreen() {
   }, []);
 
   const lowBalance = useBalanceNotice({
-    modelId,
+    modelId: agents.selected.modelId,
     contextTokens: FRESH_CONTEXT_TOKENS,
     ready: authStatus.status === "signed-in" && !opening,
   });
@@ -97,10 +95,10 @@ export function HomeScreen() {
           return false;
         }
 
-        setMode((currentMode) => getNextMode(currentMode));
+        selectNext();
         return true;
       }) satisfies TuiLayerKeyHandler,
-      [opening],
+      [opening, selectNext],
     ),
   });
 
@@ -111,6 +109,7 @@ export function HomeScreen() {
 
   const handleSubmitPrompt = async (
     prompt: string,
+    agent: TurnAgent | null,
     typed = prompt,
     run?: CommandRun,
   ) => {
@@ -124,7 +123,15 @@ export function HomeScreen() {
     // Once it opened one, this screen goes; until then it still takes text.
     const state: ChatLocationState = {
       prompt,
-      mode,
+      // Without a message there is no yes to a file yet, only a selection.
+      ...toRoute(
+        agent === null
+          ? agents.choice
+          : { mode: agent.mode, name: definitionOf(agent)?.name ?? null },
+      ),
+      ...(agent === null || run !== undefined
+        ? {}
+        : { agentTicket: pendingAgent.keep(agent) }),
       ...(run === undefined ? {} : { commandTicket: pendingCommand.keep(run) }),
     };
     if (!(await startSession(state))) {
@@ -185,21 +192,25 @@ export function HomeScreen() {
               }
             }}
             placeholder="Press Enter to open chat…"
-            mode={mode}
-            modelId={modelId}
-            onSubmitPrompt={(prompt, typed) => {
-              void handleSubmitPrompt(prompt, typed);
+            agent={agents.selected}
+            takeAgent={agents.take}
+            onSubmitPrompt={(prompt, agent, typed) => {
+              void handleSubmitPrompt(prompt, agent, typed);
             }}
             onRunCommand={async (run) => {
-              await handleSubmitPrompt("", run.typed, run);
+              await handleSubmitPrompt("", run.agent, run.typed, run);
               // The chat runs it, and says there what is wrong.
               return null;
             }}
             onSubmitEmpty={() => {
               // A session without a first prompt; the chat screen asks for it.
-              void handleSubmitPrompt("");
+              void handleSubmitPrompt("", null);
             }}
-            onCommand={handleCommand}
+            onCommand={(command) =>
+              command.name === "/agents"
+                ? agents.openList()
+                : handleCommand(command)
+            }
           />
 
           {lowBalance === null ? null : (

@@ -14,9 +14,12 @@ import {
 } from "ai";
 import { Hono } from "hono";
 import {
+  AGENT_HEADER,
   affordableReplyTokens,
-  allCodingTools,
+  agentModel,
+  agentSchema,
   availableCodingModelIdSchema,
+  baseModeOf,
   contextTokenBudget,
   creditsForCall,
   creditsForUsage,
@@ -30,6 +33,7 @@ import {
   parseChatError,
   projectContextSchema,
   shouldCompact,
+  storedCodingTools,
   type TokenUsage,
   tokenUsageSchema,
   toStoredReply,
@@ -65,7 +69,11 @@ import {
   isTurnOver,
   openChatStream,
 } from "../lib/chat-stream";
-import { childOf, childRequestsLeft } from "../lib/child-session";
+import {
+  childOf,
+  childRequestsLeft,
+  isUnknownSubagent,
+} from "../lib/child-session";
 import {
   compactionFailedRecently,
   compactStoredSession,
@@ -88,6 +96,8 @@ const chatRequestSchema = z.object({
   runsChecks: z.boolean().default(false),
   /** Whether the CLI can run subagents. Without it the model has no `task`. */
   runsSubagents: z.boolean().default(false),
+  /** An agent from a file, instead of the mode. `modelId` stays the user's. */
+  agent: agentSchema.nullable().default(null),
 });
 const placeholderRequestSchema = z.object({
   messages: z.array(z.unknown()).min(1),
@@ -117,10 +127,28 @@ export const chatRoutes = new Hono<AuthVariables>()
       if (!session) {
         return c.json({ error: "Session not found" }, 404);
       }
+      if (isUnknownSubagent(session)) {
+        return c.json(
+          {
+            error: "Refused",
+            message: `This is the session of an unknown subagent, "${session.agent}", so it can only be read.`,
+          },
+          409,
+        );
+      }
       // What a subagent is was settled when its session was created, so what
       // the request says about it doesn't count.
       const child = childOf(session);
-      const { mode, modelId } = child ?? asked;
+      const agent = child === null ? asked.agent : null;
+      const { mode, modelId } = child ?? {
+        // Worked out here, so a request can't name one that says less.
+        mode: agent === null ? asked.mode : baseModeOf(agent.definition.tools),
+        modelId:
+          agent === null
+            ? asked.modelId
+            : agentModel(agent, asked.modelId).modelId,
+      };
+      const agentName = agent === null ? null : agent.definition.name;
       const model = getCodingModel(modelId);
       const missingApiKey = getMissingProviderApiKey(model.provider);
 
@@ -186,6 +214,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const history = await loadSessionHistory(session.id, validation.data, {
         id: turnId,
         mode,
+        agent: agentName,
       });
       let { compaction } = history;
       const reportedTokens = reportedContextTokens(validation.data, compaction);
@@ -196,7 +225,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const call = {
         model,
         contextTokens: billableContextTokens(
-          { contextTokens, reportedTokens, projectContext },
+          { contextTokens, reportedTokens, projectContext, agent },
           model,
         ),
       };
@@ -297,6 +326,7 @@ export const chatRoutes = new Hono<AuthVariables>()
           contextTokens: sentTokens,
           reportedTokens: seenTokens,
           projectContext,
+          agent,
         },
         model,
       );
@@ -338,14 +368,15 @@ export const chatRoutes = new Hono<AuthVariables>()
         },
       });
 
-      const agent = createCodingAgent(mode, modelId, {
+      const codingAgent = createCodingAgent(mode, modelId, {
+        agent,
         projectContext,
         spendLimit,
         runsChecks,
         runsSubagents,
         subagent: child === null ? null : { name: child.agent, isLastRequest },
       });
-      const result = await agent.stream({
+      const result = await codingAgent.stream({
         prompt: buildModelContext({
           messages: history.messages,
           model,
@@ -369,6 +400,7 @@ export const chatRoutes = new Hono<AuthVariables>()
                 ...metadata,
                 mode,
                 modelId,
+                ...(agentName === null ? {} : { agent: agentName }),
                 ...(isLastRequest ? { isLastRequest } : {}),
                 durationMs: Math.max(
                   0,
@@ -476,7 +508,10 @@ export const chatRoutes = new Hono<AuthVariables>()
 
       return createUIMessageStreamResponse({
         stream: opened.stream,
-        headers: { "Cache-Control": "no-cache" },
+        headers: {
+          "Cache-Control": "no-cache",
+          ...(agentName === null ? {} : { [AGENT_HEADER]: agentName }),
+        },
         consumeSseStream: consumeStream,
       });
     },
@@ -628,7 +663,7 @@ function validateHistory(messages: unknown[]) {
     messages: withoutEmptyMessages(messages),
     metadataSchema: messageMetadataSchema.optional(),
     dataSchemas: messageDataSchemas,
-    tools: allCodingTools,
+    tools: storedCodingTools,
   });
 }
 

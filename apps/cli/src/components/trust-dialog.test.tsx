@@ -1,6 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
-import type { LoadedCommand, TrustAnswer } from "newcode-ai/client";
+import type {
+  LoadedAgent,
+  LoadedCommand,
+  TrustAnswer,
+} from "newcode-ai/client";
 import { act, useEffect } from "react";
 import { ThemeProvider } from "../lib/theme";
 import { TuiLayerManagerProvider } from "../lib/tui-layer-manager";
@@ -21,6 +25,7 @@ const withText = (
 ): LoadedCommand => ({
   name: "deploy",
   description: "Deploy",
+  agent: null,
   template,
   source: "project",
   path: ".newcode/commands/deploy.md",
@@ -29,12 +34,10 @@ const withText = (
 });
 
 function Opener({
-  text,
-  template,
+  file,
   onAnswer,
 }: {
-  text: string;
-  template: LoadedCommand["template"] | undefined;
+  file: LoadedCommand | LoadedAgent;
   onAnswer: (answer: TrustAnswer) => void;
 }) {
   const { openDialog } = useDialog();
@@ -42,29 +45,22 @@ function Opener({
   useEffect(() => {
     openDialog({
       title: "Use it?",
-      content: (
-        <TrustDialog
-          command={withText(text, template)}
-          trust="new"
-          onAnswer={onAnswer}
-        />
-      ),
+      content: <TrustDialog file={file} trust="new" onAnswer={onAnswer} />,
     });
   }, []);
   return null;
 }
 
-async function open(text: string, template?: LoadedCommand["template"]) {
+const open = (text: string, template?: LoadedCommand["template"]) =>
+  openFile(withText(text, template));
+
+async function openFile(file: LoadedCommand | LoadedAgent) {
   const answers: TrustAnswer[] = [];
   const screen = await testRender(
     <ThemeProvider>
       <TuiLayerManagerProvider>
         <DialogProvider>
-          <Opener
-            text={text}
-            template={template}
-            onAnswer={(answer) => answers.push(answer)}
-          />
+          <Opener file={file} onAnswer={(answer) => answers.push(answer)} />
         </DialogProvider>
       </TuiLayerManagerProvider>
     </ThemeProvider>,
@@ -210,4 +206,37 @@ test("the commands it runs are named, spelled out, before any yes", async () => 
   expect(frame()).toContain("$ git\\u{200b} diff");
   // Not a line of the file.
   expect(frame()).not.toContain("│ $ git");
+});
+
+test("an agent is shown as newcode understands it, not only as it is written", async () => {
+  const { press, frame } = await openFile({
+    definition: {
+      name: "writer",
+      description: "Writes",
+      use: "all",
+      tools: ["read_file", "write_file", "bash"],
+      model: null,
+      limits: { edit: ["docs/**"], bash: ["ls\u200b *"] },
+      prompt: "Write.",
+    },
+    source: "project",
+    path: ".newcode/agents/writer.md",
+    // YAML with one field twice, for instance, reads differently.
+    text: "tools: [read_file]\n",
+    digest: "",
+    notes: [],
+  });
+  let seen = frame();
+  while (!frame().includes("Always")) {
+    await press("right");
+    seen += frame();
+  }
+  expect(seen).toContain("Use this project's agent writer?");
+  expect(seen).toContain("tools: [read_file]");
+  expect(seen).toContain("Tools: read_file, write_file, bash");
+  expect(seen).toContain("Changes files: only docs/**");
+  expect(seen).toContain("Runs commands: only ls\\u{200b} *");
+  expect(seen).toContain(
+    "A command that it runs can still change other files.",
+  );
 });

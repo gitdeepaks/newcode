@@ -17,7 +17,7 @@ Written 2026-12-27 against `master` at `c70679d`. Accepted the same day, with ch
 
 ## 2. Proposed terms for `GLOSSARY.md`
 
-Each goes in with the PR that builds it.
+Each goes in with the PR that builds it. **Agent File**, **Main Agent** and **Base Mode** are in `GLOSSARY.md` since PR 4, without the **Workflow Agent**.
 
 **Agent File**:
 A Markdown file that defines an agent: its prompt, its **Tools**, its model and its limits. The user's own are in `~/.config/newcode/agents`, a project's in `.newcode/agents`. It can narrow what the agent may do, never widen it.
@@ -114,6 +114,16 @@ What a caller has to know:
 Each has the file's name, `kind` and a `message` for the user, all safe to show. `/agents` lists the agents and the problems.
 
 YAML is read with `Bun.YAML`, which is in Bun 1.3.3, the oldest we support. That version lets aliases expand without a limit, which the 4 KB and the schema make harmless. If a key is there twice, the last one counts. The trust question therefore shows what was understood (tools, model, limits) beside the text.
+
+**Built in PR 4**, where it differs from the above:
+
+- **One `allowFile(file, { digests, ask })` for both kinds**, in place of `allowCommand` and `trustedOnly`. It gives a `TrustedAgent` or `TrustedCommand`.
+- **The question comes with the first message, not with Tab.** Tab only steps through, and a question for each step would teach people to say yes. Nothing is sent meanwhile, and without a yes the text stays in the prompt.
+- **`agentSchema` has only `kind: "custom"`.** Without `agent`, the request is for a Mode, as today, so an old CLI's request gives the same prompt. `built_in` comes with the Workflow Agents.
+- **The agent's name is in a response header**, `x-newcode-agent`, for the reason in ADR-0020 §5.
+- **Limits hold for Subagents**, and `general` starts only for an agent with all of its tools (ADR-0020 §2).
+- **The user's `agents` folder may not link elsewhere**, unlike `commands`. ADR-0020 gives that freedom to `commands` alone.
+- `__proto__` as a field is a `bad_field`: Zod drops it without a word. So is `tools: [apply_patch]` alone, since only some models have that tool and the agent would have none with the others.
 
 ### `loadCommands` and `renderCommand`
 

@@ -21,7 +21,7 @@ import {
   readFile,
   writeFile,
 } from "./runners";
-import { isToolName, type ToolName, toolSpecs } from "./specs";
+import { isToolName, storedTaskInput, type ToolName, toolSpecs } from "./specs";
 import { task } from "./task";
 import { todoWrite } from "./todos";
 
@@ -46,6 +46,15 @@ export const allCodingTools = {
   task: defineAiTool(toolSpecs.task),
   bash: defineAiTool(toolSpecs.bash),
 } satisfies AiToolMap<typeof toolSpecs>;
+
+/**
+ * For reading a conversation, never for a model: what a `task` call may name
+ * has changed, and will again.
+ */
+export const storedCodingTools = {
+  ...allCodingTools,
+  task: defineAiTool({ ...toolSpecs.task, inputSchema: storedTaskInput }),
+};
 
 export const allCodingToolHandlers = {
   read_file: defineToolHandler(toolSpecs.read_file, readFile),

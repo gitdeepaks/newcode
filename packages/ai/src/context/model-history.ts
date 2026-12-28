@@ -5,8 +5,12 @@ import type { Checks } from "../checks/result";
 import type { HistoryAnchor } from "../message-metadata";
 import type { Mode } from "../modes";
 import type { CodingAgentUIMessage } from "../server";
-import { allCodingTools } from "../tools/registry";
-import { modeChangeNote } from "./mode-change-note";
+import { storedCodingTools } from "../tools/registry";
+import {
+  type Addressee,
+  agentChangeNote,
+  modeChangeNote,
+} from "./mode-change-note";
 import { NO_RESULT_RECORDED } from "./unanswered-calls";
 
 /**
@@ -22,7 +26,9 @@ import { NO_RESULT_RECORDED } from "./unanswered-calls";
  * id. The first user message after a switch says so: the system prompt only
  * describes the current mode, so the model would otherwise take its own
  * earlier edits for rule breaking. The note is part of the history rather
- * than added to the latest request, so the prompt cache holds.
+ * than added to the latest request, so the prompt cache holds. A switch to or
+ * from an agent of a file is told too: which one a message was for is in the
+ * reply to it, and `agent` says it for the newest, which has none yet.
  *
  * A `data-undo` part, from a message sent after `/undo`, becomes a note too.
  * A `data-checks` part splits the reply it is in: what came of checking the
@@ -34,23 +40,23 @@ import { NO_RESULT_RECORDED } from "./unanswered-calls";
 export async function toModelHistory(
   messages: readonly CodingAgentUIMessage[],
   modes: ReadonlyMap<string, Mode> = new Map(),
+  agent: string | null = null,
 ): Promise<{ messages: ModelMessage[]; anchors: HistoryAnchor[] }> {
   const history: ModelMessage[] = [];
   const anchors: HistoryAnchor[] = [];
-  let previousMode: Mode | undefined;
-  for (const message of messages) {
-    if (message.role === "system") {
-      continue;
-    }
-    const mode = modes.get(message.id);
+  let previous: Addressee | null = null;
+  const conversation = messages.filter(({ role }) => role !== "system");
+  for (const [index, message] of conversation.entries()) {
+    const from: Addressee | null = previous;
+    previous = addresseeOf(
+      previous,
+      modes.get(message.id),
+      agentOf(message, conversation[index + 1], agent),
+    );
     const note =
-      message.role === "user" &&
-      mode !== undefined &&
-      previousMode !== undefined &&
-      mode !== previousMode
-        ? modeChangeNote(previousMode, mode)
+      message.role === "user" && from !== null && previous !== null
+        ? changeNote(from, previous)
         : null;
-    previousMode = mode ?? previousMode;
     const noted: CodingAgentUIMessage =
       note === null
         ? message
@@ -65,7 +71,7 @@ export async function toModelHistory(
           ...(await convertToModelMessages<CodingAgentUIMessage>(
             [{ ...noted, parts: parts.map(answered) }],
             {
-              tools: allCodingTools,
+              tools: storedCodingTools,
               convertDataPart: (part) =>
                 part.type === "data-undo"
                   ? { type: "text", text: formatUndoNote(part.data) }
@@ -85,6 +91,48 @@ export async function toModelHistory(
     );
   }
   return { messages: history, anchors };
+}
+
+/**
+ * The agent from a file that a message was for, or null for a mode: as the
+ * reply to it says. Undefined where a reply is missing or says nothing.
+ */
+function agentOf(
+  message: CodingAgentUIMessage,
+  next: CodingAgentUIMessage | undefined,
+  newestAgent: string | null,
+): string | null | undefined {
+  if (message.role === "user" && next === undefined) {
+    return newestAgent;
+  }
+  const reply = message.role === "user" ? next : message;
+  return reply?.role === "assistant" && reply.metadata !== undefined
+    ? (reply.metadata.agent ?? null)
+    : undefined;
+}
+
+/** Unknown is the same as before. */
+function addresseeOf(
+  previous: Addressee | null,
+  mode: Mode | undefined,
+  agent: string | null | undefined,
+): Addressee | null {
+  if (mode === undefined) {
+    return previous;
+  }
+  return {
+    mode,
+    agent: agent === undefined ? (previous?.agent ?? null) : agent,
+  };
+}
+
+function changeNote(from: Addressee, to: Addressee): string | null {
+  if (from.agent !== to.agent) {
+    return agentChangeNote(from, to);
+  }
+  return to.agent === null && from.mode !== to.mode
+    ? modeChangeNote(from.mode, to.mode)
+    : null;
 }
 
 type Parts = CodingAgentUIMessage["parts"];

@@ -1,5 +1,5 @@
 import { getToolName, isToolUIPart } from "ai";
-import { type Mode, taskInput, taskOutput } from "newcode-ai";
+import { storedTaskInput, taskOutput } from "newcode-ai";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { createElement } from "react";
 import { useNavigate } from "react-router";
@@ -8,18 +8,21 @@ import { SearchListDialog } from "../components/search-list-dialog";
 import { toast } from "../components/toast";
 import { client } from "../lib/client";
 import { oneLine } from "../lib/one-line";
+import { subagentLabel } from "../lib/tool-summary";
 import type { ChatLocationState } from "../routes/state";
+import { type AgentChoice, toRoute } from "./use-agents";
 
 /** Opens a subagent's session, to read: from its card or from a list. */
 export function useOpenSubagent({
   sessionId,
   messages,
-  mode,
+  choice,
   isBusy,
 }: {
   sessionId: string;
   messages: readonly CodingAgentUIMessage[];
-  mode: Mode;
+  /** Selected again when the user comes back. */
+  choice: AgentChoice;
   /** Leaving the session would end the turn under way. */
   isBusy: boolean;
 }) {
@@ -43,7 +46,7 @@ export function useOpenSubagent({
     }
     const state: ChatLocationState = {
       prompt: "",
-      mode,
+      ...toRoute(choice),
       openedFrom: sessionId,
     };
     navigate(`/sessions/${childId}`, { state });
@@ -81,14 +84,14 @@ function subagentsOf(messages: readonly CodingAgentUIMessage[]) {
     .filter(isToolUIPart)
     .filter((part) => getToolName(part) === "task")
     .flatMap((part) => {
-      const input = taskInput.safeParse(part.input);
+      const input = storedTaskInput.safeParse(part.input);
       const output = taskOutput.safeParse(part.output);
       return input.success && output.success
         ? [
             {
               id: output.data.sessionId,
               label: oneLine(input.data.description),
-              metadata: input.data.agent,
+              metadata: subagentLabel(input.data.agent),
             },
           ]
         : [];

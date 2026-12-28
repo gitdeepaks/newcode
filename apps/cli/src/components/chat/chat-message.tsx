@@ -39,6 +39,8 @@ type ChatMessageProps = {
   message: UIMessage;
   width: number;
   mode: Mode;
+  /** The agent from a file, if it isn't simply the mode. */
+  agent?: string | null;
   modelId?: CodingModelId | undefined;
   durationMs?: number | undefined;
   streaming?: boolean;
@@ -89,6 +91,7 @@ export function ChatMessage({
   message,
   width,
   mode,
+  agent = null,
   modelId,
   durationMs,
   streaming,
@@ -136,7 +139,7 @@ export function ChatMessage({
         )}
         {checks === null ? null : <ChecksLineText line={checks} />}
         <AssistantMessageMeta
-          mode={mode}
+          label={agent ?? formatMode(mode)}
           modelId={modelId}
           durationMs={durationMs}
           color={modeColor}
@@ -196,12 +199,13 @@ function CompactionMessage({
 }
 
 function AssistantMessageMeta({
-  mode,
+  label,
   modelId,
   durationMs,
   color,
 }: {
-  mode: Mode;
+  /** Who wrote it. */
+  label: string;
   modelId?: CodingModelId | undefined;
   durationMs?: number | undefined;
   color: string;
@@ -215,7 +219,7 @@ function AssistantMessageMeta({
       <span fg={color}>▣</span>
       <span fg={theme.text}> </span>
       <span fg={theme.text}>
-        <strong>{formatMode(mode)}</strong>
+        <strong>{label}</strong>
       </span>
       {modelLabel ? <span fg={theme.textMuted}> · {modelLabel}</span> : null}
       {durationLabel ? (

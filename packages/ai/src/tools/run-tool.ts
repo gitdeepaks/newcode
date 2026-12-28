@@ -44,7 +44,7 @@ export function createRunTool({
 }: {
   workspaceRoot: string;
   mode: Mode;
-  /** Only these of the mode's tools, for a subagent. */
+  /** Only these of the mode's tools, for a subagent or an agent from a file. */
   tools?: readonly ToolName[];
   /** Where `bash` runs (ADR-0017). */
   sandbox: Sandbox;
@@ -92,7 +92,7 @@ export function createRunTool({
     }
 
     if (tools !== undefined && !tools.includes(name)) {
-      throw new Error(`Tool ${name} is not available to this subagent`);
+      throw new Error(`Tool ${name} is not available to this agent`);
     }
 
     if (!(name in toolHandlers)) {

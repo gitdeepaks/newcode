@@ -1,5 +1,5 @@
 import type { PermissionRule } from "newcode-ai";
-import { withheldNames } from "newcode-ai/client";
+import { projectFolder, withheldNames } from "newcode-ai/client";
 import { useState } from "react";
 import { currentChecksRule, saveChecksRule } from "../hooks/use-turn-checks";
 import { cliOptions } from "../lib/cli-options";
@@ -47,7 +47,7 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
     rows.push({
       key: `file ${file.scope} ${file.path}`,
       where: `this ${file.scope}`,
-      text: `command file: ${oneLine(file.path, 200)}`,
+      text: `${file.path.startsWith(`${projectFolder("agents")}/`) ? "agent" : "command"} file: ${oneLine(file.path, 200)}`,
       remove: () => forgetFile(file),
     });
   }

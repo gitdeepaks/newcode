@@ -9,6 +9,7 @@ import { createFakePolar } from "../testing/fake-polar";
 await startTestDatabase();
 const { prisma } = await import("@newcode/db");
 const { setPaymentsService } = await import("../lib/payments");
+const { chatRoutes } = await import("./chat");
 const { sessionRoutes } = await import("./sessions");
 
 const USER = "user_1";
@@ -17,6 +18,7 @@ const app = new Hono<AuthVariables>()
     c.set("userId", c.req.header("x-user") ?? USER);
     await next();
   })
+  .route("/chat", chatRoutes)
   .route("/sessions", sessionRoutes);
 
 beforeEach(async () => {
@@ -206,6 +208,37 @@ describe("a child session", () => {
     expect(
       await (await request("/sessions/parent/messages", "GET")).json(),
     ).toMatchObject({ subagent: null });
+  });
+
+  test("one whose subagent the server doesn't know opens to read, and does no more", async () => {
+    await prisma.session.create({
+      data: {
+        id: "strange",
+        userId: USER,
+        parentId: "parent",
+        parentTurnId: "u1",
+        agent: "stranger",
+        agentModel: "claude-haiku-5-5",
+      },
+    });
+    const opened = await request("/sessions/strange/messages", "GET");
+    expect(opened.status).toBe(200);
+    expect(await opened.json()).toMatchObject({
+      subagent: { agent: "stranger", parentId: "parent" },
+    });
+    const refused = await request("/chat/strange", "POST", {
+      body: {
+        messages: [
+          { id: "m1", role: "user", parts: [{ type: "text", text: "Go" }] },
+        ],
+        mode: "build",
+        modelId: "claude-haiku-5-5",
+      },
+    });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      message: expect.stringContaining("unknown subagent"),
+    });
   });
 
   test("can't be renamed, forked, named, budgeted or deleted by itself", async () => {

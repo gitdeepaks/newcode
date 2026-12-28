@@ -1,8 +1,6 @@
-import type {
-  CommandTrust,
-  FileProblem,
-  LoadedCommand,
-} from "newcode-ai/client";
+import type { FileProblem, LoadedCommand } from "newcode-ai/client";
+import { TRUST_MARKS } from "./trusted-files";
+import type { Files } from "./watched-files";
 
 type PromptCommandDefinition = {
   name: string;
@@ -71,6 +69,10 @@ const promptCommands = definePromptCommands([
   {
     name: "/permissions",
     description: "See and take back what you allowed",
+  },
+  {
+    name: "/agents",
+    description: "Choose who works with you, or press Tab",
   },
   {
     name: "/compact",
@@ -153,24 +155,7 @@ export type PromptCommandChoice =
   /** Its file was there before. */
   | { kind: "gone"; name: string };
 
-export type ListedCommand = LoadedCommand & { trust: CommandTrust };
-
-export type CommandFiles = {
-  commands: readonly ListedCommand[];
-  problems: readonly FileProblem[];
-  /** Files that aren't read because of their folder. */
-  unread: readonly { name: string; problem: FileProblem }[];
-  /** Names that this run of newcode has listed, and that are gone. */
-  gone: readonly string[];
-};
-
-/** Before the description, which a stranger may have written. */
-const MARKS: Record<CommandTrust, string> = {
-  own: "",
-  trusted: "[project] ",
-  new: "[project, new] ",
-  changed: "[project, changed] ",
-};
+type CommandFiles = Omit<Files<LoadedCommand>, "isRead">;
 
 /**
  * What begins with `query`, such as "/lo". The exact name is first, because
@@ -178,7 +163,7 @@ const MARKS: Record<CommandTrust, string> = {
  */
 export function getPromptMenuItems(
   query: string,
-  { commands, problems }: CommandFiles,
+  { items: commands, problems }: CommandFiles,
 ): PromptMenuItem[] {
   const items: PromptMenuItem[] = [
     ...promptCommands.map((command) => ({
@@ -188,7 +173,7 @@ export function getPromptMenuItems(
     ...commands.map(({ name, description, trust }) => ({
       kind: "file" as const,
       name: `/${name}`,
-      description: `${MARKS[trust]}${description}`,
+      description: `${TRUST_MARKS[trust]}${description}`,
     })),
     ...problems.map((problem) => ({
       kind: "problem" as const,
@@ -224,7 +209,7 @@ export function chooseItem(item: PromptMenuItem): PromptCommandChoice {
 /** A command typed with its arguments. Null for a message. */
 export function chooseTyped(
   input: string,
-  { commands, problems, unread, gone }: CommandFiles,
+  { items: commands, problems, unread, gone }: CommandFiles,
 ): PromptCommandChoice | null {
   const command = parsePromptCommand(input);
   if (command !== null) {

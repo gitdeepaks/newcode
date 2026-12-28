@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFINITION_NAME } from "./definitions/definition-name";
 import { modeSchema } from "./modes";
 import { tokenUsageSchema } from "./usage";
 
@@ -38,6 +39,8 @@ export const messageMetadataSchema = z.object({
    * the server stamped them, unless the server fills them in on load.
    */
   mode: modeSchema.optional(),
+  /** The agent that wrote it, if it is from a file; `mode` is its Base Mode. */
+  agent: z.string().regex(DEFINITION_NAME).optional(),
   modelId: z.string().min(1).optional(),
   /**
    * Set on a subagent's reply to its last request, in which it had to write

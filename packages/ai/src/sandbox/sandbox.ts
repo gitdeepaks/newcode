@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { commandPlaces } from "../definitions/command-places";
+import { definitionPlaces } from "../definitions/definition-places";
 import { gitFolders, macosProfile } from "./macos";
 
 /**
@@ -44,7 +44,7 @@ export function createSandbox({
   cacheDir: string;
   /** newcode's own settings and records: never read or written. */
   ownDirs?: readonly string[];
-  /** The user's `~/.config/newcode`. Its slash commands are never written. */
+  /** The user's `~/.config/newcode`. Its slash commands and agents are never written. */
   userDir?: string | null;
   home?: string;
   /** Where commands may write temporary files. */
@@ -80,7 +80,9 @@ export function createSandbox({
     writable: [root, ...realPaths(tempDirs), cache],
     // A setting newcode can't read must not be readable through a link.
     ownDirs: [...ownDirs, ...realPaths(ownDirs)],
-    commands: commandPlaces({ root, userDir }).filter(({ isUsers }) => isUsers),
+    definitions: definitionPlaces({ root, userDir }).filter(
+      ({ isUsers }) => isUsers,
+    ),
     home: [home, ...realPaths([home])],
   });
 

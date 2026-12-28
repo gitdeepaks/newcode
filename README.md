@@ -97,11 +97,46 @@ newcode
 
 The server gives the agent only the tools of the selected mode.
 
+Tab steps through the modes and then your own agents. `/agents` lists them all.
+
+### Your Own Agents
+
+A Markdown file in `~/.config/newcode/agents/` becomes an agent with the file's name. This one is `reviewer`, in `reviewer.md`:
+
+```markdown
+---
+description: Reviews the current changes for bugs. Changes nothing.
+tools: [read_file, grep, glob, git_status, git_diff]
+model: claude-haiku-5-5
+---
+You review changes. Look for bugs first, then for missing tests.
+Name the file and line of each.
+```
+
+Press Tab until the status line says `reviewer`, and write to it. Only `description` and the text are required:
+
+| Field | Meaning | Left out |
+| --- | --- | --- |
+| `tools` | The only tools it has. | Plan mode's, so it changes nothing. |
+| `model` | The model it uses. | The one you selected. |
+| `permission.edit` | The only paths that its file tools may change, such as `["docs/**"]`. | No extra limit. |
+| `permission.bash` | The only commands it may run, such as `["git log *"]`. | No extra limit. |
+| `use` | `main` or `subagent`. newcode can't start one of yours as a subagent yet. | Both. |
+
+- **A file can only take away.** newcode still asks where it would ask in Build, and its sandbox and checks work as before. Subagents have the limits of the agent that starts them.
+- **`permission.edit` doesn't hold for `bash`.** A command can change files too. Leave `bash` out of an agent that must not.
+- What you type while it works is for the agent you see in the status line. A change of the file counts from your next message.
+- If its file is gone or can't be read, a mode takes its place and newcode says so: Plan if it had only Plan's tools, else Build.
+- A slash command from a file can select an agent first, with `agent: reviewer` between its `---` lines.
+
+**A project can bring agents too**, in `.newcode/agents/`. As for a project's commands (below), newcode shows you the whole file and asks at your first message to it, and again when the file changes. Until you say yes, nothing of it is sent. Its `model` counts only if it is from the same provider as yours and costs no more; else yours is used, and the status line says so.
+
 ### Slash Commands
 
 | Command | Description |
 | --- | --- |
 | `/init` | Write an `AGENTS.md` for this project. |
+| `/agents` | Choose who works with you, and see why an agent file can't be used. |
 | `/subagents` | Open the session of a subagent that has finished, to read what it did. |
 | `/undo` | Put back the files the agent changed in its last turn. |
 | `/redo` | Take back the last `/undo`, until your next message. |
@@ -159,7 +194,7 @@ Use the words from @GLOSSARY.md.
 
 A name always means the same: newcode's own command, then yours, then the project's. A file whose name is taken isn't used.
 
-**The agent has to ask before it changes a command file**, in the project or in the folder that yours link to, and `--yolo` refuses it. A script or `git switch` can still change a project's; then you are asked again before you use it. Yours are closed to scripts in the sandbox. Without the sandbox they aren't.
+**The agent has to ask before it changes a command or agent file**, in the project or in the folder that yours link to, and `--yolo` refuses it. A script or `git switch` can still change a project's; then you are asked again before you use it. Yours are closed to scripts in the sandbox. Without the sandbox they aren't.
 
 A file name has only `a-z`, `0-9` and `-`, and can't be that of a built-in command. A file that can't be used is listed at the end of the `/` menu with the reason; the others still work.
 

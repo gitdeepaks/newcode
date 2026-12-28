@@ -1,4 +1,3 @@
-import type { Mode } from "newcode-ai";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { createElement } from "react";
 import { useNavigate } from "react-router";
@@ -11,16 +10,18 @@ import { exportSession } from "../lib/session-export";
 import { fetchSessionTitle, forkSession, renameSession } from "../lib/sessions";
 import { workspaceRoot } from "../lib/workspace-root";
 import type { ChatLocationState } from "../routes/state";
+import { type AgentChoice, toRoute } from "./use-agents";
 
 /** `/rename`, `/fork` and `/export`: what is done to the open session. */
 export function useSessionCommands({
   sessionId,
   messages,
-  mode,
+  choice,
 }: {
   sessionId: string;
   messages: readonly CodingAgentUIMessage[];
-  mode: Mode;
+  /** Selected in the copy too. */
+  choice: AgentChoice;
 }) {
   const navigate = useNavigate();
   const { openDialog, closeDialog } = useDialog();
@@ -88,7 +89,7 @@ export function useSessionCommands({
     toast.success("Forked into a new session", {
       description: "The original is unchanged, under /sessions.",
     });
-    const state: ChatLocationState = { prompt: "", mode };
+    const state: ChatLocationState = { prompt: "", ...toRoute(choice) };
     navigate(`/sessions/${id}`, { state });
   }
 

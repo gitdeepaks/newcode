@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
-import type { CommandPlace } from "../definitions/command-places";
+import type { DefinitionPlace } from "../definitions/definition-places";
 import {
   ENV_FILE,
   ENV_TEMPLATE,
@@ -70,15 +70,15 @@ export function macosProfile({
   git,
   writable,
   ownDirs,
-  commands,
+  definitions,
   home,
 }: {
   workspace: string;
   git: GitFolders;
   writable: readonly string[];
   ownDirs: readonly string[];
-  /** The user's slash commands, where their links lead. */
-  commands: readonly CommandPlace[];
+  /** The user's slash commands and agents, where their links lead. */
+  definitions: readonly DefinitionPlace[];
   /** The home folder, as it is named and as its real path. */
   home: readonly string[];
 }): string {
@@ -115,10 +115,10 @@ export function macosProfile({
       [workspace, ...home],
     )}) (require-not (regex #"${PACKAGE_FOLDER}"))))`,
     `(deny file-write* ${subpaths(ownDirs)})`,
-    // Nobody is asked about the user's own commands before they run, so no
+    // Nobody is asked about the user's own definitions before their use, so no
     // script may change one. Not a project's: they are asked about again, and
     // `git switch` would leave the old ones behind without failing.
-    ...commands.map((place) => denyCommands(place, workspace)),
+    ...definitions.map((place) => denyDefinitions(place, workspace)),
 
     // Other programs: through local sockets (Docker, ssh-agent, tmux), but
     // not the one that looks up names.
@@ -133,8 +133,8 @@ export function macosProfile({
 }
 
 /** The files, and every folder that could be moved away with them. */
-function denyCommands(
-  { folder, linked }: CommandPlace,
+function denyDefinitions(
+  { folder, linked }: DefinitionPlace,
   workspace: string,
 ): string {
   const folders: string[] = [];

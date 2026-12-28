@@ -1,6 +1,6 @@
 import { nameFiles } from "../checkpoints/undo-note";
 import { numberLines } from "../edits/line-numbers";
-import { getSubagentConfig } from "../subagents/registry";
+import { getSubagentConfig, subagentSchema } from "../subagents/registry";
 import type {
   ApplyPatchOutput,
   DiagnosticsOutput,
@@ -263,7 +263,7 @@ function howItEnded({ agent, outcome, reason }: TaskOutput): string {
     case "completed":
       return `The ${agent} subagent finished.`;
     case "request_limit":
-      return `The ${agent} subagent reached its limit of ${getSubagentConfig(agent).maxRequests} requests, so its work may be unfinished.`;
+      return `The ${agent} subagent reached its limit of ${requestLimit(agent)}requests, so its work may be unfinished.`;
     case "out_of_credits":
       return `The ${agent} subagent stopped: the user's credits ran out.`;
     case "over_budget":
@@ -273,6 +273,12 @@ function howItEnded({ agent, outcome, reason }: TaskOutput): string {
     case "stopped":
       return `The user stopped the ${agent} subagent.`;
   }
+}
+
+/** Empty for a subagent we don't know, whose number we don't either. */
+function requestLimit(agent: string): string {
+  const known = subagentSchema.safeParse(agent);
+  return known.success ? `${getSubagentConfig(known.data).maxRequests} ` : "";
 }
 
 function filesChanged({

@@ -23,6 +23,25 @@ export function modeChangeNote(from: Mode, to: Mode): string {
   ].join("\n");
 }
 
+/** Who a message is for: a mode, or an agent from a file, by its name. */
+export type Addressee = { mode: Mode; agent: string | null };
+
+/**
+ * Tells the model that an agent from a file took over, or gave way. Its file
+ * isn't kept with the history, so the note can't name what changed.
+ */
+export function agentChangeNote(from: Addressee, to: Addressee): string {
+  return [
+    "<agent_change>",
+    `The user switched from ${named(from)} to ${named(to)}.`,
+    `Everything before this point was done as ${named(from)} and was allowed there, so don't apologize for it. From now on follow your system prompt as it is now, and use only the tools it names.`,
+    "</agent_change>",
+  ].join("\n");
+}
+
+const named = ({ mode, agent }: Addressee) =>
+  agent === null ? `${getModeConfig(mode).label} mode` : `the agent "${agent}"`;
+
 function without(
   tools: readonly ToolName[],
   excluded: readonly ToolName[],

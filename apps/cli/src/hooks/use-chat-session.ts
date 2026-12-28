@@ -5,11 +5,11 @@ import {
   isToolUIPart,
 } from "ai";
 import {
+  agentModel,
   type CodingModelId,
   describeChatError,
   type Mode,
   parseChatError,
-  type SubagentName,
 } from "newcode-ai";
 import {
   createCallSchedule,
@@ -18,13 +18,15 @@ import {
   discoverProjectContext,
   type TurnEnd,
   validateCodingAgentMessages,
+  withLimits,
 } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "../components/toast";
+import { fetchAsAgent } from "../lib/agent-reply";
 import { client, getAuthHeaders } from "../lib/client";
-import { type CommandRun, hasBash, type NotSent } from "../lib/command-files";
+import type { CommandRun, NotSent } from "../lib/command-files";
 import { configService } from "../lib/config";
 import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
@@ -33,6 +35,12 @@ import { sandbox } from "../lib/sandbox";
 import { nameSession } from "../lib/sessions";
 import { subagentRuns } from "../lib/subagent-runs";
 import { backgroundCommands, diagnostics } from "../lib/tool-services";
+import {
+  agentForRequest,
+  definitionOf,
+  hasBash,
+  type TurnAgent,
+} from "../lib/turn-agent";
 import { turnEnd } from "../lib/turn-end";
 import { workspaceRoot } from "../lib/workspace-root";
 import { useAskUser } from "./use-ask-user";
@@ -44,11 +52,14 @@ import { useSubagents } from "./use-subagents";
 import { areChecksAllowed, useTurnChecks } from "./use-turn-checks";
 import { useUndo } from "./use-undo";
 
+/** One Turn: `agent` is who works on it, also if its file changes meanwhile. */
+type Turn = { id: string; isClosed: boolean; agent: TurnAgent };
+
 /**
  * One chat session: its history, loaded from the server, the agent's turns
  * with their tool calls and checks, and what can be done to them (stop,
- * `/compact`, `/undo`, `/budget`). Each request is sent in the `mode` and
- * `modelId` of the moment.
+ * `/compact`, `/undo`, `/budget`). Every request of a Turn is for the agent
+ * that it was opened with, and on the `modelId` of the moment.
  */
 export function useChatSession({
   sessionId,
@@ -56,20 +67,22 @@ export function useChatSession({
   modelId,
 }: {
   sessionId: string;
+  /** What `/compact` stores its summary under. */
   mode: Mode;
+  /** The user's. An agent's file can name another: see `agentModel`. */
   modelId: CodingModelId;
 }) {
   const navigate = useNavigate();
   const [hydrated, setHydrated] = useState(false);
   /** Set if this is a subagent's session, which is only to read. */
   const [subagent, setSubagent] = useState<{
-    agent: SubagentName;
+    agent: string;
     parentId: string;
   } | null>(null);
   /** From the user's message until the checks after the last reply are done. */
   const [turnOpen, setTurnOpen] = useState(false);
-  const latestRef = useRef({ mode, modelId });
-  latestRef.current = { mode, modelId };
+  const modelIdRef = useRef(modelId);
+  modelIdRef.current = modelId;
   const lastToastedErrorRef = useRef<Error | null>(null);
   const announcedCompactionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
@@ -81,7 +94,11 @@ export function useChatSession({
 
   // The turn under way. Once it is closed, nothing goes on by itself: the AI
   // SDK would take a subagent's late result for the end of the step.
-  const turnRef = useRef({ id: "", isClosed: true });
+  const turnRef = useRef<Turn>({
+    id: "",
+    isClosed: true,
+    agent: { mode, trusted: null },
+  });
 
   // Discovered once per session: the system prompt, and so the prompt cache,
   // stay the same across the session's requests.
@@ -98,17 +115,27 @@ export function useChatSession({
       api: client.chat[":sessionId"].$url({ param: { sessionId } }).toString(),
       // `useChat` keeps one Chat instance for a stable id, so transport
       // changes alone do not replace the underlying transport. Resolve the
-      // body lazily so each request sees the latest mode and model.
+      // body lazily so each request sees the Turn's agent.
       body: async () => {
         reads.startRequest();
+        const { mode, trusted } = turnRef.current.agent;
         return {
-          ...latestRef.current,
+          mode,
+          modelId: modelIdRef.current,
+          ...(trusted === null ? {} : { agent: agentForRequest(trusted) }),
           projectContext: await projectContext,
           runsChecks,
           runsSubagents: true,
         };
       },
       headers: getAuthHeaders,
+      fetch: Object.assign(
+        (...request: Parameters<typeof fetch>) =>
+          fetchAsAgent(definitionOf(turnRef.current.agent)?.name ?? null, () =>
+            fetch(...request),
+          ),
+        { preconnect: fetch.preconnect },
+      ),
     });
   }, [sessionId, projectContext, reads]);
 
@@ -120,15 +147,24 @@ export function useChatSession({
   );
   const permissions = usePermissions(sessionId);
   const askUser = useAskUser();
-  // Outlives a change of mode, which makes `onToolCall` again.
+  // One for the Session: `onToolCall` is made again for each call.
   const [schedule] = useState(() => createCallSchedule());
   const runTask = useSubagents({
     sessionId,
-    getParent: () => ({
-      ...latestRef.current,
-      turnId: turnRef.current.id,
-      projectContext,
-    }),
+    getParent: () => {
+      const { id, agent } = turnRef.current;
+      return {
+        mode: agent.mode,
+        modelId:
+          agent.trusted === null
+            ? modelIdRef.current
+            : agentModel(agentForRequest(agent.trusted), modelIdRef.current)
+                .modelId,
+        agent: definitionOf(agent),
+        turnId: id,
+        projectContext,
+      };
+    },
     checkpoints,
     permissions,
   });
@@ -142,33 +178,47 @@ export function useChatSession({
   const toolOptions = useMemo(
     () => ({
       workspaceRoot,
-      mode,
       sandbox,
       reads,
       checkpoints,
-      permissions,
       background: backgroundCommands,
       diagnostics,
       askUser,
       runTask,
       getPassEnv: configService.getPassEnv,
     }),
-    [mode, reads, checkpoints, permissions, askUser, runTask],
+    [reads, checkpoints, askUser, runTask],
   );
-  const onToolCall = useMemo(
-    () =>
-      createOnToolCall<CodingAgentUIMessage>({
-        ...toolOptions,
-        schedule,
-        watchCall: runningTools.watch,
-        getAddToolOutput: () => {
-          const fn = addToolOutputRef.current;
-          if (!fn) throw new Error("addToolOutput not bound yet");
-          return fn;
-        },
-      }),
-    [toolOptions, schedule],
-  );
+  /** What decides what an agent may do. An Agent File can only narrow it. */
+  function limitsOf(agent: TurnAgent) {
+    const definition = definitionOf(agent);
+    return definition === null
+      ? { mode: agent.mode, permissions }
+      : {
+          mode: agent.mode,
+          tools: definition.tools,
+          permissions: withLimits(
+            permissions,
+            definition.limits,
+            workspaceRoot,
+          ),
+        };
+  }
+  /** Made for each call, so that it always has the Turn's agent. */
+  const onToolCall: ReturnType<
+    typeof createOnToolCall<CodingAgentUIMessage>
+  > = (call) =>
+    createOnToolCall<CodingAgentUIMessage>({
+      ...toolOptions,
+      ...limitsOf(turnRef.current.agent),
+      schedule,
+      watchCall: runningTools.watch,
+      getAddToolOutput: () => {
+        const fn = addToolOutputRef.current;
+        if (!fn) throw new Error("addToolOutput not bound yet");
+        return fn;
+      },
+    })(call);
 
   const {
     messages,
@@ -370,18 +420,18 @@ export function useChatSession({
   }, [error, offerToRaiseBudget, sendMessage]);
 
   /** `name` is what `/undo` calls it. */
-  function openTurn(name: string) {
+  function openTurn(name: string, agent: TurnAgent) {
     setTurnOpen(true);
     // Named here, so its Turn can be found by it for "revert to here".
-    const turn = { id: crypto.randomUUID(), isClosed: false };
+    const turn = { id: crypto.randomUUID(), isClosed: false, agent };
     turnRef.current = turn;
     checkpoints.beginTurn(name, turn.id);
     return turn;
   }
 
   /** Sends the user's message, which opens a Turn. */
-  function submit(text: string) {
-    send(text, openTurn(text).id);
+  function submit(text: string, agent: TurnAgent) {
+    send(text, openTurn(text, agent).id);
   }
 
   /**
@@ -392,21 +442,23 @@ export function useChatSession({
   async function runCommand({
     command,
     typed,
+    agent,
   }: CommandRun): Promise<NotSent | null> {
     const lastSent = messagesRef.current.findLast(
       ({ role }) => role === "user",
     );
-    const turn = openTurn(typed);
+    const turn = openTurn(typed, agent);
     isRunningCommandRef.current = true;
     const { signal, done } = runningTools.watch(turn.id);
-    // The mode of now: the user can have changed it since they typed this.
-    const { mode } = latestRef.current;
     let isSent = false;
     try {
       const rendered = await command.render(
-        hasBash(mode)
+        hasBash(agent)
           ? {
-              runTool: createGuardedRunTool({ ...toolOptions, mode }),
+              runTool: createGuardedRunTool({
+                ...toolOptions,
+                ...limitsOf(agent),
+              }),
               signal,
               onCommand: setRunningCommand,
             }

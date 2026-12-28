@@ -56,6 +56,10 @@ export function childOf(
   };
 }
 
+/** Whether it is a subagent's that this server can't run, only show. */
+export const isUnknownSubagent = ({ agent }: Session): boolean =>
+  agent !== null && !subagentSchema.safeParse(agent).success;
+
 /** How many more requests a child may make, by what is on record. */
 export async function childRequestsLeft(
   sessionId: string,

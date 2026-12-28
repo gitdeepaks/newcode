@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Checks } from "../checks/result";
+import { validateCodingAgentMessages } from "../client";
 import type { Mode } from "../modes";
 import type { CodingAgentUIMessage } from "../server";
 import { toModelHistory } from "./model-history";
@@ -308,4 +309,100 @@ test("a tool call that never got its result says that it may have run", async ()
       },
     ],
   });
+});
+
+test("the first user message after another agent took over says so", async () => {
+  const usage = {
+    inputTokens: 1,
+    outputTokens: 1,
+    cachedInputTokens: 0,
+    cacheWriteTokens: 0,
+    reasoningTokens: 0,
+    costUsd: 0,
+  };
+  /** A reply, by an agent from a file or by a mode. */
+  const reply = (id: string, agent?: string): CodingAgentUIMessage => ({
+    id,
+    role: "assistant",
+    parts: [{ type: "text", text: "Ok" }],
+    metadata: {
+      usage,
+      contextTokens: 1,
+      compactionId: null,
+      ...(agent === undefined ? {} : { agent }),
+    },
+  });
+  const history = [
+    userMessage("u1", "One"),
+    reply("a1"),
+    userMessage("u2", "Two"),
+    reply("a2", "reviewer"),
+    userMessage("u3", "Three"),
+    reply("a3", "reviewer"),
+    userMessage("u4", "Four"),
+    reply("a4", "writer"),
+    userMessage("u5", "Five"),
+  ];
+  const modes = new Map<string, Mode>(history.map(({ id }) => [id, "plan"]));
+  const notes = async (agent: string | null, messages = history) =>
+    (await toModelHistory(messages, modes, agent)).messages
+      .filter(({ role }) => role === "user")
+      .map(({ content }) =>
+        typeof content === "string" ||
+        content.length === 1 ||
+        content[0]?.type !== "text"
+          ? null
+          : content[0].text,
+      );
+
+  expect(await notes(null)).toEqual([
+    null,
+    expect.stringContaining(
+      'The user switched from Plan mode to the agent "reviewer".',
+    ),
+    null,
+    expect.stringContaining(
+      'The user switched from the agent "reviewer" to the agent "writer".',
+    ),
+    expect.stringContaining(
+      'The user switched from the agent "writer" to Plan mode.',
+    ),
+  ]);
+  // Who is asked now decides only the newest, so the prompt cache holds.
+  expect((await notes("writer")).slice(0, 4)).toEqual(
+    (await notes(null)).slice(0, 4),
+  );
+  expect((await notes("writer")).at(-1)).toBeNull();
+  expect(await notes("reviewer", history.slice(0, 3))).toEqual(
+    (await notes(null)).slice(0, 2),
+  );
+});
+
+test("a report of a subagent we don't know goes on to the model", async () => {
+  const history: CodingAgentUIMessage[] = [
+    userMessage("u1", "Review it"),
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-task",
+          toolCallId: "t1",
+          state: "output-available",
+          input: { agent: "reviewer", description: "Review", prompt: "Go" },
+          output: {
+            agent: "reviewer",
+            outcome: "request_limit",
+            text: "Two bugs.",
+            cut: false,
+            sessionId: "child",
+          },
+        },
+      ],
+    },
+  ];
+  expect(await validateCodingAgentMessages(history)).toEqual(history);
+  const sent = JSON.stringify((await toModelHistory(history)).messages);
+  expect(sent).toContain("The reviewer subagent reached its limit of requests");
+  expect(sent).toContain("Two bugs.");
 });

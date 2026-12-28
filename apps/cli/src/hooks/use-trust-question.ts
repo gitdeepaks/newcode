@@ -1,11 +1,15 @@
-import type { LoadedCommand, TrustAnswer } from "newcode-ai/client";
+import type {
+  LoadedAgent,
+  LoadedCommand,
+  TrustAnswer,
+} from "newcode-ai/client";
 import { createElement, useCallback } from "react";
 import { useDialog } from "../components/dialog";
 import { TrustDialog } from "../components/trust-dialog";
 import { cliOptions } from "../lib/cli-options";
 
-type Ask = (
-  command: LoadedCommand,
+export type AskForTrust = (
+  file: LoadedCommand | LoadedAgent,
   trust: "new" | "changed",
 ) => Promise<TrustAnswer>;
 
@@ -14,15 +18,15 @@ type Ask = (
  * asks: it means "don't ask about commands", and here a stranger writes the
  * prompt (ADR-0020).
  */
-export function useTrustQuestion(): Ask | null {
+export function useTrustQuestion(): AskForTrust | null {
   const { openDialog } = useDialog();
-  const ask = useCallback<Ask>(
-    (command, trust) =>
+  const ask = useCallback<AskForTrust>(
+    (file, trust) =>
       new Promise((resolve) => {
         openDialog({
-          title: "Use this project's command?",
+          title: "Use this project's file?",
           content: createElement(TrustDialog, {
-            command,
+            file,
             trust,
             onAnswer: resolve,
           }),
