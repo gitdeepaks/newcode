@@ -53,7 +53,39 @@ const guardedToolSchema = z.enum(guardedTools);
 const fileInputSchema = z.object({ path: z.string() });
 
 const NO_SANDBOX = "isn't known to only read, and there is no sandbox";
+const UNSURE = {
+  "git-elsewhere":
+    "runs git outside the project's root, and there is no sandbox",
+  "sets-variable":
+    "is in a script that sets a variable, and there is no sandbox",
+};
 const OUTSIDE = "and runs outside newcode's sandbox";
+
+/**
+ * Whether a call runs git commands that only read: those go by the settings of
+ * the repository, which can name programs. Not if a rule allows everything.
+ * For where there is no sandbox.
+ */
+export function readsWithGit(
+  rules: readonly PermissionRule[],
+  place: Place,
+  tool: string,
+  input: unknown,
+): boolean {
+  const parsed = bashInput.safeParse(input);
+  const forAll = rules.findLast(
+    (rule) => rule.tool === "bash" && rule.match === "*",
+  );
+  return (
+    tool === "bash" &&
+    parsed.success &&
+    forAll?.effect !== "allow" &&
+    (assessScript(parsed.data.command, place, { sandboxed: false })?.some(
+      ({ isGit, readsOnly }) => isGit && readsOnly,
+    ) ??
+      false)
+  );
+}
 
 /**
  * What the rules and newcode's own list say about a tool call. The last rule
@@ -279,15 +311,25 @@ function runsOutside(commands: readonly AssessedCommand[]): boolean {
 
 function riskOfCommand(
   rules: readonly PermissionRule[],
-  { text, startsToo, risk, secret, isExact, readsOnly }: AssessedCommand,
+  {
+    text,
+    startsToo,
+    risk,
+    secret,
+    isExact,
+    readsOnly,
+    unsure,
+  }: AssessedCommand,
   sandboxed: boolean,
 ): Risk | null {
   if (risk?.effect === "deny") {
     return risk;
   }
+  const doubt = sandboxed ? null : unsure;
   const rule = rules.findLast(({ effect, match }) =>
     effect === "allow"
-      ? match === "*" || (isExact && matchesCommand(match, text))
+      ? match === "*" ||
+        (isExact && doubt === null && matchesCommand(match, text))
       : [text, ...startsToo].some((each) => matchesCommand(match, each)),
   );
   if (rule?.effect === "allow" || rule?.effect === "deny") {
@@ -299,10 +341,13 @@ function riskOfCommand(
       ? own
       : { ...secret, ...own, reason: `${own.reason}, and ${secret.reason}` };
   }
-  return (
-    secret ??
-    (sandboxed || readsOnly ? null : { effect: "ask", reason: NO_SANDBOX })
-  );
+  if (secret !== null || sandboxed) {
+    return secret;
+  }
+  if (!readsOnly) {
+    return { effect: "ask", reason: NO_SANDBOX };
+  }
+  return doubt === null ? null : { effect: "ask", reason: UNSURE[doubt] };
 }
 
 function riskOfRule(effect: PermissionRule["effect"]): Risk | null {
