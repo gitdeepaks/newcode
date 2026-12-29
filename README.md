@@ -43,7 +43,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.3/install.sh | NEWCODE_VERSION=v0.7.3 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.4/install.sh | NEWCODE_VERSION=v0.7.4 sh
 ```
 
 ## Getting Started
@@ -220,7 +220,7 @@ On macOS, the agent's commands and the Checks run in a sandbox that the system e
 
 When the sandbox stops something the task needs, the agent asks you to run that command outside it. The agent commits and pushes with tools of their own, `git_commit` and `git_push`, which run git outside the sandbox, so signed commits and SSH remotes work, and run the project's hooks inside it. They never amend or force, and a push is asked about as before. A fetch over SSH has to ask to leave.
 
-It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
+It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read, and before git runs outside the project's root. With or without one, it asks once before git starts a program that the project's own git settings name, such as a filter of `git-crypt`, outside the sandbox. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 
 - `/permissions` shows what you allowed and takes it back.
 - `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder or reading `.env`, and no command leaves the sandbox.

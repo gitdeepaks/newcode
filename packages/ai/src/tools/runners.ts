@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import { describeChange } from "../edits/file-diff";
+import { readOnlyGit } from "../git/read-only-git";
 import { createSecretCheck } from "../sandbox/hidden-files";
 import { resolveWithinWorkspace } from "../workspace";
 import { assertSeen } from "./assert-seen";
@@ -588,10 +589,6 @@ export async function gitDiff(
     ? resolveWithinWorkspace(workspaceRoot, input.path)
     : null;
   const args = [
-    // `git diff` has its own switch for not writing the index: see `runGit`.
-    "-c",
-    "diff.autoRefreshIndex=false",
-    "diff",
     "--find-renames",
     // Never a submodule's files, which aren't in the list below.
     "--submodule=short",
@@ -602,6 +599,7 @@ export async function gitDiff(
   const [{ stdout: top }, { stdout: changed }] = await Promise.all([
     runGit(workspaceRoot, ["rev-parse", "--show-toplevel"]),
     runGit(workspaceRoot, [
+      "diff",
       ...args,
       "--name-status",
       "--no-relative",
@@ -622,6 +620,7 @@ export async function gitDiff(
   );
 
   const { stdout } = await runGit(workspaceRoot, [
+    "diff",
     ...args,
     "--",
     scope,
@@ -657,16 +656,14 @@ function capGitDiffBytes(diff: string): GitDiffOutput {
 // Spawns that can run git name `process.env`, which is what they would get
 // anyway, so that tests can take git's variables out of it: the default is the
 // environment this process started with (see `scripts/test-preload.ts`).
-//
-// Only for commands that read. Git may still write what it learned to the
-// index, which would get in the way of a commit at the same moment: not here.
 async function runGit(
   workspaceRoot: string,
-  args: string[],
+  args: Parameters<typeof readOnlyGit>[1],
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  const proc = Bun.spawn(["git", ...args], {
+  const { argv, env } = await readOnlyGit(workspaceRoot, args);
+  const proc = Bun.spawn(argv, {
     cwd: workspaceRoot,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    env,
     stdout: "pipe",
     stderr: "pipe",
   });

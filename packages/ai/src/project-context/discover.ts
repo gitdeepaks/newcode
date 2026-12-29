@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { homedir, platform, release } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { readOnlyGit } from "../git/read-only-git";
 import { isHiddenFile } from "../sandbox/hidden-files";
 import { gitStatus } from "../tools/runners";
 import {
@@ -243,16 +244,18 @@ async function describeGit(
 /** Paths git tracks or would track (ignored files left out). */
 async function listTracked(workspaceRoot: string): Promise<string[] | null> {
   try {
-    const proc = Bun.spawn(
-      ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
-      {
-        cwd: workspaceRoot,
-        // Not the default, so that tests can change it: see `runGit`.
-        env: process.env,
-        stdout: "pipe",
-        stderr: "ignore",
-      },
-    );
+    const { argv, env } = await readOnlyGit(workspaceRoot, [
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+    ]);
+    const proc = Bun.spawn(argv, {
+      cwd: workspaceRoot,
+      env,
+      stdout: "pipe",
+      stderr: "ignore",
+    });
     const [stdout, exitCode] = await Promise.all([
       new Response(proc.stdout).text(),
       proc.exited,
