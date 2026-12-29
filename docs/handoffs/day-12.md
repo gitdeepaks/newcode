@@ -8,18 +8,19 @@ interfaces, the attacks and what differs from the plan ("Built in PR …") are i
 
 ## State
 
-PR 1 (#85) and the first secrets PR (#87) are merged. **Everything else is
-built, reviewed and only on this computer: nothing is pushed.** Each branch is
-on top of the one before.
+PR 1 (#85) and the first secrets PR (#87) are merged and released in `v0.7.4`
+(2026-12-29), with a fix for git and the project's settings (#88). **The rest is
+built, reviewed and open as PRs, none of them merged.** Each branch has `master`
+with #88 in it and is on top of the one before; merge them in order.
 
-| | Branch | Head | Tests |
+| | Branch | PR | Tests |
 | --- | --- | --- | --- |
-| Fix | `fix/linked-commands-folder` | `8e868eb` | |
-| Fix | `fix/ask-before-bash-reads-secrets` | `c911dbf` | |
-| PR 2 | `feat/project-command-files` | `20e0f9a` | |
-| PR 3 | `feat/command-output` | `c4f7c8b` | 2148 |
-| PR 4 | `feat/main-agents-from-files` | `9492b09` | 2338 |
-| PR 5 | `feat/subagents-from-files` | this branch | 2384 |
+| Fix | `fix/linked-commands-folder` | #89 | 2169 |
+| Fix | `fix/ask-before-bash-reads-secrets` | #90 | 2285 |
+| PR 2 | `feat/project-command-files` | #91 | 2371 |
+| PR 3 | `feat/command-output` | #92 | 2399 |
+| PR 4 | `feat/main-agents-from-files` | #93 | 2589 |
+| PR 5 | `feat/subagents-from-files` | a draft, until its migration may run | 2635 |
 
 Both fixes are merged into PR 2's branch, which starts from the first one.
 
@@ -30,9 +31,9 @@ so nothing was spent.
 
 ## What has to happen, in this order
 
-1. **Railway's PR environments use production's database and keys** (issue #86).
-   No push before the user writes that they are off.
-2. Push the two fixes and PRs 2 to 4, open the PRs, merge in order.
+1. ✅ Railway's PR environments, which would use production's database and keys
+   (issue #86), are off since 2026-12-29. Opening a PR makes none.
+2. Merge the two fixes and PRs 2 to 4, in order. Each merge redeploys the server.
 3. **PR 4's server has to be live on Railway before the release with PR 4 is
    published.** The user says when. The notes are in `docs/releases/next.md`,
    but **that file on this branch already has PR 5's lines**: take it from
