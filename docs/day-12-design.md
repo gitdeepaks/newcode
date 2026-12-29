@@ -243,7 +243,7 @@ A Session with a custom Subagent can be saved only once PR 5's server runs. So:
 2. **That CLI is released**, and the installed release opens such a Session in a test, before PR 5 is merged. Merging PR 5 deploys the server.
 3. PR 5's release notes say that Sessions with a custom Subagent need the release with PR 4 or newer.
 
-What a user on `v0.7.3` or older sees, tried on 2026-12-27 with a stored Session: the chat stays empty and says "opening…", Enter does nothing, and the terminal library's console panel opens over the screen, without a message that helps. Esc goes back to the home screen, where the panel stays. Nothing is lost: the Session opens after an update. It happens only to someone who uses a newer CLI on one computer and an older one on another, since only a newer CLI can make such a Session.
+What a user on `v0.7.4` or older sees, tried with `v0.7.3` on 2026-12-27 with a stored Session: the chat stays empty and says "opening…", Enter does nothing, and the terminal library's console panel opens over the screen, without a message that helps. Esc goes back to the home screen, where the panel stays. Nothing is lost: the Session opens after an update. It happens only to someone who uses a newer CLI on one computer and an older one on another, since only a newer CLI can make such a Session.
 
 Not today: positional arguments (`$1`), folders inside `agents/`, reading `.claude/` or `.opencode/` files, custom Subagents in parallel, limits that ask.
 
