@@ -494,7 +494,11 @@ describe("what the user set up is never asked about", () => {
     await readAll(bash);
     expect(asked).toEqual([]);
     git(root, "config", "--unset", "core.fsmonitor");
-    git(root, "fsmonitor--daemon", "stop");
+    // Where git has one of its own, it was started; on Linux it may not.
+    Bun.spawnSync(["git", "fsmonitor--daemon", "stop"], {
+      cwd: root,
+      env: { ...withoutGitEnv(), HOME: home },
+    });
   });
 
   test("a project that uses Husky", async () => {
