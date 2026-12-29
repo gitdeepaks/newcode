@@ -9,7 +9,8 @@ import { router } from "../routes/router";
  * by one. Each waits for the screen to show `until`, and no longer to show
  * `gone`. Then it waits for a text field to take input, types `input` and
  * presses enter; an empty `input` only presses it, at once. `enters` presses it
- * that many times, with no render between. `typeAhead` is
+ * that many times, with no render between, and `thenKey` right after it in the same
+ * tick, so that nothing the enter started can be done by then. `typeAhead` is
  * typed at once, whether or not a field takes it. `typeOn` is typed key by key,
  * without a pause, while a chat opens. `keys` are pressed instead, one after
  * the other, `click` is a text to click on, `quit` closes the app as Ctrl+C does, and `crash` ends
@@ -42,6 +43,7 @@ const { prompt, steps } = z
         until: z.string(),
         input: z.string().optional(),
         enters: z.number().optional(),
+        thenKey: keySchema.exclude(["hold ctrl+d"]).optional(),
         typeAhead: z.string().optional(),
         typeOn: z.string().optional(),
         gone: z.string().optional(),
@@ -140,28 +142,31 @@ async function press(key: z.infer<typeof keySchema>) {
     // It does nothing while a turn runs either.
     await waitForTextField();
   }
-  act(() => {
-    switch (key) {
-      case "up":
-      case "down":
-      case "left":
-      case "right":
-        return screen.mockInput.pressArrow(key);
-      case "enter":
-        return screen.mockInput.pressEnter();
-      case "escape":
-        return screen.mockInput.pressEscape();
-      case "delete":
-        return screen.mockInput.pressBackspace();
-      case "tab":
-        return screen.mockInput.pressTab();
-      case "ctrl+o":
-        return screen.mockInput.pressKey("o", { ctrl: true });
-      case "ctrl+d":
-        return screen.mockInput.pressKey("d", { ctrl: true });
-    }
-  });
+  act(() => sendKey(key));
   await act(() => Bun.sleep(100));
+}
+
+/** At once: the app has handled it when this returns. */
+function sendKey(key: Exclude<z.infer<typeof keySchema>, "hold ctrl+d">) {
+  switch (key) {
+    case "up":
+    case "down":
+    case "left":
+    case "right":
+      return screen.mockInput.pressArrow(key);
+    case "enter":
+      return screen.mockInput.pressEnter();
+    case "escape":
+      return screen.mockInput.pressEscape();
+    case "delete":
+      return screen.mockInput.pressBackspace();
+    case "tab":
+      return screen.mockInput.pressTab();
+    case "ctrl+o":
+      return screen.mockInput.pressKey("o", { ctrl: true });
+    case "ctrl+d":
+      return screen.mockInput.pressKey("d", { ctrl: true });
+  }
 }
 
 /** As a terminal sends a held key: once, and after a wait again and again. */
@@ -181,6 +186,7 @@ for (const step of steps) {
     until,
     input,
     enters = 1,
+    thenKey,
     typeAhead,
     typeOn,
     gone,
@@ -213,6 +219,9 @@ for (const step of steps) {
     await act(async () => {
       for (let count = 0; count < enters; count += 1) {
         screen.mockInput.pressEnter();
+      }
+      if (thenKey !== undefined) {
+        sendKey(thenKey);
       }
     });
   }

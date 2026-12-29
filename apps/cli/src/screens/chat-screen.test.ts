@@ -121,6 +121,7 @@ type Step = {
   until: string;
   input?: string;
   enters?: number;
+  thenKey?: "tab";
   typeAhead?: string;
   typeOn?: string;
   gone?: string;
@@ -3930,6 +3931,38 @@ describe("subagents from files (ADR-0020)", () => {
     expect(output).toContain("Looked");
     expect(exitCode).toBe(0);
     expect(chatRequests.map(listedIn)).toEqual([[], []]);
+  }, 30_000);
+
+  test("Tab right after Enter counts for the next message, not for this one", async () => {
+    await mkdir(join(sandbox, "home/newcode/agents"), { recursive: true });
+    // The user's own, so nothing is asked. Tab goes from Plan to beaver.
+    for (const [name, tool] of [
+      ["beaver", "edit_file"],
+      ["okapi", "read_file"],
+    ]) {
+      await Bun.write(
+        join(sandbox, `home/newcode/agents/${name}.md`),
+        `---\ndescription: Zebra reviews\ntools: [${tool}]\n---\nLook.\n`,
+      );
+    }
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready", "first"), says("Looked", "second")],
+      steps: [
+        { until: "Ready", keys: ["tab"] },
+        // The Tab comes while the agent files are read for the @.
+        { until: "Plan ·", input: "Ask @okapi now", thenKey: "tab" },
+        { until: "Looked" },
+        { until: "beaver ·" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(2);
+    expect(JSON.parse(chatRequests[1] ?? "null")).toMatchObject({
+      mode: "plan",
+      subagents: [OKAPI],
+    });
+    expect(sentAgent(chatRequests[1])).toBeUndefined();
   }, 30_000);
 
   test("one that a command names is judged by the mode it is sent in", async () => {
