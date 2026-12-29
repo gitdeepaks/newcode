@@ -67,7 +67,7 @@ A script goes out only if all of it needs to or only reads. Otherwise a yes to t
 **Without a sandbox, newcode says so and asks more.** On Windows, on Linux for now, or with the setting off:
 
 - every Session starts with a warning that commands aren't held, and why, and the status line says "no sandbox";
-- the CLI asks before every command that isn't known to only read, not only before destructive ones. ADR-0016 measured that as about 0.65 questions per eval run, against 0.04. What only reads is a short list (`reads-only.ts`) of commands without a variable, a substitution or a file to write; the rest is asked about.
+- the CLI asks before every command that isn't known to only read, not only before destructive ones. ADR-0016 measured that as about 0.65 questions per eval run, against 0.04. What only reads is a short list (`reads-only.ts`) of commands without a variable, a substitution or a file to write; the rest is asked about. Git also needs the script to stay in the project's root: in any other folder it goes by the settings of the repository there. So newcode asks as soon as a script with git has a `cd` to anywhere else, also where it would do no harm (`cd packages/ai && git status`).
 
 **One module with a small interface:** `createSandbox({ workspace, enabled, cacheDir, ownDirs })` gives a sandbox that wraps a command's arguments and variables, or says why there is none. `bash` and `runCommand` (Checks) go through it, and so do the evals. macOS is the one adapter so far.
 
@@ -78,7 +78,7 @@ A script goes out only if all of it needs to or only reads. Otherwise a yes to t
 - `git_commit` takes a message, and optionally the files to stage or "all tracked changes". It can't amend.
 - `git_push` takes a remote, a branch and whether to set the upstream. It can't force.
 
-Each runs git itself outside the sandbox, so signing and SSH work as the user set them up. The project's hooks are another matter: the agent can change them (`.husky/pre-commit` is in the Workspace), so they run **inside** the sandbox first (`git hook run`), and git runs with no hooks of its own (`core.hooksPath` set to an empty folder). A hook that fails stops the commit or push, as it would in a terminal. Hooks after the fact (`post-commit`) run inside too.
+Each runs git itself outside the sandbox, so signing and SSH work as the user set them up. The project's hooks are another matter: the agent can change them (`.husky/pre-commit` is in the Workspace), so they run **inside** the sandbox first (`git hook run`), and git runs with no hooks of its own (`core.hooksPath` set to an empty folder), `git add` included. A hook that fails stops the commit or push, as it would in a terminal. Hooks after the fact (`post-commit`) run inside too.
 
 Git outside could commit, and then push, what the sandbox hides. So `git_commit` never stages a file the sandbox hides (`.env*` but templates, and keys outside `node_modules` and `site-packages`; one list, `sandbox/hidden-files.ts`, for both). It says which it left out. If one is already staged, or a hook staged one, it refuses and tells the model to ask the user, naming it. A push sends only commits, so a hidden file can reach it only in a commit the user made.
 
@@ -86,7 +86,13 @@ Git outside must not read what the sandbox could have changed in its place. The 
 
 They are under the same permission rules as `bash`: a call is judged as the command it stands for (`git commit -m …`, `git push origin main`). So a push is asked about, and a rule for `git push *` counts for both. Under `--yolo` they run without a question: they aren't a command leaving the sandbox, only git with these arguments.
 
-When `git commit` or `git push` fails in `bash` in the sandbox, the model is told to use the tool. Without a sandbox they run git as it is, hooks included.
+When `git commit` or `git push` fails in `bash` in the sandbox, the model is told to use the tool. Without a sandbox they run git as it is, hooks included, but for the file monitor (see below).
+
+### newcode's own git commands
+
+`git_status`, `git_diff`, `/undo` and the look at the project when newcode starts run git outside the sandbox and without a question. So whatever the repository's settings say, git does only what it was asked to (`packages/ai/src/git/read-only-git.ts`). For `git_status` and `git_diff`, the filters in the user's own settings still run, or files under Git LFS would look changed; `/undo` uses none, as it keeps files as they are. Two things look different for it: in a repository whose own settings define a filter, as `git-crypt` and `git lfs install --local` do, a file that was only touched can show as changed; and changes inside a submodule show once they are committed there.
+
+`git_commit` uses no file monitor, and in the sandbox refuses when nothing is staged. It keeps the repository's filters and signing program: without them it would commit something else than `git commit` does.
 
 ### Linux
 

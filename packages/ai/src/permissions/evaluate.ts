@@ -52,6 +52,8 @@ const guardedToolSchema = z.enum(guardedTools);
 const fileInputSchema = z.object({ path: z.string() });
 
 const NO_SANDBOX = "isn't known to only read, and there is no sandbox";
+const GIT_ELSEWHERE =
+  "runs git outside the project's root, and there is no sandbox";
 const OUTSIDE = "and runs outside newcode's sandbox";
 
 /**
@@ -272,23 +274,36 @@ function runsOutside(commands: readonly AssessedCommand[]): boolean {
 
 function riskOfCommand(
   rules: readonly PermissionRule[],
-  { text, startsToo, risk, isExact, readsOnly }: AssessedCommand,
+  {
+    text,
+    startsToo,
+    risk,
+    isExact,
+    readsOnly,
+    isGitElsewhere,
+  }: AssessedCommand,
   sandboxed: boolean,
 ): Risk | null {
   if (risk?.effect === "deny") {
     return risk;
   }
+  const asksForFolder = isGitElsewhere && !sandboxed;
   const rule = rules.findLast(({ effect, match }) =>
     effect === "allow"
-      ? match === "*" || (isExact && matchesCommand(match, text))
+      ? match === "*" ||
+        (isExact && !asksForFolder && matchesCommand(match, text))
       : [text, ...startsToo].some((each) => matchesCommand(match, each)),
   );
   if (rule !== undefined) {
     return riskOfRule(rule.effect);
   }
-  return risk === null && !sandboxed && !readsOnly
-    ? { effect: "ask", reason: NO_SANDBOX }
-    : risk;
+  if (risk !== null || sandboxed) {
+    return risk;
+  }
+  if (!readsOnly) {
+    return { effect: "ask", reason: NO_SANDBOX };
+  }
+  return asksForFolder ? { effect: "ask", reason: GIT_ELSEWHERE } : null;
 }
 
 function riskOfRule(effect: PermissionRule["effect"]): Risk | null {

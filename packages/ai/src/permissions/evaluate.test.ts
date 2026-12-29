@@ -491,6 +491,11 @@ describe("without a sandbox (ADR-0017)", () => {
     "find . -exec touch {} +",
     "git -c core.pager=x log",
     "git log --output=x",
+    // Git takes the start of an option's name for all of it.
+    "git grep --open=less a",
+    "git grep --open-files-in-pager=less a",
+    "git grep -nOless a",
+    "git diff --ext",
     "ls $DIR",
     "cat $(echo a)",
     "A=1 ls",
@@ -501,6 +506,120 @@ describe("without a sandbox (ADR-0017)", () => {
     "uniq a b",
   ])("the rest is asked about: %s", (command) => {
     expect(unsandboxed(command).effect).toBe("ask");
+  });
+
+  describe("git runs only in the project's root", () => {
+    // In another folder, git goes by the settings of the repository there.
+    let nested: string;
+
+    beforeAll(async () => {
+      nested = path.join(place.root, "nested");
+      await mkdir(path.join(nested, "own", ".git"), { recursive: true });
+      // What git takes for a repository without a `.git` folder.
+      const bare = path.join(nested, "bare");
+      await mkdir(path.join(bare, "objects"), { recursive: true });
+      await mkdir(path.join(bare, "refs"));
+      await writeFile(path.join(bare, "HEAD"), "ref: refs/heads/main\n");
+      await writeFile(path.join(bare, "config"), "[core]\n");
+      await mkdir(path.join(nested, "pointer"));
+      await writeFile(path.join(nested, "pointer", ".git"), "gitdir: ../bare");
+      await symlink(path.join(nested, "own"), path.join(place.root, "to-own"));
+      await symlink(place.root, path.join(nested, "to-root"));
+      await symlink("../../src", path.join(nested, "own", "to-src"));
+      await mkdir(path.join(sandbox, "home", "other"));
+    });
+
+    test.each([
+      "cd nested/own && git status",
+      "cd nested/bare && git log --oneline -5",
+      "cd nested/pointer && git diff",
+      "cd to-own && git status",
+      "cd nested/own; git status",
+      "cd nested/own\ngit status",
+      "cd nested && cd own && git status",
+      "cd -P to-own && git status",
+      "(cd nested/own && git status)",
+      "(cd nested/own; ls; (git status))",
+      "{ cd nested/own; }; git status",
+      "ls | (cd nested/own && git status)",
+      "cd nested/own && ls | head && git status | head",
+      "if cd nested/own; then git status; fi",
+      "for a in 1 2; do git status; cd nested/own; done",
+      "cd nested/own || git status; git status",
+      "cd ~/other && git status",
+      "cd .. && git status",
+      "cd / && git status",
+      "cd && git status",
+      "cd nested/own && cd - && git status",
+      // By the names it was given, bash is somewhere else than by the links.
+      "cd nested/own/to-src && cd .. && git status",
+      "cd nested/own/to-src; cd ..; git status",
+      "cd ~/code/repo/nested/own/to-src/.. && git status",
+      "cd -P nested/own/to-s*/.. && git status",
+      // The second one fails, so bash stays where it was.
+      "cd nested/own; cd ../../nope/..; git status",
+      "cd nested/own; cd ../../src/nope/../..; git status",
+      "cd nested/own; cd ../.. extra; git status",
+      "cd nested/own; cd() { true; }; cd ../..; git status",
+      "f() { cd nested/own; }; git status",
+      // Known to be fine, but not worth rules of their own.
+      "cd src && git status",
+      "cd src && cd .. && git status",
+      "(cd nested/own && ls); git status",
+      "git status && cd nested/own && ls",
+    ])("asks: %s", (command) => {
+      expect(reasons(command)).toEqual(
+        expect.arrayContaining([
+          "runs git outside the project's root, and there is no sandbox",
+        ]),
+      );
+    });
+
+    test("asks about pushd too", () => {
+      const command = "pushd nested/own && git status && popd";
+      expect(reasons(command)).toContain(
+        "runs git outside the project's root, and there is no sandbox",
+      );
+    });
+
+    test.each([
+      "git status",
+      "cd . && git status",
+      "cd nested/to-root && git log",
+      "cd nested/to-root; cd .; git status",
+      "(cd . && git status); git diff",
+    ])("doesn't ask in the root: %s", (command) => {
+      expect(unsandboxed(command)).toEqual({ effect: "allow" });
+    });
+
+    test("doesn't ask in the root by its full path", () => {
+      expect(unsandboxed(`cd ${place.root} && git status`)).toEqual({
+        effect: "allow",
+      });
+    });
+
+    test("a rule for git status holds in the root only", () => {
+      const rules = [rule("allow", "git status *")];
+      expect(unsandboxed("git status", rules).effect).toBe("allow");
+      expect(unsandboxed("cd nested/own && git status -s", rules).effect).toBe(
+        "ask",
+      );
+      expect(
+        unsandboxed("cd nested/own/to-src; cd ..; git status", rules).effect,
+      ).toBe("ask");
+      expect(
+        unsandboxed("cd nested/own && git status", [rule("allow", "*")]),
+      ).toEqual({ effect: "allow" });
+    });
+
+    test("with a sandbox, nothing changes", () => {
+      expect(evaluate("cd nested/own && git status")).toEqual({
+        effect: "allow",
+      });
+      expect(evaluate("cd nested/own && git status && git push")).toMatchObject(
+        { effect: "ask", outside: true },
+      );
+    });
   });
 
   test("with a reason that says why", () => {

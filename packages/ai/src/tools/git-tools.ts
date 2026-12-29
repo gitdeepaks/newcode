@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { NO_HOOKS, NO_MONITOR } from "../git/read-only-git";
 import { shellEnv } from "../permissions/shell-env";
 import { isHiddenFile } from "../sandbox/hidden-files";
 import type { Sandbox } from "../sandbox/sandbox";
@@ -25,8 +26,6 @@ import {
 /** Hooks get as long as Checks; a push can take a while to send. */
 const TIMEOUT_MS = 10 * 60_000;
 const OUTPUT_MAX_BYTES = 64 * 1024;
-/** git looks for its hooks in a folder that can't exist. */
-const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
 const NO_COMMIT = "0".repeat(40);
 
 /**
@@ -138,7 +137,14 @@ export async function gitCommit(
   if (message === null) {
     return log.failed("The commit message file was replaced; not committed.");
   }
-  if (!log.add(await git.outside([...NO_HOOKS, "commit", "-m", message]))) {
+  // Git would describe everything that isn't staged instead, for which it
+  // goes into submodules.
+  if (!(await git.hasSomethingToCommit())) {
+    return log.failed(
+      "Nothing is staged, so there is nothing to commit. Name the files to commit, or set `all`.",
+    );
+  }
+  if (!log.add(await git.outside(["commit", "-m", message]))) {
     return log.failed();
   }
   // As in git, a post-commit hook can't undo the commit.
@@ -200,9 +206,7 @@ export async function gitPush(
   } finally {
     await rm(stdin, { force: true });
   }
-  return log.add(await git.outside([...NO_HOOKS, ...push]))
-    ? log.done()
-    : log.failed();
+  return log.add(await git.outside(push)) ? log.done() : log.failed();
 }
 
 /** Why not to commit, when a file the sandbox hides is staged. */
@@ -252,8 +256,12 @@ function startGit(
   // Git never waits for a password nobody can type.
   const env = { ...shellEnv(passEnv), GIT_TERMINAL_PROMPT: "0" };
 
+  // With a sandbox, hooks run inside it, through `hook`: other git commands
+  // than `commit` and `push` have hooks too.
+  const settings = [...NO_MONITOR, ...(sandbox?.isOn ? NO_HOOKS : [])];
+
   function outside(args: string[]): Promise<Ran> {
-    return run(["git", ...args], env, workspaceRoot);
+    return run(["git", ...settings, ...args], env, workspaceRoot);
   }
 
   return {
@@ -312,6 +320,23 @@ function startGit(
         "-z",
       ]);
       return ran.ok ? names(ran.stdout) : [];
+    },
+    /** Something staged, or a merge, which may change nothing. */
+    async hasSomethingToCommit(): Promise<boolean> {
+      const isMerge = await outside([
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "MERGE_HEAD",
+      ]);
+      const isSame = await outside([
+        "diff",
+        "--cached",
+        "--quiet",
+        "--ignore-submodules=dirty",
+        "--no-ext-diff",
+      ]);
+      return isMerge.ok || !isSame.ok;
     },
     async head(): Promise<string | null> {
       const ran = await outside(["rev-parse", "HEAD"]);

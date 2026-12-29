@@ -1,0 +1,136 @@
+/**
+ * For the git commands that newcode runs by itself, outside the sandbox and
+ * without a question: whatever the repository's own settings say, git does
+ * what it was asked to and no more (ADR-0017).
+ */
+
+/** Only there to make git faster. */
+export const NO_MONITOR = ["-c", "core.fsmonitor=false"];
+/** Git looks for its hooks in a folder that can't exist. */
+export const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
+
+/** For every command. One that compares files needs `readOnlyGit`. */
+export const QUIET_GIT = {
+  args: [...NO_MONITOR, ...NO_HOOKS, "-c", "log.showSignature=false"],
+  /** What a repository is missing isn't fetched. */
+  env: {
+    GIT_NO_LAZY_FETCH: "1",
+    // The same for git before 2.45, which doesn't know the other.
+    GIT_ALLOW_PROTOCOL: "none",
+  },
+};
+
+/** A git command that only reads, with the options that keep it so. */
+export async function readOnlyGit(
+  cwd: string,
+  [command, ...args]: readonly [
+    "branch" | "diff" | "ls-files" | "rev-parse" | "status",
+    ...string[],
+  ],
+): Promise<{ argv: string[]; env: NodeJS.ProcessEnv }> {
+  const comparesFiles = command === "status" || command === "diff";
+  return {
+    argv: [
+      "git",
+      ...QUIET_GIT.args,
+      ...(comparesFiles ? await withoutItsFilters(cwd) : []),
+      // `git diff` has its own switch for not writing the index.
+      ...(command === "diff" ? ["-c", "diff.autoRefreshIndex=false"] : []),
+      command,
+      // In a submodule, git goes by the settings there: only its commit is
+      // looked at.
+      ...(comparesFiles ? ["--ignore-submodules=dirty"] : []),
+      ...(command === "diff" ? ["--no-ext-diff", "--no-textconv"] : []),
+      ...args,
+    ],
+    env: {
+      ...process.env,
+      ...QUIET_GIT.env,
+      // Git may still write what it learned to the index, which would get in
+      // the way of a commit at the same moment.
+      GIT_OPTIONAL_LOCKS: "0",
+    },
+  };
+}
+
+/**
+ * Options that turn off the filters in the repository's settings, which files
+ * go through before git compares them. Those in the user's own settings still
+ * run, such as Git LFS: without them, files look changed that aren't.
+ */
+async function withoutItsFilters(cwd: string): Promise<string[]> {
+  const settings = await readSettings(cwd);
+  const usersOwn = new Map(
+    settings
+      .filter(({ isUsers }) => isUsers)
+      .map(({ name, value }) => [name, value]),
+  );
+  const programs = new Map<string, string>();
+  for (const { name, value, isUsers } of settings) {
+    if (isUsers) {
+      continue;
+    }
+    // Git LFS reads settings in its own way: when in doubt, it is off.
+    if (/lfs\.extension\./i.test(`${name}\n${value}`)) {
+      programs.set("filter.lfs.clean", "");
+      programs.set("filter.lfs.process", "");
+    }
+    if (/^filter\..*\.(?:clean|process)$/s.test(name) && !programs.has(name)) {
+      if (!/^[ -<>-~]+$/.test(name)) {
+        throw new Error(
+          "The repository's settings have a filter with a name that newcode can't pass on to git.",
+        );
+      }
+      programs.set(name, usersOwn.get(name) ?? "");
+    }
+  }
+  return [...programs].flatMap(([name, value]) => [
+    "-c",
+    `${name}=${value}`,
+    // Otherwise git stops where a filter is off.
+    "-c",
+    `${name.slice(0, name.lastIndexOf("."))}.required=false`,
+  ]);
+}
+
+type Setting = {
+  /** Bytes that aren't ASCII are kept apart, as Latin-1. */
+  name: string;
+  value: string;
+  /** From the user's or the computer's settings, not the repository's. */
+  isUsers: boolean;
+};
+
+/** All of git's settings here; of two by one name, the later one counts. */
+async function readSettings(cwd: string): Promise<Setting[]> {
+  const proc = Bun.spawn(["git", "config", "--list", "--show-scope", "-z"], {
+    cwd,
+    env: { ...process.env, LC_ALL: "C" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).arrayBuffer(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(stderr.trim() || `git exited with code ${exitCode}`);
+  }
+  const fields = Buffer.from(stdout).toString("latin1").split("\0");
+  const settings: Setting[] = [];
+  while (fields.length > 1) {
+    const [scope = "", setting = ""] = fields.splice(0, 2);
+    const end = setting.indexOf("\n");
+    settings.push({
+      name: end === -1 ? setting : setting.slice(0, end),
+      // Without a value it means true.
+      value:
+        end === -1
+          ? "true"
+          : Buffer.from(setting.slice(end + 1), "latin1").toString("utf8"),
+      isUsers: /^(?:system|global|command)$/.test(scope),
+    });
+  }
+  return settings;
+}

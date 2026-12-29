@@ -68,9 +68,27 @@ const GIT_READERS = new Set([
   "status",
 ]);
 
-/** Options that write a file or start a program, also for git. */
-const WRITES_OR_STARTS =
-  /^(?:--output|--ext-diff|--open-files-in-pager|-O|--textconv)/;
+/** Options of git's that write a file or start a program. */
+const GIT_WRITES_OR_STARTS = [
+  "--output",
+  "--output-directory",
+  "--ext-diff",
+  "--open-files-in-pager",
+  "--textconv",
+];
+
+function writesOrStarts(command: string, arg: string): boolean {
+  if (arg.startsWith("--")) {
+    // Git also takes the start of a name, if no other option has it.
+    const [name = ""] = arg.split("=");
+    return (
+      name.length > 2 &&
+      GIT_WRITES_OR_STARTS.some((option) => option.startsWith(name))
+    );
+  }
+  // `-O` opens what `git grep` finds, also as in `-nOless`.
+  return command === "grep" ? /^-[^-]*O/.test(arg) : arg.startsWith("-O");
+}
 
 /**
  * Whether a command with these words only reads: they must be all of it,
@@ -86,7 +104,7 @@ export function onlyReads(words: readonly string[]): boolean {
     return (
       command !== undefined &&
       GIT_READERS.has(command) &&
-      !rest.some((arg) => WRITES_OR_STARTS.test(arg))
+      !rest.some((arg) => writesOrStarts(command, arg))
     );
   }
   // `uniq in out` writes to `out`.

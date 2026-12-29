@@ -61,6 +61,11 @@ export type AssessedCommand = {
    * starts no other command. See `reads-only.ts`.
    */
   readsOnly: boolean;
+  /**
+   * Git in a script that may leave the Workspace's root: in another folder it
+   * goes by the settings of whatever repository it finds.
+   */
+  isGitElsewhere: boolean;
 };
 
 const MAX_DEPTH = 10;
@@ -170,8 +175,30 @@ const isCertain = (other: ShellCommand, command: ShellCommand) =>
   other.readsFrom.length === 0 &&
   isAround(other, command);
 
+/**
+ * Whether a `cd` surely leaves the script in the root, if it was there. The
+ * folders it is followed to aren't enough: by the names it was given, bash
+ * can be somewhere else after `..`, and a `cd` that fails moves nothing.
+ */
+function goesToRoot(
+  [name, ...args]: Args,
+  folders: readonly (string | null)[],
+  { root }: Context,
+): boolean {
+  return (
+    name?.text === "cd" &&
+    args.length === 1 &&
+    args.every(
+      ({ text, isFixed, isPattern }) =>
+        isFixed && !isPattern && !text.split("/").includes(".."),
+    ) &&
+    folders.every((folder) => folder === root)
+  );
+}
+
 function assessAll(read: readonly ShellCommand[], context: Context) {
   const whereabouts = trackFolders(context);
+  let mayLeaveRoot = false;
   const commands = read.flatMap((command, index): AssessedCommand[] => {
     const seen = nothingSeen();
     const { input, isInputFixed, words } = command;
@@ -228,13 +255,18 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
       whereabouts.move(command, seen.goesTo, here);
     }
     const text = printCommand(command);
+    const isInRoot = here.folders.every((folder) => folder === context.root);
+    mayLeaveRoot ||=
+      !isInRoot ||
+      (seen.goesTo !== null &&
+        !goesToRoot(command.words, seen.goesTo, context));
     return [
       {
         text,
         startsToo: seen.startsToo,
         risk,
         isExact:
-          here.folders.every((folder) => folder === context.root) &&
+          isInRoot &&
           !command.isFed &&
           !seen.isOpen &&
           input === null &&
@@ -255,11 +287,15 @@ function assessAll(read: readonly ShellCommand[], context: Context) {
           ) &&
           command.words.every(({ isFixed }) => isFixed) &&
           onlyReads(command.words.map(({ text }) => text)),
+        isGitElsewhere: command.words[0]?.text === "git",
       },
     ];
   });
   return {
-    commands,
+    commands: commands.map((command) => ({
+      ...command,
+      isGitElsewhere: command.isGitElsewhere && mayLeaveRoot,
+    })),
     goesTo: whereabouts.end(),
     everywhere: whereabouts.everywhere(),
   };
