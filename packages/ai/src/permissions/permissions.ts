@@ -1,13 +1,20 @@
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { definitionPlaces } from "../definitions/definition-places";
+import { plainLine } from "../definitions/plain-line";
+import {
+  type ProgramSetting,
+  repositoryPrograms,
+} from "../git/repository-programs";
 import type { SubagentName } from "../subagents/registry";
+import { commandOfGitTool } from "../tools/git-tools";
 import { bashInput } from "../tools/specs";
 import type { Place } from "./command-risk";
 import {
   evaluatePermission,
   type Permission,
   type PermissionQuestion,
+  readsWithGit,
 } from "./evaluate";
 import { createGitSecrets } from "./git-secrets";
 import { createSearchFilter } from "./reading";
@@ -65,6 +72,9 @@ export type Permissions = {
 const YOLO_STAYS_INSIDE =
   "Not run. newcode was started with --yolo, which never lets a command out of the sandbox. Run it without `outsideSandbox`, or tell the user what to run themselves and why.";
 
+const YOLO_KEEPS_PROGRAMS =
+  "Not run. This project's own git settings name a program that the commit would start outside the sandbox, or they can't be read, and newcode was started with --yolo, so nobody can be asked. Don't try to commit another way: tell the user, who can commit themselves or start newcode without --yolo.";
+
 function yoloKeeps(tool: GuardedTool, question: PermissionQuestion): string {
   const { text, reason, needsAnswer } = question;
   if (needsAnswer === "definition_file") {
@@ -82,6 +92,8 @@ export function createPermissions({
   rules,
   ask,
   remember = () => {},
+  trustedPrograms = () => [],
+  trustPrograms = () => {},
   neverAsks = false,
   ownDirs = [],
   userDir = null,
@@ -98,8 +110,20 @@ export function createPermissions({
     rules: readonly PermissionRule[],
   ) => void;
   /**
+   * The programs in the project's git settings that the user said yes to. From
+   * the user's own config, never from a file in the Workspace.
+   */
+  trustedPrograms?: () => readonly Pick<ProgramSetting, "digest">[];
+  /** Keeps such a yes, for exactly these. */
+  trustPrograms?: (
+    scope: "session" | "project",
+    programs: readonly ProgramSetting[],
+  ) => void;
+  /**
    * Runs what it would ask about. What it refuses stays refused, and so does
-   * a file that may hold secrets, unless a rule of the user's allows it.
+   * a file that may hold secrets, unless a rule of the user's allows it. So
+   * does a commit that would start a new program of the project's outside the
+   * sandbox.
    */
   neverAsks?: boolean;
   /** Where newcode keeps its settings and snapshots. */
@@ -145,9 +169,40 @@ export function createPermissions({
     return evaluate((folder) => known.get(folder) ?? null);
   }
 
+  /**
+   * The programs that git would start for this call because the project's own
+   * settings say so, and that the user hasn't said yes to. Null if that can't
+   * be found out. In the sandbox, only a commit leaves it.
+   */
+  async function findNewPrograms(
+    tool: string,
+    input: unknown,
+    env: Place["env"],
+  ): Promise<ProgramSetting[] | null> {
+    const isCommit =
+      tool === "git_commit" && commandOfGitTool(tool, input) !== null;
+    const isReading =
+      !sandboxed && readsWithGit(rules(), { ...place, env }, tool, input);
+    if (!isCommit && !isReading) {
+      return [];
+    }
+    try {
+      const programs = await repositoryPrograms(
+        place.root,
+        isCommit ? "committing" : "reading",
+        { withSubmodules: !sandboxed },
+      );
+      const trusted = new Set(trustedPrograms().map(({ digest }) => digest));
+      return programs.filter(({ digest }) => !trusted.has(digest));
+    } catch {
+      return null;
+    }
+  }
+
   return {
     searchFilter: () => createSearchFilter(rules(), place, { neverAsks }),
     async check(tool, input, askedBy = null) {
+      const env = shellEnv(getPassEnv());
       // Again for each call: the one before may have made the folder.
       const places = definitionPlaces({ root: place.root, userDir });
       const permission = await withGitSecrets((secretsInGit) =>
@@ -155,7 +210,7 @@ export function createPermissions({
           rules(),
           {
             ...place,
-            env: shellEnv(getPassEnv()),
+            env,
             secretsInGit,
             definitionPlaces: places,
           },
@@ -177,13 +232,25 @@ export function createPermissions({
           "With --yolo, no command leaves the sandbox",
         );
       }
-      const request = toAsk(permission, leaving);
+      const programs = await findNewPrograms(tool, input, env);
+      const request = withPrograms(
+        toAsk(permission, leaving),
+        programs,
+        commandOf(tool, input),
+        { sandboxed },
+      );
       if (neverAsks) {
         const kept = request?.questions.find((each) => each.needsAnswer);
         if (request !== null && kept !== undefined) {
           throw new PermissionDeniedError(
             yoloKeeps(request.tool, kept),
             `With --yolo nobody is asked, and \`${kept.text}\` ${kept.reason}`,
+          );
+        }
+        if (sandboxed && programs?.length !== 0) {
+          throw new PermissionDeniedError(
+            YOLO_KEEPS_PROGRAMS,
+            "With --yolo nobody is asked, and this commit may start a program that the project's git settings name",
           );
         }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
@@ -196,7 +263,6 @@ export function createPermissions({
             permission.effect === "allow" && permission.outside === true,
         };
       }
-      const { questions } = request;
       const answer = await ask({ ...request, askedBy });
       if (answer.allow === "no") {
         throw new PermissionDeniedError(
@@ -209,8 +275,13 @@ export function createPermissions({
       if (answer.allow !== "once" && permission.effect === "ask") {
         remember(
           answer.allow,
-          questions.map(({ text }) => allowExactly(permission.tool, text)),
+          permission.questions.map(({ text }) =>
+            allowExactly(permission.tool, text),
+          ),
         );
+      }
+      if (answer.allow !== "once" && programs !== null && programs.length > 0) {
+        trustPrograms(answer.allow, programs);
       }
       return {
         outsideSandbox: leaving !== null || permission.outside === true,
@@ -249,6 +320,59 @@ function toAsk(
         canRemember: asked.every(({ canRemember }) => canRemember),
       }
     : null;
+}
+
+/** The request with a question for each program, or one if they aren't known. */
+function withPrograms(
+  request: Omit<PermissionRequest, "askedBy"> | null,
+  programs: readonly ProgramSetting[] | null,
+  subject: string,
+  { sandboxed }: { sandboxed: boolean },
+): Omit<PermissionRequest, "askedBy"> | null {
+  if (programs?.length === 0) {
+    return request;
+  }
+  const where = sandboxed ? ", outside newcode's sandbox" : "";
+  const added: PermissionQuestion[] = programs?.map((setting) => {
+    const { name, program, folder } = setting;
+    const shown = plainLine(program);
+    const place = folder === "" ? "" : ` in ${nameOf(folder)}`;
+    const hidden =
+      shown === program ? "" : ", and has characters that can't be shown";
+    return {
+      text: shown,
+      reason: `is started by git here${where}: this project's own settings say so (${nameOf(name)}${place})${hidden}`,
+      canRemember: true,
+    };
+  }) ?? [
+    {
+      text: plainLine(subject),
+      reason: `may start other programs${where}: this project's git settings can't be read`,
+      canRemember: false,
+    },
+  ];
+  return {
+    tool: "bash",
+    subject,
+    questions: [...(request?.questions ?? []), ...added],
+    canRemember:
+      (request?.canRemember ?? true) &&
+      added.every(({ canRemember }) => canRemember),
+  };
+}
+
+/** In quotes where it could be read as newcode's own words. */
+function nameOf(name: string): string {
+  return /^[\w./-]+$/.test(name) ? name : JSON.stringify(plainLine(name));
+}
+
+/** The script of a call to `bash`, or what a git tool stands for. */
+function commandOf(tool: string, input: unknown): string {
+  const parsed = bashInput.safeParse(input);
+  return (
+    commandOfGitTool(tool, input) ??
+    (tool === "bash" && parsed.success ? parsed.data.command : tool)
+  );
 }
 
 /** The model's request to run a command outside the sandbox, and why. */

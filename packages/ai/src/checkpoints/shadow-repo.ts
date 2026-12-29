@@ -16,6 +16,7 @@ import {
 import { homedir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
+import { QUIET_GIT } from "../git/read-only-git";
 import { isBehindLink } from "./disk-files";
 import { findPreciousFiles, REBUILT_FOLDERS } from "./precious-files";
 
@@ -135,10 +136,8 @@ export async function openShadowRepo({
     "core.bare=false",
     "core.autocrlf=false",
     "core.safecrlf=false",
-    "core.fsmonitor=false",
     "core.untrackedCache=false",
     "core.splitIndex=false",
-    "core.hooksPath=/dev/null",
     "advice.addEmbeddedRepo=false",
     // Otherwise renaming a.ts to A.ts looks like a second file, and deleting
     // that one would delete the only one.
@@ -770,10 +769,10 @@ async function runGit(
   args: readonly string[],
   { input = "", env = {}, accepts = [], maxFields }: GitOptions = {},
 ): Promise<{ stdout: string; bytes: Buffer; exitCode: number }> {
-  const proc = Bun.spawn(["git", ...args], {
+  const proc = Bun.spawn(["git", ...QUIET_GIT.args, ...args], {
     cwd,
     // The caller's GIT_DIR and the like are for the user's repository.
-    env: { ...withoutGitEnv(), ...env, LC_ALL: "C" },
+    env: { ...withoutGitEnv(), ...QUIET_GIT.env, ...env, LC_ALL: "C" },
     stdin: new Blob([input]),
     stdout: "pipe",
     stderr: "pipe",

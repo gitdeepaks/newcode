@@ -1183,6 +1183,50 @@ test("This project is saved for the user, isn't asked again, and can be taken ba
   expect(await Bun.file(join(workspace, "newcode.json")).exists()).toBe(false);
 }, 30_000);
 
+test("a program in the project's git settings is asked about once, and saved for the user", async () => {
+  // The tests' own git is enough to make a repository and its settings.
+  const git = (...args: string[]) =>
+    Bun.spawnSync(["git", ...args], { cwd: workspace, env: withoutGitEnv() });
+  git("init", "-q");
+  git("config", "filter.x.clean", "tr a-z A-Z");
+  await Bun.write(configFile(), JSON.stringify({ sandbox: false }));
+  const nextTurn = (id: string) => [
+    { type: "start", messageId: "reply 2" } as const,
+    ...calls(bashCall(id, "git status")).slice(1),
+  ];
+  const { output, exitCode } = await runSession({
+    prompt: "Look",
+    replies: [
+      calls(bashCall("call_1", "git status"), bashCall("call_2", "git diff")),
+      says("First done"),
+      nextTurn("call_3"),
+      says("Second done", "reply 2"),
+    ],
+    steps: [
+      { until: "Run this command?", keys: ["down", "down", "down", "enter"] },
+      { until: "First done", input: "/permissions" },
+      { until: "started by git: tr a-z A-Z", keys: ["delete"] },
+      { until: "You haven't allowed anything yet", keys: ["escape"] },
+      { until: "First done", input: "Again" },
+      { until: "Run this command?", keys: ["escape"] },
+      { until: "Second done" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(flat(output)).toContain(
+    "tr a-z A-Z is started by git here: this project's own settings say so (filter.x.clean)",
+  );
+  expect(flat(output)).toContain("Part of: git status");
+  expect(flat(output)).toContain(
+    "started by git: tr a-z A-Z (filter.x.clean) this project",
+  );
+  expect(await Bun.file(configFile()).json()).toEqual({
+    sandbox: false,
+    projects: { [workspace]: { trustedGitPrograms: [] } },
+  });
+}, 30_000);
+
 test("nothing in a repository can grant permission", async () => {
   await Bun.write(join(workspace, "build", "a.js"), "a");
   const allowAll = { effect: "allow", tool: "bash", match: "*" };
