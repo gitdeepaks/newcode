@@ -55,6 +55,10 @@ export {
   type Diagnostics,
 } from "./diagnostics/diagnostics";
 export { createFileReads, type FileReads } from "./edits/file-reads";
+export {
+  type ProgramSetting,
+  programSettingSchema,
+} from "./git/repository-programs";
 export { withLimits } from "./permissions/limits";
 export {
   createPermissions,

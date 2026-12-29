@@ -492,6 +492,11 @@ describe("without a sandbox (ADR-0017)", () => {
     "find . -exec touch {} +",
     "git -c core.pager=x log",
     "git log --output=x",
+    // Git takes the start of an option's name for all of it.
+    "git grep --open=less a",
+    "git grep --open-files-in-pager=less a",
+    "git grep -nOless a",
+    "git diff --ext",
     "ls $DIR",
     "cat $(echo a)",
     "A=1 ls",
@@ -502,6 +507,291 @@ describe("without a sandbox (ADR-0017)", () => {
     "uniq a b",
   ])("the rest is asked about: %s", (command) => {
     expect(unsandboxed(command).effect).toBe("ask");
+  });
+
+  describe("git runs only in the project's root", () => {
+    // In another folder, git goes by the settings of the repository there.
+    let nested: string;
+
+    beforeAll(async () => {
+      nested = path.join(place.root, "nested");
+      await mkdir(path.join(nested, "own", ".git"), { recursive: true });
+      // What git takes for a repository without a `.git` folder.
+      const bare = path.join(nested, "bare");
+      await mkdir(path.join(bare, "objects"), { recursive: true });
+      await mkdir(path.join(bare, "refs"));
+      await writeFile(path.join(bare, "HEAD"), "ref: refs/heads/main\n");
+      await writeFile(path.join(bare, "config"), "[core]\n");
+      await mkdir(path.join(nested, "pointer"));
+      await writeFile(path.join(nested, "pointer", ".git"), "gitdir: ../bare");
+      await symlink(path.join(nested, "own"), path.join(place.root, "to-own"));
+      await symlink(place.root, path.join(nested, "to-root"));
+      await symlink("../../src", path.join(nested, "own", "to-src"));
+      await mkdir(path.join(sandbox, "home", "other"));
+    });
+
+    test.each([
+      "cd nested/own && git status",
+      "cd nested/bare && git log --oneline -5",
+      "cd nested/pointer && git diff",
+      "cd to-own && git status",
+      "cd nested/own; git status",
+      "cd nested/own\ngit status",
+      "cd nested && cd own && git status",
+      "cd -P to-own && git status",
+      "(cd nested/own && git status)",
+      "(cd nested/own; ls; (git status))",
+      "{ cd nested/own; }; git status",
+      "ls | (cd nested/own && git status)",
+      "cd nested/own && ls | head && git status | head",
+      "if cd nested/own; then git status; fi",
+      "for a in 1 2; do git status; cd nested/own; done",
+      "cd nested/own || git status; git status",
+      "cd ~/other && git status",
+      "cd .. && git status",
+      "cd / && git status",
+      "cd && git status",
+      "cd nested/own && cd - && git status",
+      // By the names it was given, bash is somewhere else than by the links.
+      "cd nested/own/to-src && cd .. && git status",
+      "cd nested/own/to-src; cd ..; git status",
+      "cd ~/code/repo/nested/own/to-src/.. && git status",
+      "cd -P nested/own/to-s*/.. && git status",
+      // The second one fails, so bash stays where it was.
+      "cd nested/own; cd ../../nope/..; git status",
+      "cd nested/own; cd ../../src/nope/../..; git status",
+      "cd nested/own; cd ../.. extra; git status",
+      "cd nested/own; cd() { true; }; cd ../..; git status",
+      "f() { cd nested/own; }; git status",
+      // Known to be fine, but not worth rules of their own.
+      "cd src && git status",
+      "cd src && cd .. && git status",
+      "(cd nested/own && ls); git status",
+      "git status && cd nested/own && ls",
+    ])("asks: %s", (command) => {
+      expect(reasons(command)).toEqual(
+        expect.arrayContaining([
+          "runs git outside the project's root, and there is no sandbox",
+        ]),
+      );
+    });
+
+    test("asks about pushd too", () => {
+      const command = "pushd nested/own && git status && popd";
+      expect(reasons(command)).toContain(
+        "runs git outside the project's root, and there is no sandbox",
+      );
+    });
+
+    test.each([
+      "git status",
+      "cd . && git status",
+      "cd nested/to-root && git log",
+      "cd nested/to-root; cd .; git status",
+      "(cd . && git status); git diff",
+    ])("doesn't ask in the root: %s", (command) => {
+      expect(unsandboxed(command)).toEqual({ effect: "allow" });
+    });
+
+    test("doesn't ask in the root by its full path", () => {
+      expect(unsandboxed(`cd ${place.root} && git status`)).toEqual({
+        effect: "allow",
+      });
+    });
+
+    test("a rule for git status holds in the root only", () => {
+      const rules = [rule("allow", "git status *")];
+      expect(unsandboxed("git status", rules).effect).toBe("allow");
+      expect(unsandboxed("cd nested/own && git status -s", rules).effect).toBe(
+        "ask",
+      );
+      expect(
+        unsandboxed("cd nested/own/to-src; cd ..; git status", rules).effect,
+      ).toBe("ask");
+      expect(
+        unsandboxed("cd nested/own && git status", [rule("allow", "*")]),
+      ).toEqual({ effect: "allow" });
+    });
+
+    test("with a sandbox, nothing changes", () => {
+      expect(evaluate("cd nested/own && git status")).toEqual({
+        effect: "allow",
+      });
+      expect(evaluate("cd nested/own && git status && git push")).toMatchObject(
+        { effect: "ask", outside: true },
+      );
+    });
+  });
+
+  test.each([
+    "sort --compress-program=less a",
+    "sort --comp=less a",
+    "sort --outp=b a",
+    "rg --hostname-bin=less a",
+    "file --comp a",
+    "tree -R -L 1",
+    "test -v a",
+    "[ -v a ]",
+    // What a wildcard stands for can look like an option.
+    "rg a *",
+    "sort *",
+    "find *",
+    "git grep a *",
+    "rg --pr{e=less,x} a",
+    "rg {--pre=less,x} a",
+    "rg [-]* a",
+    "find -- {.,-maxdepth,0}",
+    "find . -- *",
+    // The second name is where `uniq` writes to.
+    "cat a | uniq - b",
+    "uniq -- a b",
+    "uniq -- -a b",
+    "uniq src/*",
+    "uniq a{,b}",
+    // These start a program that shows the manual.
+    "git status --help",
+    "git log --hel",
+  ])("an option that does more is found: %s", (command) => {
+    expect(unsandboxed(command).effect).toBe("ask");
+  });
+
+  test.each([
+    "rg a src/*",
+    "sort a*",
+    "rg a -- *",
+    "git diff -- *.ts",
+    "cat *",
+    "ls *.ts",
+    "wc -l *.ts",
+    "find . -name '*.ts'",
+    "sort -t, -k2 -u a",
+    "cat a | uniq -c",
+    "uniq -d a",
+    "uniq -",
+  ])("a wildcard that can't is fine: %s", (command) => {
+    expect(unsandboxed(command)).toEqual({ effect: "allow" });
+  });
+
+  describe("a script that sets a variable", () => {
+    test.each([
+      "for PATH in a; do ls; done",
+      "for HOME in a; do git status; done",
+      "for CDPATH in a; do ls; done",
+      "for LD_PRELOAD in a; do ls; done",
+      "select PATH in a; do ls; done",
+      "for ((PATH=1;PATH<2;PATH++)); do ls; done",
+      "((PATH=1)); ls",
+      "for a in PATH=1; do ((a)); ls; done",
+      "[[ PATH=1 -eq 1 ]]; ls",
+      "[[ !(PATH=1 -eq 1) ]]; ls",
+      "[[ ! (PATH=1 -eq 1) ]]; ls",
+      "[[ a && !(PATH=1 -\\\neq 1) ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ ${ ls; } ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ ${| ls; } ]]; ls",
+      // How much was printed so far goes into the variable.
+      "printf 'x%n' PATH; ls",
+      "printf 'x%-5n' PATH; ls",
+      "printf -- '%s%n' a PATH; ls",
+      "printf x* PATH; ls",
+      "[[ -v a[PATH=1] ]]; ls",
+      "test -v 'a[PATH=1]'; ls",
+      "ls {PATH}>/dev/null; ls",
+      "ls {PATH}</dev/null; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${PATH:=a} in a) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case a in ${PATH:=a}) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${PATH[0]:=a} in a) ls;; esac",
+      "case $((PATH=1)) in a) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${a:PATH=1} in a) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "for a in ${PATH:=b}; do ls; done",
+      "for a in $((PATH=1)); do ls; done",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ ${PATH:=a} ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ a =~ ${PATH:=a} ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "cat <<< ${PATH:=a}; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "cat <<X\n${PATH:=a}\nX\nls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "echo ${PATH:=a}; ls",
+      "echo $((PATH=1)); ls",
+      "PATH=a; ls",
+      "PATH+=:a; ls",
+      "PATH=a ls",
+      "read PATH < a; ls",
+      "mapfile PATH < a; ls",
+      "readarray PATH < a; ls",
+      "printf -v PATH a; ls",
+      "printf -vPATH a; ls",
+      "printf {-v,PATH,a}; ls",
+      "getopts a PATH; ls",
+      "export PATH=a; ls",
+      "declare PATH=a; ls",
+      "typeset PATH=a; ls",
+      "readonly PATH=a; ls",
+      "f() { local PATH=a; ls; }; f",
+      "let PATH=1; ls",
+      "unset PATH; ls",
+      "wait -p PATH; ls",
+      "coproc PATH { ls; }",
+      "exec {PATH}>/dev/null; ls",
+      "eval 'PATH=a'; ls",
+    ])("is asked about: %s", (command) => {
+      expect(unsandboxed(command).effect).toBe("ask");
+    });
+
+    test("also when it sets one that commands were given, of any name", () => {
+      const withProxy = { ...place, env: { http_proxy: "http://localhost" } };
+      const command = "for http_proxy in a; do ls; done";
+
+      expect(
+        evaluatePermission(
+          [],
+          withProxy,
+          "bash",
+          { command },
+          { sandboxed: false },
+        ).effect,
+      ).toBe("ask");
+      expect(unsandboxed(command).effect).toBe("allow");
+    });
+
+    test.each([
+      "for f in *.ts; do ls; done",
+      "for f in a b; do git status; done",
+      "for file_1 in src/*; do wc -l a; done",
+      "if [[ -f a && a == b* ]]; then ls; fi",
+      'if [[ -n "$HOME" ]]; then ls; fi',
+      "case $HOME in /a*) ls;; *) pwd;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${a:-b} in b) ls;; esac",
+      "cat <<X\n$HOME\nX",
+    ])("is fine if no program can go by it: %s", (command) => {
+      expect(unsandboxed(command)).toEqual({ effect: "allow" });
+    });
+
+    test("no rule but one for everything lets it run", () => {
+      const command = "((PATH=1)); ls";
+      expect(unsandboxed(command, [rule("allow", "ls")]).effect).toBe("ask");
+      expect(unsandboxed(command, [rule("allow", "*")]).effect).toBe("allow");
+    });
+
+    test("with a sandbox, nothing changes", () => {
+      expect(evaluate("for PATH in a; do ls; done")).toEqual({
+        effect: "allow",
+      });
+      expect(evaluate("((PATH=1)); ls && git push")).toMatchObject({
+        effect: "ask",
+        outside: true,
+      });
+    });
   });
 
   test("with a reason that says why", () => {
