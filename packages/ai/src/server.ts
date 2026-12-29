@@ -11,6 +11,7 @@ import {
 import type { UndoNote } from "./checkpoints/undo-note";
 import type { Checks } from "./checks/result";
 import { buildModelContext } from "./context/build-model-context";
+import { agentTools, type CustomAgent } from "./definitions/agent-definition";
 import { getSystemInstructions } from "./instructions";
 import {
   anthropicReasoning,
@@ -42,7 +43,7 @@ import {
   type SubagentName,
   subagentTools,
 } from "./subagents/registry";
-import { type allCodingTools, pickCodingTools } from "./tools/registry";
+import { pickCodingTools, type storedCodingTools } from "./tools/registry";
 import { addUsage, NO_USAGE, type TokenUsage, toTokenUsage } from "./usage";
 
 export { checksMessage } from "./checks/note";
@@ -125,6 +126,11 @@ export type CodingAgentOptions = {
    * tools left to call, and must write its report.
    */
   subagent?: { name: SubagentName; isLastRequest: boolean } | null;
+  /**
+   * The agent from a file to be, instead of one of the modes: it decides the
+   * tools and the instructions. `mode` is its Base Mode.
+   */
+  agent?: CustomAgent | null;
 };
 
 const LAST_REQUEST_NOTE =
@@ -140,7 +146,7 @@ export function createCodingAgent(
   options: CodingAgentOptions = {},
 ) {
   const modelConfig = getCodingModel(modelId);
-  const { subagent = null, runsSubagents = false } = options;
+  const { subagent = null, agent = null, runsSubagents = false } = options;
   const isLastRequest = subagent?.isLastRequest === true;
 
   const instructions = getSystemInstructions({
@@ -150,7 +156,12 @@ export function createCodingAgent(
     runsChecks: options.runsChecks ?? false,
     runsSubagents,
     subagent: subagent === null ? null : subagent.name,
+    agent,
   });
+  const tools =
+    agent === null
+      ? toolsFor(mode, modelConfig, { runsSubagents })
+      : agentTools(agent.definition, modelConfig, { runsSubagents });
   const { promptCache } = modelConfig.capabilities;
   const maxOutputTokens =
     options.maxOutputTokens ??
@@ -219,9 +230,7 @@ export function createCodingAgent(
     },
     // Still declared for the last request: the history has calls of them.
     tools: pickCodingTools(
-      subagent === null
-        ? toolsFor(mode, modelConfig, { runsSubagents })
-        : subagentTools(subagent.name, modelConfig),
+      subagent === null ? tools : subagentTools(subagent.name, modelConfig),
     ),
     ...(isLastRequest ? { toolChoice: "none" } : {}),
     // The loop goes on by itself only after a tool call with invalid input.
@@ -369,5 +378,5 @@ export function toRecommendedNextPrompt({
 export type CodingAgentUIMessage = UIMessage<
   MessageMetadata | undefined,
   { undo: UndoNote; checks: Checks },
-  InferUITools<typeof allCodingTools>
+  InferUITools<typeof storedCodingTools>
 >;

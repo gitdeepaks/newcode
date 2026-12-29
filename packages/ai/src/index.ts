@@ -26,6 +26,16 @@ export { type ChecksRule, checksRuleSchema } from "./checks/rule";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
 export { withCallsAnswered } from "./context/unanswered-calls";
 export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
+export {
+  AGENT_HEADER,
+  type AgentDefinition,
+  type AgentLimits,
+  agentModel,
+  agentSchema,
+  baseModeOf,
+  type CustomAgent,
+} from "./definitions/agent-definition";
+export { DEFINITION_NAME } from "./definitions/definition-name";
 export { trimDiff } from "./edits/file-diff";
 export {
   type PatchOperation,
@@ -106,6 +116,7 @@ export {
   allCodingTools,
   getCodingToolsForMode,
   modelOutputOf,
+  storedCodingTools,
 } from "./tools/registry";
 export * from "./tools/specs";
 export { latestTodos } from "./tools/todos";

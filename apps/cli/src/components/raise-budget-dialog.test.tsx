@@ -20,6 +20,15 @@ function Screen({ onRaise }: { onRaise: () => void }) {
   const { openDialog, closeDialog } = useDialog();
   return (
     <PromptTextArea
+      agent={{
+        mode: "build",
+        name: null,
+        mark: null,
+        modelId: "claude-haiku-5-5",
+        modelNote: null,
+      }}
+      takeAgent={() => ({ mode: "build", trusted: null })}
+      onRunCommand={async () => null}
       onSubmitPrompt={() =>
         openDialog({
           title: "Session budget reached",

@@ -22,7 +22,7 @@ import {
 } from "../client";
 import { loadCommands } from "./load-commands";
 import { renderCommand } from "./render-command";
-import { allowCommand } from "./trust";
+import { allowFile } from "./trust";
 
 let root: string;
 let workspace: string;
@@ -80,11 +80,11 @@ async function render(
   if (command === undefined) {
     throw new Error("The command didn't load");
   }
-  const allowed = await allowCommand(command, { digests: [], ask: null });
+  const allowed = await allowFile(command, { digests: [], ask: null });
   if (!allowed.ok) {
     throw new Error("The user's own command was refused");
   }
-  return renderCommand(allowed.command, args, {
+  return renderCommand(allowed.trusted, args, {
     workspaceRoot,
     home,
     ownDirs: [join(home, ".config/newcode")],

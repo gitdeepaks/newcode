@@ -249,23 +249,26 @@ describe("discoverProjectContext environment", () => {
   });
 
   // Attack 1: until the user says yes, newcode sends nothing of such a file.
-  test("a project's command files aren't in the tree, also where links lead", async () => {
-    await put(join(repo, "commands/okapi.md"), "a command");
-    await put(join(repo, "docs/zebra.md"), "a command too");
-    await put(join(repo, "docs/guide.md"), "none");
-    await mkdir(join(repo, ".newcode"));
-    await symlink(join(repo, "commands"), join(repo, ".newcode/commands"));
-    await symlink(join(repo, "docs/zebra.md"), join(repo, "commands/z.md"));
+  test.each(["commands", "agents"])(
+    "a project's %s aren't in the tree, also where links lead",
+    async (kind) => {
+      await put(join(repo, kind, "okapi.md"), "first");
+      await put(join(repo, "docs/zebra.md"), "second");
+      await put(join(repo, "docs/guide.md"), "none");
+      await mkdir(join(repo, ".newcode"));
+      await symlink(join(repo, kind), join(repo, ".newcode", kind));
+      await symlink(join(repo, "docs/zebra.md"), join(repo, kind, "z.md"));
 
-    const untracked = await discoverProjectContext({ workspaceRoot: repo });
-    expect(untracked.environment.tree).toContain("guide.md");
-    expect(untracked.environment.tree).not.toMatch(/okapi|zebra|z\.md/);
+      const untracked = await discoverProjectContext({ workspaceRoot: repo });
+      expect(untracked.environment.tree).toContain("guide.md");
+      expect(untracked.environment.tree).not.toMatch(/okapi|zebra|z\.md/);
 
-    await gitInit(repo);
-    const tracked = await discoverProjectContext({ workspaceRoot: repo });
-    expect(tracked.environment.tree).toContain("guide.md");
-    expect(tracked.environment.tree).not.toMatch(/okapi|zebra|z\.md/);
-  });
+      await gitInit(repo);
+      const tracked = await discoverProjectContext({ workspaceRoot: repo });
+      expect(tracked.environment.tree).toContain("guide.md");
+      expect(tracked.environment.tree).not.toMatch(/okapi|zebra|z\.md/);
+    },
+  );
 });
 
 describe("formatTree", () => {

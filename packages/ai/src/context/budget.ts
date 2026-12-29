@@ -1,4 +1,5 @@
 import type { ModelMessage, ToolResultPart } from "ai";
+import type { CustomAgent } from "../definitions/agent-definition";
 import type { CodingModelConfig } from "../models";
 import type { ProjectContext } from "../project-context/schema";
 
@@ -92,18 +93,29 @@ export function billableContextTokens(
     contextTokens,
     reportedTokens,
     projectContext = null,
+    agent = null,
   }: {
     /** From {@link estimateContextTokens}. */
     contextTokens: number;
     reportedTokens: number | null;
     projectContext?: ProjectContext | null;
+    /** From a file: its text comes on top of {@link BASE_PROMPT_TOKENS}. */
+    agent?: CustomAgent | null;
   },
   model: ModelLimits,
 ): number {
   const sentTokens = Math.min(contextTokens, contextTokenBudget(model));
+  // Also when there is a count: that can be of a call without this agent.
+  const agentTokens =
+    agent === null
+      ? 0
+      : (JSON.stringify(agent.definition).length / CHARS_PER_TOKEN) *
+        ESTIMATE_SHORTFALL;
   if (reportedTokens !== null) {
     const newTokens = Math.max(0, sentTokens - reportedTokens);
-    return Math.ceil(sentTokens + newTokens * (ESTIMATE_SHORTFALL - 1));
+    return Math.ceil(
+      sentTokens + newTokens * (ESTIMATE_SHORTFALL - 1) + agentTokens,
+    );
   }
   const projectTokens =
     projectContext === null
@@ -111,6 +123,6 @@ export function billableContextTokens(
       : JSON.stringify(projectContext).length / CHARS_PER_TOKEN;
   return (
     BASE_PROMPT_TOKENS +
-    Math.ceil((sentTokens + projectTokens) * ESTIMATE_SHORTFALL)
+    Math.ceil((sentTokens + projectTokens) * ESTIMATE_SHORTFALL + agentTokens)
   );
 }

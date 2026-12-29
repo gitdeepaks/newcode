@@ -1,5 +1,10 @@
 import { DefaultChatTransport, type UIMessage } from "ai";
-import type { CodingModelId, Mode, ProjectContext } from "newcode-ai";
+import type {
+  AgentDefinition,
+  CodingModelId,
+  Mode,
+  ProjectContext,
+} from "newcode-ai";
 import {
   type Checkpoints,
   createTaskRunner,
@@ -19,6 +24,8 @@ import { workspaceRoot } from "../lib/workspace-root";
 type Parent = {
   mode: Mode;
   modelId: CodingModelId;
+  /** From a file: its limits hold for its subagents too. */
+  agent: AgentDefinition | null;
   /** The turn under way: the id of the user's message. */
   turnId: string;
   projectContext: Promise<ProjectContext>;
@@ -32,7 +39,7 @@ export function useSubagents({
   permissions,
 }: {
   sessionId: string;
-  /** Read when it is needed: the user can change the mode meanwhile. */
+  /** Read when it is needed: it is the Turn's that is under way. */
   getParent: () => Parent;
   checkpoints: Checkpoints;
   permissions: Permissions;
@@ -49,8 +56,8 @@ export function useSubagents({
       diagnostics,
       getPassEnv: configService.getPassEnv,
       getParent: () => {
-        const { mode, modelId } = getParentRef.current();
-        return { mode, modelId };
+        const { mode, modelId, agent } = getParentRef.current();
+        return { mode, modelId, agent };
       },
       startSession: (child, signal) =>
         startSubagent(

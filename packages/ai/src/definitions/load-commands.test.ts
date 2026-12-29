@@ -61,6 +61,18 @@ describe("valid files", () => {
     ]);
   });
 
+  test("it can name the agent it is for", async () => {
+    await put("commands/a.md", file("A"));
+    await put(
+      "commands/b.md",
+      "---\ndescription: B\nagent: reviewer\n---\nDo it.",
+    );
+    expect((await load()).commands.map(({ agent }) => agent)).toEqual([
+      null,
+      "reviewer",
+    ]);
+  });
+
   test("Windows line ends and a byte order mark are no problem", async () => {
     await put(
       "commands/x.md",
@@ -143,11 +155,15 @@ describe("files that can't be used", () => {
     expect((await problemOf(file("Mine", "  \n")))?.kind).toBe("empty_prompt");
   });
 
-  test("`agent` isn't silently left out: agents from files come later", async () => {
-    const problem = await problemOf(
-      "---\ndescription: Fix\nagent: reviewer\n---\nDo it.",
-    );
-    expect(problem?.message).toContain("agent");
+  test("an `agent` that can't be a name", async () => {
+    for (const agent of ["Reviewer", "[a, b]", "../x"]) {
+      expect(
+        await problemOf(`---\ndescription: Fix\nagent: ${agent}\n---\nDo it.`),
+      ).toMatchObject({
+        kind: "bad_field",
+        message: expect.stringContaining("`agent`"),
+      });
+    }
   });
 
   test("a misspelt or unknown field is named", async () => {

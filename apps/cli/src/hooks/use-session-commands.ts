@@ -1,4 +1,3 @@
-import type { Mode } from "newcode-ai";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { createElement } from "react";
 import { useNavigate } from "react-router";
@@ -6,6 +5,7 @@ import { useDialog } from "../components/dialog";
 import { SearchListDialog } from "../components/search-list-dialog";
 import { TextInputDialog } from "../components/text-input-dialog";
 import { toast } from "../components/toast";
+import { type AgentChoice, toRoute } from "../lib/agent-choice";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { exportSession } from "../lib/session-export";
 import { fetchSessionTitle, forkSession, renameSession } from "../lib/sessions";
@@ -16,11 +16,12 @@ import type { ChatLocationState } from "../routes/state";
 export function useSessionCommands({
   sessionId,
   messages,
-  mode,
+  choice,
 }: {
   sessionId: string;
   messages: readonly CodingAgentUIMessage[];
-  mode: Mode;
+  /** Selected in the copy too. */
+  choice: AgentChoice;
 }) {
   const navigate = useNavigate();
   const { openDialog, closeDialog } = useDialog();
@@ -88,7 +89,7 @@ export function useSessionCommands({
     toast.success("Forked into a new session", {
       description: "The original is unchanged, under /sessions.",
     });
-    const state: ChatLocationState = { prompt: "", mode };
+    const state: ChatLocationState = { prompt: "", ...toRoute(choice) };
     navigate(`/sessions/${id}`, { state });
   }
 

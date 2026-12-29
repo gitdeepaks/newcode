@@ -3,6 +3,8 @@ import type { CodingAgentUIMessage } from "newcode-ai/server";
 
 export type MessageLabels = {
   mode: Mode;
+  /** The agent from a file, or null for the mode itself. */
+  agent: string | null;
   /** Undefined for a model no longer in the registry, or not known. */
   modelId: CodingModelId | undefined;
   durationMs: number | undefined;
@@ -18,7 +20,12 @@ export type MessageLabels = {
 export function messageLabels(
   messages: readonly CodingAgentUIMessage[],
   index: number,
-  current: { mode: Mode; modelId: CodingModelId; turnOpen: boolean },
+  current: {
+    mode: Mode;
+    agent: string | null;
+    modelId: CodingModelId;
+    turnOpen: boolean;
+  },
 ): MessageLabels {
   const message = messages[index];
   const reply =
@@ -34,6 +41,7 @@ export function messageLabels(
   const model = codingModelIdSchema.safeParse(metadata?.modelId);
   return {
     mode: metadata?.mode ?? current.mode,
+    agent: metadata === undefined ? current.agent : (metadata.agent ?? null),
     modelId: model.success
       ? model.data
       : metadata?.modelId === undefined && pending

@@ -46,12 +46,13 @@ export type SessionHistory = {
  * is ignored, and one whose place is missing from the sent history (an old
  * client, a trimmed list) doesn't apply.
  *
- * `newMessage` is the one being sent now, whose mode isn't stored yet.
+ * `newMessage` is the one being sent now, whose mode isn't stored yet, and the
+ * agent from a file that it is for.
  */
 export async function loadSessionHistory(
   sessionId: string,
   uiMessages: readonly CodingAgentUIMessage[],
-  newMessage?: { id: string; mode: NewcodeMode },
+  newMessage?: { id: string; mode: NewcodeMode; agent: string | null },
 ): Promise<SessionHistory> {
   const [stored, row] = await Promise.all([
     prisma.message.findMany({
@@ -68,7 +69,11 @@ export async function loadSessionHistory(
   if (newMessage !== undefined && !modes.has(newMessage.id)) {
     modes.set(newMessage.id, newMessage.mode);
   }
-  const history = await toModelHistory(uiMessages, modes);
+  const history = await toModelHistory(
+    uiMessages,
+    modes,
+    newMessage === undefined ? null : newMessage.agent,
+  );
   return {
     ...history,
     compaction: locateCompaction(row?.payload, history.anchors),

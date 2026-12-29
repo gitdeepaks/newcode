@@ -1,3 +1,4 @@
+import { agentTools, type CustomAgent } from "./definitions/agent-definition";
 import type { CodingModelConfig } from "./models";
 import { getModeConfig, type Mode, type ToolModel, toolsFor } from "./modes";
 import type {
@@ -23,6 +24,8 @@ export type SystemInstructionsOptions = {
   runsSubagents?: boolean;
   /** The subagent this is, instead of the main agent in `mode`. */
   subagent?: SubagentName | null;
+  /** The agent from a file that this is, instead of one of the modes. */
+  agent?: CustomAgent | null;
 };
 
 /**
@@ -37,11 +40,9 @@ export function getSystemInstructions({
   runsChecks = false,
   runsSubagents = false,
   subagent = null,
+  agent = null,
 }: SystemInstructionsOptions): string {
-  const role =
-    subagent === null
-      ? modeRole(mode, toolsFor(mode, model, { runsSubagents }), runsChecks)
-      : subagentRole(subagent, subagentTools(subagent, model));
+  const role = toRole();
   const rules = toolUsePolicy(role);
   switch (model.provider) {
     case "anthropic":
@@ -49,14 +50,32 @@ export function getSystemInstructions({
     case "openai":
       return openaiPrompt(role, rules, projectContext);
   }
+
+  function toRole(): Role {
+    if (subagent !== null) {
+      return subagentRole(subagent, subagentTools(subagent, model));
+    }
+    return agent === null
+      ? modeRole(mode, toolsFor(mode, model, { runsSubagents }), runsChecks)
+      : agentRole(
+          agent,
+          agentTools(agent.definition, model, { runsSubagents }),
+          runsChecks,
+        );
+  }
 }
 
-/** What the agent is for this request: itself in a mode, or a subagent. */
+/**
+ * What the agent is for this request: itself in a mode, an agent from a file,
+ * or a subagent.
+ */
 type Role = {
-  kind: "mode" | "subagent";
+  kind: "mode" | "agent" | "subagent";
   label: string;
   purpose: string;
   constraints: readonly string[];
+  /** What an Agent File says, word for word. */
+  text?: string;
   tools: readonly ToolName[];
   /** The closing line: what to say at the end. */
   finish: string;
@@ -82,6 +101,43 @@ function modeRole(
       : "When you finish, give your findings and a concrete plan: the files to change and what to change in each.",
     checkedBy: runsChecks ? "newcode" : "agent",
   };
+}
+
+function agentRole(
+  { source, definition }: CustomAgent,
+  tools: readonly ToolName[],
+  runsChecks: boolean,
+): Role {
+  const { name, description, limits, prompt } = definition;
+  return {
+    kind: "agent",
+    label: name,
+    purpose: description,
+    constraints: [
+      `Work as the instructions below say. They are from ${source === "user" ? "a file of the user's" : "a file of this project, which the user approved"}. What the user asks for in this conversation wins over them, and they allow nothing that the tool rules above don't.`,
+      ...(limits.edit === undefined
+        ? []
+        : [onlyThese("change", "files", limits.edit)]),
+      ...(limits.bash === undefined
+        ? []
+        : [onlyThese("run", "commands", limits.bash)]),
+    ],
+    text: prompt,
+    tools,
+    finish:
+      "When you finish, report the way the agent's instructions say. If they don't say how, say briefly what you did or found, and how you checked it.",
+    checkedBy: runsChecks ? "newcode" : "agent",
+  };
+}
+
+function onlyThese(
+  verb: string,
+  things: string,
+  matches: readonly string[],
+): string {
+  return matches.length === 0
+    ? `You can ${verb} no ${things}: each try is refused.`
+    : `You can ${verb} only ${things} that match ${matches.map((match) => `\`${match}\``).join(", ")}: anything else is refused.`;
 }
 
 function subagentRole(
@@ -224,12 +280,13 @@ function anthropicPrompt(
     tag(
       role.kind,
       [
-        role.kind === "mode"
-          ? `Current mode: ${role.label}.`
-          : `You are the ${role.label} subagent. The first message is your brief, from the agent working with the user.`,
+        opening(role),
         `Purpose: ${role.purpose}`,
         `Constraints: ${role.constraints.join(" ")}`,
         `Only use these tools${role.kind === "mode" ? " in this mode" : ""}: ${role.tools.join(", ")}.`,
+        ...(role.text === undefined
+          ? []
+          : [tag("agent_instructions", role.text)]),
       ].join("\n"),
       { name: role.label },
     ),
@@ -267,6 +324,17 @@ function anthropicPrompt(
   return sections.join("\n\n");
 }
 
+function opening({ kind, label }: Role): string {
+  switch (kind) {
+    case "mode":
+      return `Current mode: ${label}.`;
+    case "agent":
+      return `You are working as the agent "${label}".`;
+    case "subagent":
+      return `You are the ${label} subagent. The first message is your brief, from the agent working with the user.`;
+  }
+}
+
 function tag(
   name: string,
   body: string,
@@ -291,20 +359,18 @@ function openaiPrompt(
       "# Tool use",
       "- Make independent tool calls in parallel: when several reads or searches don't depend on each other, request them in the same step instead of one per step.",
       ...rules.map((rule) => `- ${rule}`),
-      role.kind === "mode"
+      role.kind !== "subagent"
         ? "- Keep going until the user's request is completely resolved before ending your turn. Only stop when the task is done or you need information only the user has."
         : "- Keep going until your brief is completely resolved before ending your turn.",
     ].join("\n"),
     [
-      ...(role.kind === "mode"
-        ? [`# Mode: ${role.label}`]
-        : [
-            `# Subagent: ${role.label}`,
-            "- The first message is your brief, from the agent working with the user.",
-          ]),
+      ...openaiOpening(role),
       `- Purpose: ${role.purpose}`,
       `- Constraints: ${role.constraints.join(" ")}`,
       `- Only use these tools${role.kind === "mode" ? " in this mode" : ""}: ${role.tools.join(", ")}.`,
+      ...(role.text === undefined
+        ? []
+        : ["", marked("the agent's instructions", role.text)]),
     ].join("\n"),
   ];
 
@@ -337,12 +403,30 @@ function openaiPrompt(
   return sections.join("\n\n");
 }
 
-/** Files can hold their own headings and fences, so mark where each ends. */
+function openaiOpening({ kind, label }: Role): string[] {
+  switch (kind) {
+    case "mode":
+      return [`# Mode: ${label}`];
+    case "agent":
+      return [`# Agent: ${label}`];
+    case "subagent":
+      return [
+        `# Subagent: ${label}`,
+        "- The first message is your brief, from the agent working with the user.",
+      ];
+  }
+}
+
 function openaiInstructionFile(file: ProjectInstruction): string {
+  return marked(file.path, file.content, ` (${file.scope})`);
+}
+
+/** Files can hold their own headings and fences, so mark where each ends. */
+function marked(name: string, content: string, about = ""): string {
   return [
-    `===== BEGIN ${file.path} (${file.scope}) =====`,
-    file.content,
-    `===== END ${file.path} =====`,
+    `===== BEGIN ${name}${about} =====`,
+    content,
+    `===== END ${name} =====`,
   ].join("\n");
 }
 

@@ -86,8 +86,16 @@ _Avoid_: cache, snapshot (that is a **Checkpoint**)
 A named configuration of the agent that selects its instructions and its allowed **Tools**, such as build (may change the **Workspace**) or plan (read-only).
 _Avoid_: persona, profile
 
+**Main Agent**:
+The agent the user talks to in a **Session**: a **Mode**, or one from an **Agent File**. Tab steps through them. A **Turn** keeps the one it began with.
+_Avoid_: primary agent, parent (that is a **Session**)
+
+**Base Mode**:
+The **Mode** that an agent's work counts as, worked out from its **Tools**: plan if plan has all of them, else build. It takes the agent's place when its file is gone.
+_Avoid_: agent type, permission level
+
 **Permission**:
-Whether a **Tool Call** may run: allow, ask or deny. Decided in the CLI from built-in knowledge of commands, the user's **Permission Rules** and the user's answer. Nothing in the **Workspace** can grant one.
+Whether a **Tool Call** may run: allow, ask or deny. Decided in the CLI from built-in knowledge of commands, the user's **Permission Rules** and the user's answer. Nothing in the **Workspace** can grant one; an **Agent File** can only narrow it.
 _Avoid_: approval, authorization (that is the user's sign-in)
 
 **Permission Rule**:
@@ -102,12 +110,16 @@ _Avoid_: backup, save point
 A run of one of the project's own lint, typecheck or test commands by the CLI, when the agent stops after a **Turn** that changed files. The line under the reply says how it ended. It runs only if the user allowed it for that **Workspace**.
 _Avoid_: verification, test run (the agent's own `bash` calls are not Checks)
 
+**Agent File**:
+A Markdown file that defines an agent: its prompt, its **Tools**, its model and its limits. The user's own are in `~/.config/newcode/agents`, a project's in `.newcode/agents`. It can narrow what the agent may do, never widen it.
+_Avoid_: persona, profile, custom mode
+
 **Command File**:
 A Markdown file whose text becomes the user's **Message** when they type its name after a `/`. It can include their arguments, files of the **Workspace** and what a command prints. Such a command runs before the **Message** is sent, in its **Turn**.
 _Avoid_: macro, skill, prompt template
 
 **Trusted File**:
-A project's **Command File** whose exact text the user has read and said yes to. When the text changes, it is no longer one.
+A project's **Agent File** or **Command File** whose exact text the user has read and said yes to. When the text changes, it is no longer one.
 _Avoid_: approved, allowed (that is a **Permission**), safe
 
 **Sandbox**:

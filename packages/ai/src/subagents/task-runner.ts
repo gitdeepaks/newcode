@@ -2,9 +2,11 @@ import type { ChatTransport, UIMessage } from "ai";
 import type { Checkpoints } from "../checkpoints/checkpoints";
 import { canChangeFiles } from "../checkpoints/tool-files";
 import { listFiles } from "../checkpoints/undo-note";
+import type { AgentDefinition } from "../definitions/agent-definition";
 import { createFileReads } from "../edits/file-reads";
 import { type CodingModelId, getCodingModel } from "../models";
 import { getModeConfig, type Mode } from "../modes";
+import { withLimits } from "../permissions/limits";
 import { createBackgroundCommands } from "../tools/background-commands";
 import { createGuardedRunTool, STOPPED_BEFORE_RUN } from "../tools/run-tool";
 import type { TaskInput } from "../tools/specs";
@@ -35,6 +37,7 @@ export function createTaskRunner({
   transportTo,
   onProgress = () => {},
   checkpoints,
+  permissions,
   ...toolOptions
 }: Pick<
   Parameters<typeof createGuardedRunTool>[0],
@@ -43,7 +46,12 @@ export function createTaskRunner({
   /** The parent's, so its turn has what its subagents changed. */
   checkpoints: Pick<Checkpoints, "record" | "watchChanges">;
   /** Read again for each call: the user can change either meanwhile. */
-  getParent: () => { mode: Mode; modelId: CodingModelId };
+  getParent: () => {
+    mode: Mode;
+    modelId: CodingModelId;
+    /** From a file: what it may not do, its subagents may not either. */
+    agent?: AgentDefinition | null;
+  };
   /** Makes the child session on the server. Throws with why it couldn't. */
   startSession: (
     child: { agent: SubagentName; mode: Mode; modelId: CodingModelId },
@@ -57,16 +65,20 @@ export function createTaskRunner({
 }): RunTask {
   return async function runTask(task, { signal, toolCallId }) {
     const { agent, prompt } = task;
-    const parent = getParent();
-    const sessionId = await startSession({ agent, ...parent }, signal).catch(
-      (error: unknown) => {
-        throw signal?.aborted === true ? new Error(STOPPED_BEFORE_RUN) : error;
-      },
-    );
+    const { mode, modelId, agent: parentAgent = null } = getParent();
+    if (parentAgent !== null) {
+      refuseWider(parentAgent, agent);
+    }
+    const sessionId = await startSession(
+      { agent, mode, modelId },
+      signal,
+    ).catch((error: unknown) => {
+      throw signal?.aborted === true ? new Error(STOPPED_BEFORE_RUN) : error;
+    });
     const background = createBackgroundCommands();
     const tools = subagentTools(
       agent,
-      getCodingModel(subagentModelId(agent, parent.modelId)),
+      getCodingModel(subagentModelId(agent, modelId)),
     );
     const changesSince = tools.some(canChangeFiles)
       ? checkpoints.watchChanges()
@@ -77,6 +89,11 @@ export function createTaskRunner({
       mode: getSubagentConfig(agent).mode,
       tools,
       askedBy: agent,
+      permissions: withLimits(
+        permissions,
+        parentAgent === null ? {} : parentAgent.limits,
+        toolOptions.workspaceRoot,
+      ),
       checkpoints,
       reads,
       background,
@@ -105,6 +122,24 @@ export function createTaskRunner({
       background.closeAll();
     }
   };
+}
+
+/**
+ * An Agent File can only narrow (ADR-0020), so its agent can't have done by
+ * `general` what it has no tool for. Reading, which is all that `explore`
+ * does, comes with `task`.
+ */
+function refuseWider({ name, tools }: AgentDefinition, agent: SubagentName) {
+  if (getSubagentConfig(agent).mode === "plan") {
+    return;
+  }
+  // Without apply_patch: it does no more than the other file tools together.
+  const missing = subagentTools(agent).filter((tool) => !tools.includes(tool));
+  if (missing.length > 0) {
+    throw new Error(
+      `Not run. The agent "${name}" has no ${missing.join(", ")}, so it can't start ${agent}, which has. Use explore to search, and do the rest yourself or tell the user what is needed.`,
+    );
+  }
 }
 
 /** The user may have switched to plan mode since the subagent started. */

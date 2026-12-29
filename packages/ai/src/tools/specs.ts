@@ -617,6 +617,12 @@ export const taskInput = z.object({
     ),
 });
 
+/**
+ * A call as it is in a stored conversation: the subagent can be one that a
+ * newer newcode or a file had, which mustn't keep the Session from opening.
+ */
+export const storedTaskInput = taskInput.extend({ agent: z.string() });
+
 /** How a subagent ended, as newcode saw it: never read from its text. */
 export const taskOutcomeSchema = z.enum([
   "completed",
@@ -628,7 +634,8 @@ export const taskOutcomeSchema = z.enum([
 ]);
 
 export const taskOutput = z.object({
-  agent: subagentSchema,
+  /** Any name, as in {@link storedTaskInput}. */
+  agent: z.string(),
   outcome: taskOutcomeSchema,
   /** What went wrong, for `failed`. */
   reason: z.string().optional(),
@@ -787,5 +794,12 @@ export const toolSpecs = {
 export type ToolName = keyof typeof toolSpecs;
 
 export function isToolName(name: string): name is ToolName {
-  return name in toolSpecs;
+  return Object.hasOwn(toolSpecs, name);
 }
+
+export const toolNames = Object.keys(toolSpecs).filter(isToolName);
+
+export const toolNameSchema = z.custom<ToolName>(
+  (name) => typeof name === "string" && isToolName(name),
+  { error: "There is no such tool." },
+);

@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { commandPlaces } from "../definitions/command-places";
+import { definitionPlaces } from "../definitions/definition-places";
 import type { Place } from "./command-risk";
 import { evaluatePermission } from "./evaluate";
 import { allowExactly, type PermissionRule } from "./rule";
@@ -1392,7 +1392,10 @@ describe("command files (ADR-0020)", () => {
   const judge = (tool: string, input: object, rules: PermissionRule[] = []) =>
     evaluatePermission(
       rules,
-      { ...place, commandPlaces: commandPlaces({ root: place.root, userDir }) },
+      {
+        ...place,
+        definitionPlaces: definitionPlaces({ root: place.root, userDir }),
+      },
       tool,
       input,
     );
@@ -1413,7 +1416,7 @@ describe("command files (ADR-0020)", () => {
     const permission = judge(tool, input);
     expect(permission).toMatchObject({
       effect: "ask",
-      questions: [{ needsAnswer: "command_file", canRemember: false }],
+      questions: [{ needsAnswer: "definition_file", canRemember: false }],
     });
     const named = "path" in input ? path.basename(input.path) : "deploy.md";
     expect(JSON.stringify(permission)).toContain(named);
@@ -1438,7 +1441,7 @@ describe("command files (ADR-0020)", () => {
       throw new Error(`It is ${permission.effect}`);
     }
     const asked = permission.questions.find(
-      ({ needsAnswer }) => needsAnswer === "command_file",
+      ({ needsAnswer }) => needsAnswer === "definition_file",
     );
     expect(asked?.reason).toContain(named);
     expect(asked?.canRemember).toBe(false);
@@ -1474,7 +1477,10 @@ describe("command files (ADR-0020)", () => {
         [],
         {
           ...place,
-          commandPlaces: commandPlaces({ root: place.root, userDir: null }),
+          definitionPlaces: definitionPlaces({
+            root: place.root,
+            userDir: null,
+          }),
         },
         "bash",
         { command: "tar xf a.tgz" },
@@ -1489,5 +1495,45 @@ describe("command files (ADR-0020)", () => {
     const input = { path: FILE, content: "x" };
     expect(judge("write_file", input, rule("allow")).effect).toBe("allow");
     expect(judge("write_file", input, rule("deny")).effect).toBe("deny");
+  });
+});
+
+describe("agent files (ADR-0020)", () => {
+  const FILE = ".newcode/agents/reviewer.md";
+  const judge = (tool: string, input: object) =>
+    evaluatePermission(
+      [],
+      {
+        ...place,
+        definitionPlaces: definitionPlaces({ root: place.root, userDir: null }),
+      },
+      tool,
+      input,
+    );
+
+  test.each([
+    ["write_file", { path: FILE, content: "x" }],
+    ["edit_file", { path: FILE }],
+    ["delete_file", { path: ".Newcode/Agents/reviewer.md" }],
+    ["bash", { command: `echo x > ${FILE}` }],
+    ["bash", { command: "cp a.md .newcode/agents/" }],
+    ["bash", { command: "mv other .newcode/agents" }],
+  ])("%s %p asks each time", (tool, input) => {
+    const permission = judge(tool, input);
+    expect(permission).toMatchObject({
+      effect: "ask",
+      questions: [
+        {
+          needsAnswer: "definition_file",
+          canRemember: false,
+          reason: expect.stringContaining("agent"),
+        },
+      ],
+    });
+  });
+
+  test("reading one isn't asked about", () => {
+    expect(judge("read_file", { path: FILE }).effect).toBe("allow");
+    expect(judge("bash", { command: `cat ${FILE}` }).effect).toBe("allow");
   });
 });

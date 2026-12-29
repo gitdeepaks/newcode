@@ -67,7 +67,7 @@ export async function renderCommand(
     commands: CommandRunner | null;
   },
 ): Promise<RenderResult> {
-  const { template } = command;
+  const { template } = command.file;
   const runner = context.commands;
   if (runner === null && runsCommands(command)) {
     return failed(
@@ -143,8 +143,8 @@ export type CommandRunner = {
 };
 
 /** Whether rendering it runs something. */
-export const runsCommands = ({ template }: TrustedCommand): boolean =>
-  template.some(({ kind }) => kind === "command");
+export const runsCommands = ({ file }: TrustedCommand): boolean =>
+  file.template.some(({ kind }) => kind === "command");
 
 async function runCommand(
   command: string,

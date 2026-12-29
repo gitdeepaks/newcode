@@ -9,7 +9,7 @@ import { messageMetadataSchema } from "./message-metadata";
 import type { CodingAgentUIMessage } from "./server";
 import type { CallSchedule } from "./subagents/call-schedule";
 import type { ToolCallWatch } from "./tools/definition";
-import { allCodingTools } from "./tools/registry";
+import { storedCodingTools } from "./tools/registry";
 import { createGuardedRunTool, STOPPED_BEFORE_RUN } from "./tools/run-tool";
 
 export {
@@ -22,6 +22,7 @@ export {
   type TurnSummary,
   type UndoResult,
 } from "./checkpoints/checkpoints";
+export { canChangeFiles } from "./checkpoints/tool-files";
 export type { FoundCheck } from "./checks/find-checks";
 export { allowChecks, evaluateChecks } from "./checks/rule";
 export {
@@ -29,11 +30,10 @@ export {
   createTurnChecker,
   type TurnEnd,
 } from "./checks/turn-checker";
-export {
-  type FileProblem,
-  type LoadedCommand,
-  loadCommands,
-} from "./definitions/load-commands";
+export type { FileProblem, UnreadFile } from "./definitions/definition-files";
+export { projectFolder } from "./definitions/definition-places";
+export { type LoadedAgent, loadAgents } from "./definitions/load-agents";
+export { type LoadedCommand, loadCommands } from "./definitions/load-commands";
 export {
   type CommandRunner,
   type RenderError,
@@ -42,9 +42,11 @@ export {
   runsCommands,
 } from "./definitions/render-command";
 export {
-  allowCommand,
-  type CommandTrust,
+  allowFile,
+  type FileTrust,
   type TrustAnswer,
+  type TrustedAgent,
+  type TrustedCommand,
   trustOf,
 } from "./definitions/trust";
 export {
@@ -56,6 +58,7 @@ export {
   type ProgramSetting,
   programSettingSchema,
 } from "./git/repository-programs";
+export { withLimits } from "./permissions/limits";
 export {
   createPermissions,
   type PermissionAnswer,
@@ -115,7 +118,7 @@ export async function validateCodingAgentMessages(
     messages,
     metadataSchema: messageMetadataSchema.optional(),
     dataSchemas: messageDataSchemas,
-    tools: allCodingTools,
+    tools: storedCodingTools,
   });
 }
 

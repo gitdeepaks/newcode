@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTestDatabase } from "@newcode/db/testing";
 import { Hono } from "hono";
-import type { Checks, CodingModelId, Mode } from "newcode-ai";
+import {
+  AGENT_HEADER,
+  type AgentDefinition,
+  type Checks,
+  type CodingModelId,
+  type Mode,
+} from "newcode-ai";
 import {
   createFileReads,
   createRunTool,
@@ -44,13 +50,18 @@ const providerRequestSchema = z.object({
   messages: z.unknown().transform((messages) => JSON.stringify(messages)),
   // Other providers and calls send none, or another shape.
   system: z.unknown().transform((system) => JSON.stringify(system) ?? ""),
+  model: z.string().default(""),
+  tools: z
+    .array(z.object({ name: z.string() }))
+    .default([])
+    .transform((tools) => tools.map(({ name }) => name)),
 });
 
 type Reply = (init: RequestInit | undefined) => Response;
 let replies: Reply[] = [];
 let modelCalls = 0;
 /** What the last call to the provider sent. */
-let lastRequest = { max_tokens: 0, messages: "", system: "" };
+let lastRequest: z.output<typeof providerRequestSchema>;
 let polar = createFakePolar(1_000);
 let sessionId = "";
 
@@ -140,10 +151,20 @@ function chat(
   {
     modelId = "claude-sonnet-5-5",
     mode = "build",
+    agent,
     ...options
-  }: { modelId?: CodingModelId; mode?: Mode; signal?: AbortSignal } = {},
+  }: {
+    modelId?: CodingModelId;
+    mode?: Mode;
+    agent?: object;
+    signal?: AbortSignal;
+  } = {},
 ) {
-  return post(`/chat/${sessionId}`, { messages, mode, modelId }, options);
+  return post(
+    `/chat/${sessionId}`,
+    { messages, mode, modelId, ...(agent === undefined ? {} : { agent }) },
+    options,
+  );
 }
 
 /** The parts of a stored message, as the CLI would send them back. */
@@ -832,6 +853,190 @@ test("a reply is stored with its mode, model and duration, and loads as the CLI 
     modelId: "claude-sonnet-5-5",
     durationMs: expect.any(Number),
   });
+});
+
+// Agents from files --------------------------------------------------------
+
+const REVIEWER: AgentDefinition = {
+  name: "reviewer",
+  description: "Reviews changes",
+  use: "all",
+  tools: ["read_file", "grep"],
+  model: null,
+  limits: {},
+  prompt: "You look only for bugs. OKAPI.",
+};
+const reviewer = (change: object = {}, source = "project") => ({
+  kind: "custom",
+  source,
+  definition: { ...REVIEWER, ...change },
+});
+
+test("an agent from a file works with its own prompt and tools, and each call is on record", async () => {
+  replies = [readsFile(1, 10_000, 1_000), says(10_000, 1_000)];
+  const agent = reviewer();
+  const res = await chat([user("u1")], { agent });
+  expect(res.headers.get(AGENT_HEADER)).toBe("reviewer");
+  const replyId = await readReply(res);
+  expect(lastRequest.system).toContain("OKAPI");
+  expect(lastRequest.system).not.toContain("Current mode");
+  expect(lastRequest.tools).toEqual(["read_file", "grep"]);
+
+  const { parts } = replyWithToolResults(replyId, 1);
+  await readReply(
+    await chat([user("u1"), { id: replyId, role: "assistant", parts }], {
+      agent,
+    }),
+  );
+
+  const records = await prisma.usageRecord.findMany({ where: { sessionId } });
+  expect(records).toHaveLength(2);
+  // It has none of build's tools, so its work counts as plan's.
+  expect(polar.events).toMatchObject([
+    { credits: 6, metadata: { mode: "plan", modelId: "claude-sonnet-5-5" } },
+  ]);
+  const stored = await prisma.message.findFirst({ where: { id: replyId } });
+  expect(stored?.payload).toMatchObject({
+    metadata: { agent: "reviewer", mode: "plan" },
+  });
+});
+
+test("the request's mode counts for nothing beside an agent's tools", async () => {
+  replies = [says(100, 10)];
+  const bash = reviewer({ tools: ["read_file", "bash"] });
+  await readReply(await chat([user("u1")], { mode: "plan", agent: bash }));
+  expect(lastRequest.tools).toEqual(["read_file", "bash"]);
+  const turn = await prisma.turn.findFirst({ where: { id: "u1" } });
+  expect(turn?.mode).toBe("build");
+});
+
+// Attack 12: what a CLI that was changed by hand could send.
+test.each([
+  ["a tool there isn't", { tools: ["read_file", "sudo"] }],
+  ["no tools", { tools: [] }],
+  ["a prompt over the limit", { prompt: "x".repeat(12_001) }],
+  ["a permission", { permission: "allow" }],
+  ["a name with a line break", { name: "a\nb" }],
+])("an agent with %s is refused, and no model is asked", async (_, change) => {
+  const res = await chat([user("u1")], { agent: reviewer(change) });
+  expect(res.status).toBe(400);
+  expect(modelCalls).toBe(0);
+});
+
+// Attack 15, on the server.
+test("a project's agent can't choose a dearer model, the user's own can", async () => {
+  const model = "claude-opus-5-5";
+  replies = [says(100, 10), says(100, 10)];
+  await readReply(
+    await chat([user("u1")], {
+      modelId: "claude-haiku-5-5",
+      agent: reviewer({ model }),
+    }),
+  );
+  expect(lastRequest.model).toBe("claude-haiku-5-5");
+  await readReply(
+    await chat([user("u2")], {
+      modelId: "claude-haiku-5-5",
+      agent: reviewer({ model }, "user"),
+    }),
+  );
+  expect(lastRequest.model).toBe(model);
+  const used = await prisma.usageRecord.findMany({
+    where: { sessionId },
+    orderBy: { createdAt: "asc" },
+    select: { model: true },
+  });
+  expect(used.map(({ model }) => model)).toEqual(["claude-haiku-5-5", model]);
+});
+
+// Attack 16.
+test("a huge prompt leaves less for the reply, and can't overdraw", async () => {
+  polar = createFakePolar(20);
+  setPaymentsService(polar.service);
+  replies = [says(100, 10), says(100, 10)];
+  await readReply(await chat([user("u1")], { agent: reviewer() }));
+  const usual = lastRequest.max_tokens;
+  await readReply(
+    await chat([user("u2")], {
+      agent: reviewer({ prompt: "x".repeat(12_000) }),
+    }),
+  );
+  // 12,000 characters are counted as 5,100 tokens at $2/M, and a token of
+  // the reply costs five times that.
+  expect(usual - lastRequest.max_tokens).toBeGreaterThan(900);
+});
+
+test("the model is told when an agent takes over, and when it is gone", async () => {
+  replies = [says(100, 10), says(100, 10), says(100, 10)];
+  const first = await readReply(await chat([user("u1")]));
+  const answer = (id: string, agent?: string) => ({
+    id,
+    role: "assistant",
+    parts: [{ type: "text", text: "Done" }],
+    metadata: {
+      usage: {
+        inputTokens: 1,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 1,
+        reasoningTokens: 0,
+        costUsd: 0,
+      },
+      contextTokens: 1,
+      compactionId: null,
+      ...(agent === undefined ? {} : { agent }),
+    },
+  });
+  const upToU2 = [user("u1"), answer(first), user("u2")];
+  const second = await readReply(await chat(upToU2, { agent: reviewer() }));
+  expect(lastRequest.messages).toContain(
+    'from Build mode to the agent \\"reviewer\\"',
+  );
+  await readReply(
+    await chat([...upToU2, answer(second, "reviewer"), user("u3")]),
+  );
+  expect(lastRequest.messages).toContain(
+    'from the agent \\"reviewer\\" to Build mode',
+  );
+});
+
+test("a request without an agent has no header, and today's prompt", async () => {
+  replies = [says(100, 10)];
+  const res = await chat([user("u1")]);
+  expect(res.headers.get(AGENT_HEADER)).toBeNull();
+  await readReply(res);
+  expect(lastRequest.system).toContain("Current mode: Build.");
+  expect(lastRequest.tools).not.toContain("task");
+});
+
+test("a conversation with a subagent the server doesn't know goes on", async () => {
+  replies = [says(100, 10)];
+  await readReply(
+    await chat([
+      user("u1"),
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-task",
+            toolCallId: "t1",
+            state: "output-available",
+            input: { agent: "stranger", description: "Look", prompt: "Go" },
+            output: {
+              agent: "stranger",
+              outcome: "completed",
+              text: "Two bugs.",
+              cut: false,
+              sessionId: "child",
+            },
+          },
+        ],
+      },
+      user("u2"),
+    ]),
+  );
+  expect(lastRequest.messages).toContain("Two bugs.");
 });
 
 // Deleting a session -------------------------------------------------------

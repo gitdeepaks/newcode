@@ -22,6 +22,15 @@ function Screen() {
   return (
     <PromptTextArea
       clearOnSubmit
+      agent={{
+        mode: "build",
+        name: null,
+        mark: null,
+        modelId: "claude-haiku-5-5",
+        modelNote: null,
+      }}
+      takeAgent={() => ({ mode: "build", trusted: null })}
+      onRunCommand={async () => null}
       onSubmitPrompt={() =>
         openDialog({
           title: "Select model",

@@ -3,7 +3,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import { homedir, platform, release } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
-import { commandPlaces, isInPlace } from "../definitions/command-places";
+import { definitionPlaces, isInPlace } from "../definitions/definition-places";
 import { readOnlyGit } from "../git/read-only-git";
 import { isHiddenFile } from "../sandbox/hidden-files";
 import { gitStatus } from "../tools/runners";
@@ -225,19 +225,19 @@ async function describeEnvironment(
     shell: shell ? basename(shell) : null,
     date: localDate(now),
     git,
-    tree: formatTree(withoutCommandFiles(workspaceRoot, entries ?? [])),
+    tree: formatTree(withoutDefinitionFiles(workspaceRoot, entries ?? [])),
   };
 }
 
 /**
- * Nothing of a project's Command File is sent before the user said yes to
+ * Nothing of a project's Command File or Agent File is sent before the user said yes to
  * it, its name included (ADR-0020). A link can put one where the tree shows it.
  */
-function withoutCommandFiles(
+function withoutDefinitionFiles(
   workspaceRoot: string,
   entries: readonly string[],
 ): string[] {
-  const places = commandPlaces({ root: workspaceRoot, userDir: null });
+  const places = definitionPlaces({ root: workspaceRoot, userDir: null });
   return entries.filter(
     (entry) =>
       // Deeper ones only show as their folder.

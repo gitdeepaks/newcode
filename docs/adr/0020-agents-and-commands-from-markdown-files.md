@@ -34,18 +34,18 @@ This changes the sprint plan in one name: it had `mode: primary|subagent`. In ne
 - A new file shows up at once in Tab, in `@` and in `/`, marked "new". **It is asked about when it is first used**, not at the start. **Until then nothing of it reaches a model or the server: not its name, its description or its text.** The description matters most, because the main model reads the descriptions to choose a Subagent, so a stranger could steer it with one. A request is built only from trusted files, so there is no list in it that says "new".
 - The question shows the whole file, its tools, its model, its limits and each command it runs. It works like the permission question: nothing selected, hidden characters spelled out, and no yes before every page was shown. **In menus, lists, the status line and errors, a file's name and description are shown without control characters and escape sequences**, so they can't move the cursor or draw over the screen. The description a model gets is cleaned the same way. The answers are "Always, as it is now", "This session" and "No".
 - "Always" saves a hash of the file's bytes in the user's `config.json`, under the Workspace, as the answer for Checks is (ADR-0015). A changed file is marked "changed" and asked about again.
-- **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use. In code, what builds a message takes only a `TrustedCommand`, which only `allowCommand` makes.
+- **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use. In code, what builds a message or a request takes only a `TrustedCommand` or `TrustedAgent`, which only `allowFile` makes.
 - `--yolo` doesn't trust files. It means "don't ask about commands", and here a stranger writes the prompt. So a project's file without an earlier yes is refused.
 - **Trust is about what newcode sends by itself.** The agent's tools can read such a file as they can any other in the project; what they return is data. Closing them would keep the agent from helping with one.
 - A yes doesn't cover what the file points to: a script it runs, or a file it includes. ADR-0015 has the same gap.
 
 The user's own files in `~/.config/newcode` need no yes. The agent can't write there without a question, and commands in the Sandbox can't at all.
 
-**`~/.config/newcode/commands` may itself be a link to a folder anywhere** (added 2026-12-27), because it is the user's own and people who keep their settings in a repository link it. Its files must then really be in the folder it leads to: a single file that links out is still refused. A project's folders get no such freedom: a link out of the project is refused, for the folder and for a file.
+**`~/.config/newcode/commands` may itself be a link to a folder anywhere** (added 2026-12-27), because it is the user's own and people who keep their settings in a repository link it. Its files must then really be in the folder it leads to: a single file that links out is still refused. `~/.config/newcode/agents` doesn't have that freedom so far. A project's folders get none: a link out of the project is refused, for the folder and for a file.
 
-**The agent asks before it changes a Command File** (added 2026-12-27), in the project or in the folder the user's `commands` links to. Otherwise it could change what the user starts by its name.
+**The agent asks before it changes a Command File or an Agent File** (added 2026-12-27), in the project or in the user's own folders. Otherwise it could change what the user starts by its name.
 
-- `command-places.ts` says where they are, also behind links. File tools and the commands that newcode knows are asked about, each time: "always" isn't offered. `--yolo` refuses them.
+- `definition-places.ts` says where they are, also behind links. File tools and the commands that newcode knows are asked about, each time: "always" isn't offered. `--yolo` refuses them.
 - **The sandbox keeps the user's own closed to scripts**, since nobody is asked about those before they run. A yes runs the command outside it.
 - **It doesn't close a project's.** Tried on 2026-12-27: `git switch` then says "Switched to branch", exits with 0 and leaves the old command file behind as a change. And a changed project's file is asked about before it is used, whoever changed it.
 - Not covered: a script, or git, without a sandbox. For a project's file the question at its next use still holds. For the user's own nothing does.
@@ -61,6 +61,7 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 | **Files hold limits: "only these" (recommended)** | Can't be read or used as a grant | Can't say "ask about this one" |
 
 - `tools` picks from the tools a Mode already has. Left out, it is plan mode's, so a file that only holds a prompt can't change anything.
+- **An agent's limits hold for the Subagents it starts** (added 2026-12-28). It can start `general` only if it has all of `general`'s tools; `explore` only reads and comes with `task`. Otherwise a limited agent could hand the work to one without limits.
 - An agent has a **base Mode**, worked out from its tools: plan if plan mode has all of them, else build. The database, billing and "the user switched to plan mode" keep working with the two Modes there are. An agent based on build can't be started as a Subagent from plan mode.
 - `permission.edit` lists the only paths it may change, and `permission.bash` the only commands it may run. Anything else is refused, not asked about.
 - **The limits are a second evaluation, and the stricter answer counts.** They never join the user's rules.
@@ -114,7 +115,7 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 - The server gives only the tools of the base Mode, whatever the definition says, and refuses a model that can't be picked. The CLI refuses other tools too.
 - **A custom Subagent's definition is saved in its Child Session when that is made**, and later requests can't change it (ADR-0002). That needs one nullable column.
 - **Billing doesn't change.** It is the same route, so every call leaves a `UsageRecord` and has a `spendLimit`. But `billableContextTokens` must count the agent's prompt, or the limit is too high by up to 5,000 tokens.
-- **The server goes first.** An older one drops the unknown field without a word and answers as plain build mode. So each reply's metadata names its agent, and the CLI stops the Turn if the name is missing. Older CLIs send no `agent` and notice nothing.
+- **The server goes first.** An older one drops the unknown field without a word and answers as plain build mode. So each response names its agent in a header, `x-newcode-agent`, and the CLI stops the Turn if the name is missing. (Not in metadata at the start of the reply: a reply that is stopped there would keep half of its metadata, which older CLIs refuse to read.) The metadata at the end names it too, for the labels. Older CLIs send no `agent` and notice nothing.
 
 **Trade-off:** changing agents changes the system prompt, so that request pays for its cache again.
 

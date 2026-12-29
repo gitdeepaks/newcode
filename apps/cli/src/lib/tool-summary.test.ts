@@ -247,3 +247,26 @@ describe("task", () => {
     );
   });
 });
+
+test("a subagent that newcode doesn't know is named as one, in safe text", () => {
+  const summary = (agent: string) =>
+    formatToolSummary({
+      name: "task",
+      state: "output-available",
+      input: { agent, description: "Review auth", prompt: "Go" },
+      output: {
+        agent,
+        outcome: "completed",
+        text: "Fine.",
+        cut: false,
+        sessionId: "s1",
+      },
+    });
+  expect(summary("reviewer")).toContain(
+    'unknown subagent "reviewer": Review auth',
+  );
+  const nasty = summary("evil\u001b[2J\nname");
+  expect(nasty).not.toContain("\u001b");
+  expect(nasty).not.toContain("\n");
+  expect(summary("explore")).not.toContain("unknown");
+});

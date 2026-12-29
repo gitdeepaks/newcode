@@ -2,8 +2,6 @@ import { useRenderer, useTerminalDimensions } from "@opentui/react";
 import {
   FRESH_CONTEXT_TOKENS,
   getCodingModel,
-  getNextMode,
-  type Mode,
   shouldCompact,
 } from "newcode-ai";
 import { useEffect, useRef, useState } from "react";
@@ -14,21 +12,25 @@ import { OpenSubagentContext } from "../components/chat/subagent-card";
 import { todosToShow } from "../components/chat/todo-panel";
 import { ContextMeter } from "../components/context-meter";
 import { PromptTextArea } from "../components/prompt-text-area";
+import { useAgents } from "../hooks/use-agents";
 import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { useChatSession } from "../hooks/use-chat-session";
 import { useOpenSubagent } from "../hooks/use-open-subagent";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useRecommendedPrompt } from "../hooks/use-recommended-prompt";
 import { useSessionCommands } from "../hooks/use-session-commands";
+import { toRoute } from "../lib/agent-choice";
 import type { CommandRun } from "../lib/command-files";
 import { useModelSelection } from "../lib/model-selection";
 import { oneLine } from "../lib/one-line";
-import { pendingCommand } from "../lib/pending-command";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { noSandboxWarning } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
+import { pendingAgent, pendingCommand } from "../lib/tickets";
+import { subagentLabel } from "../lib/tool-summary";
 import { useTuiLayer } from "../lib/tui-layer-manager";
+import type { TurnAgent } from "../lib/turn-agent";
 import { typedAhead } from "../lib/typed-ahead";
 import {
   type ChatLocationState,
@@ -58,11 +60,18 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   const location = useLocation();
   const { width, height } = useTerminalDimensions();
   const routeState = chatLocationStateSchema.parse(location.state);
-  const [mode, setMode] = useState<Mode>(routeState.mode);
+  const agents = useAgents(
+    { mode: routeState.mode, name: routeState.agent ?? null },
+    modelId,
+  );
+  const agent = agents.selected;
+  const { mode } = agent;
   const [diffsExpanded, setDiffsExpanded] = useState(false);
   // Whether a message was sent here: the session has had its warning.
   const [hasSent, setHasSent] = useState(false);
   const sentRoutePromptRef = useRef(false);
+  /** The first message, if its agent wasn't allowed. */
+  const [unsent, setUnsent] = useState<string | null>(null);
   const session = useChatSession({ sessionId, mode, modelId });
   const {
     messages,
@@ -89,11 +98,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     modelId,
   });
 
-  const runSessionCommand = useSessionCommands({ sessionId, messages, mode });
+  const runSessionCommand = useSessionCommands({
+    sessionId,
+    messages,
+    choice: agents.choice,
+  });
   const { openSubagent, pickSubagent } = useOpenSubagent({
     sessionId,
     messages,
-    mode,
+    choice: agents.choice,
     isBusy: isBusy || compacting || undo.undoing,
   });
 
@@ -106,25 +119,45 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       navigate("/");
       return;
     }
-    const state: ChatLocationState = { prompt: "", mode };
+    const state: ChatLocationState = {
+      prompt: "",
+      ...toRoute(agents.choice),
+    };
     navigate(`/sessions/${from}`, { state });
   }
 
-  function submit(text: string) {
+  function submit(text: string, agent: TurnAgent) {
     suggestions.expect();
     setHasSent(true);
-    session.submit(text);
+    session.submit(text, agent);
   }
 
   async function runCommand(run: CommandRun) {
+    // From the home screen, another agent can have been selected since.
+    const agent = await agents.take({ earlier: run.agent });
+    if (agent === null) {
+      return {
+        isStopped: false,
+        message: "It has no agent to run it. Select one with Tab.",
+      };
+    }
     suggestions.expect();
     setHasSent(true);
-    const notSent = await session.runCommand(run);
+    const notSent = await session.runCommand({ ...run, agent });
     if (notSent !== null) {
       suggestions.cancel();
     }
     return notSent;
   }
+
+  // The user can leave while they are asked about an agent's file.
+  const isOpenRef = useRef(true);
+  useEffect(() => {
+    isOpenRef.current = true;
+    return () => {
+      isOpenRef.current = false;
+    };
+  }, []);
 
   // The prompt the session was opened with, unless it has history already.
   useEffect(() => {
@@ -133,9 +166,28 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     }
     sentRoutePromptRef.current = true;
     if (routeState.prompt !== "" && messages.length === 0) {
-      submit(routeState.prompt);
+      void submitFromRoute(routeState.prompt);
     }
   });
+
+  async function submitFromRoute(prompt: string) {
+    const earlier = pendingAgent.take(routeState.agentTicket);
+    const taken = agents.take({ earlier });
+    // At once where it can be: until then the user can type here.
+    const agent = taken instanceof Promise ? await taken : taken;
+    if (agent === null) {
+      setUnsent(prompt);
+    } else if (isOpenRef.current) {
+      submit(prompt, agent);
+    }
+  }
+
+  function takeUnsent() {
+    if (unsent !== null) {
+      setUnsent(null);
+    }
+    return unsent;
+  }
 
   function handleChatCommand(command: PromptCommandInvocation) {
     switch (command.name) {
@@ -153,6 +205,8 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         return undo.pickRevert(messages);
       case "/subagents":
         return pickSubagent();
+      case "/agents":
+        return agents.openList();
       default:
         return runSessionCommand(command) || handleCommand(command);
     }
@@ -181,9 +235,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   )?.metadata;
   const willCompact =
     latestMetadata !== undefined &&
-    shouldCompact(latestMetadata, getCodingModel(modelId));
+    shouldCompact(latestMetadata, getCodingModel(agent.modelId));
   const lowBalance = useBalanceNotice({
-    modelId,
+    modelId: agent.modelId,
     contextTokens:
       latestMetadata === undefined
         ? FRESH_CONTEXT_TOKENS
@@ -223,7 +277,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       ) {
         return false;
       }
-      setMode(getNextMode);
+      agents.selectNext();
       return true;
     },
   });
@@ -268,8 +322,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           )}
           contentWidth={contentWidth}
           messages={messages}
-          mode={mode}
-          modelId={modelId}
+          agent={session.turnAgent ?? agent}
           streaming={status === "streaming"}
           turnOpen={turnOpen}
           turns={undo.turns}
@@ -287,7 +340,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         {isReadOnly ? (
           <box width={contentWidth} paddingX={2}>
             <text fg={theme.textMuted}>
-              {`The ${subagent === null ? "" : `${subagent.agent} `}subagent's session, to read only · esc back`}
+              {subagent === null
+                ? "The subagent's session, to read only · esc back"
+                : `The ${subagentLabel(subagent.agent)}'s session, to read only · esc back`}
             </text>
           </box>
         ) : (
@@ -298,13 +353,17 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
             opening={!hydrated}
             takeTypedAhead={typedAhead.take}
             placeholder={suggestions.suggestion || "Send a message…"}
-            mode={mode}
-            modelId={modelId}
+            agent={agent}
+            takeAgent={agents.take}
             status={
               latestMetadata === undefined ? null : (
-                <ContextMeter metadata={latestMetadata} modelId={modelId} />
+                <ContextMeter
+                  metadata={latestMetadata}
+                  modelId={agent.modelId}
+                />
               )
             }
+            takeUnsent={takeUnsent}
             takeCommand={() => pendingCommand.take(routeState.commandTicket)}
             onSubmitPrompt={submit}
             onRunCommand={runCommand}

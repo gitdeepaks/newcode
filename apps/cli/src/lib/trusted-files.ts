@@ -1,8 +1,16 @@
 import { realpathSync } from "node:fs";
-import type { TrustAnswer } from "newcode-ai/client";
+import type { FileTrust, TrustAnswer } from "newcode-ai/client";
 import { toast } from "../components/toast";
 import { configService } from "./config";
 import { workspaceRoot } from "./workspace-root";
+
+/** Before a description in a list, which a stranger may have written. */
+export const TRUST_MARKS: Record<FileTrust, string> = {
+  own: "",
+  trusted: "[project] ",
+  new: "[project, new] ",
+  changed: "[project, changed] ",
+};
 
 const workspace = realpathSync(workspaceRoot);
 

@@ -2,9 +2,10 @@ import { lstatSync, readlinkSync, statSync } from "node:fs";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import {
-  type CommandPlace,
-  isCommandFile,
-} from "../definitions/command-places";
+  type DefinitionKind,
+  type DefinitionPlace,
+  isDefinitionFile,
+} from "../definitions/definition-places";
 import { plainLine } from "../definitions/plain-line";
 import type { Args } from "./options";
 import type { ShellWord } from "./read-shell";
@@ -12,9 +13,9 @@ import type { Environment, Script } from "./variables";
 
 /**
  * What nobody but the user can decide: whether a secret is sent, and whether
- * the agent changes a slash command (ADR-0020).
+ * the agent changes a slash command or an agent from a file (ADR-0020).
  */
-export type NeedsAnswer = "secret" | "command_file";
+export type NeedsAnswer = "secret" | "definition_file";
 
 export type Risk = {
   effect: "ask" | "deny";
@@ -45,8 +46,8 @@ export type Place = {
    * Nothing is asked about them without it.
    */
   secretsInGit?: (folder: string) => readonly string[] | null;
-  /** Where a write changes a slash command. */
-  commandPlaces?: readonly CommandPlace[];
+  /** Where a write changes a slash command or an agent. */
+  definitionPlaces?: readonly DefinitionPlace[];
 };
 
 /** What is known while one command is assessed. */
@@ -206,7 +207,10 @@ export function assessWrites(targets: Args, context: Context): Risk | null {
   return worst(targets.map((target) => assessWrite(target, context)));
 }
 
-type Folders = Pick<Place, "root" | "tempDirs" | "ownDirs" | "commandPlaces">;
+type Folders = Pick<
+  Place,
+  "root" | "tempDirs" | "ownDirs" | "definitionPlaces"
+>;
 
 /** For a file that a tool will change, by its absolute path. */
 export function assessChangedFile(file: string, place: Folders): Risk | null {
@@ -215,10 +219,10 @@ export function assessChangedFile(file: string, place: Folders): Risk | null {
 
 function assessRealFile(
   real: string,
-  { root, tempDirs, ownDirs, commandPlaces = [] }: Folders,
+  { root, tempDirs, ownDirs, definitionPlaces = [] }: Folders,
 ): Risk | null {
-  for (const place of commandPlaces) {
-    const risk = assessCommandFile(real, place, root);
+  for (const place of definitionPlaces) {
+    const risk = assessDefinitionFile(real, place, root);
     if (risk !== null) {
       return risk;
     }
@@ -240,13 +244,19 @@ function assessRealFile(
     : askOutside("changes a file outside the project");
 }
 
+const DEFINITIONS: Record<DefinitionKind, { one: string; many: string }> = {
+  commands: { one: "a slash command", many: "slash commands" },
+  agents: { one: "an agent", many: "agents" },
+};
+
 /**
- * A write to a Command File, or to a folder that can bring one along. The
- * agent would change what the user starts by its name.
+ * A write to a Command File or an Agent File, or to a folder that can bring
+ * one along. The agent would change what the user starts by its name, or its
+ * own limits.
  */
-function assessCommandFile(
+function assessDefinitionFile(
   real: string,
-  { isUsers, folder, linked }: CommandPlace,
+  { kind, isUsers, folder, linked }: DefinitionPlace,
   root: string,
 ): Risk | null {
   // The system may take `.Newcode` for `.newcode`.
@@ -257,14 +267,14 @@ function assessCommandFile(
 
   const isFile =
     linked.some((file) => same(file, real)) ||
-    (same(path.dirname(real), folder) && isCommandFile(path.basename(real)));
+    (same(path.dirname(real), folder) && isDefinitionFile(path.basename(real)));
   if (isFile || same(real, folder)) {
     return {
       effect: "ask",
       reason: isFile
-        ? `changes ${shown(real)}, ${isUsers ? "a slash command of yours" : "a slash command of this project"}`
-        : `can change the slash commands in ${shown(folder)}`,
-      needsAnswer: "command_file",
+        ? `changes ${shown(real)}, ${DEFINITIONS[kind].one} of ${isUsers ? "yours" : "this project"}`
+        : `can change the ${DEFINITIONS[kind].many} in ${shown(folder)}`,
+      needsAnswer: "definition_file",
       // The sandbox keeps the user's own closed: nothing else asks about them.
       ...(isUsers || !contains(root, real) ? { needsOutside: true } : {}),
     };
@@ -272,10 +282,10 @@ function assessCommandFile(
   if (!contains(real.toLowerCase(), folder.toLowerCase())) {
     return null;
   }
-  const reason = `can change the slash commands in ${shown(folder)}`;
+  const reason = `can change the ${DEFINITIONS[kind].many} in ${shown(folder)}`;
   // What unpacks into the whole project mostly has nothing to do with them.
   return real !== root
-    ? { effect: "ask", reason, needsAnswer: "command_file" }
+    ? { effect: "ask", reason, needsAnswer: "definition_file" }
     : isFolder(folder)
       ? ask(reason)
       : null;

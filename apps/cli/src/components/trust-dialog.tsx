@@ -1,5 +1,11 @@
 import { useTerminalDimensions } from "@opentui/react";
-import type { LoadedCommand, TrustAnswer } from "newcode-ai/client";
+import { getCodingModel } from "newcode-ai";
+import {
+  canChangeFiles,
+  type LoadedAgent,
+  type LoadedCommand,
+  type TrustAnswer,
+} from "newcode-ai/client";
 import { useEffect, useRef, useState } from "react";
 import { usePages } from "../hooks/use-pages";
 import { countHidden, spellOut } from "../lib/one-line";
@@ -29,32 +35,73 @@ const OTHER_ROWS = 23;
 type Line = { text: string; from: "file" | "newcode" };
 
 /**
- * All of a file, then the commands in it, as lines that fit, with nothing in
- * them hidden.
+ * All of a file, then what newcode does with it, as lines that fit, with
+ * nothing in them hidden.
  */
-function linesOf({ text, template }: LoadedCommand, width: number): Line[] {
+function linesOf(file: LoadedCommand | LoadedAgent, width: number): Line[] {
   const fitting = (line: string) => {
     const parts = wrapText(spellOut(line.replaceAll("\t", "  ")), width);
     return parts.length === 0 ? [""] : parts;
   };
-  const commands = template.flatMap((part) =>
-    part.kind === "command" ? [part.command] : [],
-  );
-  const lines = text.replaceAll("\r\n", "\n").replace(/\n$/, "").split("\n");
+  const understood =
+    "definition" in file ? describeAgent(file) : describeCommand(file);
+  const lines = file.text
+    .replaceAll("\r\n", "\n")
+    .replace(/\n$/, "")
+    .split("\n");
   return [
     ...lines
       .flatMap(fitting)
       .map((line) => ({ text: line, from: "file" as const })),
+    ...(understood.length === 0 ? [] : ["", ...understood])
+      .flatMap(fitting)
+      .map((line) => ({ text: line, from: "newcode" as const })),
+  ];
+}
+
+function describeCommand({ template, agent }: LoadedCommand): string[] {
+  const commands = template.flatMap((part) =>
+    part.kind === "command" ? [part.command] : [],
+  );
+  return [
+    ...(agent === null ? [] : [`It selects the agent ${agent} first.`]),
     ...(commands.length === 0
       ? []
       : [
-          "",
           "It runs, each time and before it is sent:",
           ...commands.map((command) => `$ ${command}`),
-        ]
-          .flatMap(fitting)
-          .map((line) => ({ text: line, from: "newcode" as const }))),
+        ]),
   ];
+}
+
+/** As newcode reads it: of two fields with one name, only the last counts. */
+function describeAgent({ definition, notes }: LoadedAgent): string[] {
+  const { tools, model, limits, use } = definition;
+  const canRun = tools.includes("bash");
+  const canChange = tools.some(
+    (tool) => tool !== "bash" && canChangeFiles(tool),
+  );
+  return [
+    "As newcode understands it:",
+    `Tools: ${tools.join(", ")}`,
+    `Model: ${model === null ? "yours" : `${getCodingModel(model).label}, if your model is of the same provider and costs no less`}`,
+    ...notes,
+    ...(use === "all" ? [] : [`Use: only as a ${use} agent`]),
+    ...(canChange
+      ? [`Changes files: ${describeLimit(limits.edit, "any")}`]
+      : []),
+    ...(canRun ? [`Runs commands: ${describeLimit(limits.bash, "any")}`] : []),
+    ...(canRun && limits.edit !== undefined
+      ? ["A command that it runs can still change other files."]
+      : []),
+  ];
+}
+
+function describeLimit(matches: readonly string[] | undefined, all: string) {
+  if (matches === undefined) {
+    return all;
+  }
+  return matches.length === 0 ? "none" : `only ${matches.join(", ")}`;
 }
 
 /**
@@ -63,11 +110,11 @@ function linesOf({ text, template }: LoadedCommand, width: number): Line[] {
  * last page was seen. Closing the dialog means no.
  */
 export function TrustDialog({
-  command,
+  file,
   trust,
   onAnswer,
 }: {
-  command: LoadedCommand;
+  file: LoadedCommand | LoadedAgent;
   trust: "new" | "changed";
   /** Called once. */
   onAnswer: (answer: TrustAnswer) => void;
@@ -79,7 +126,7 @@ export function TrustDialog({
 
   const { width, height } = useTerminalDimensions();
   const lines = linesOf(
-    command,
+    file,
     Math.max(20, Math.min(MAX_WIDTH, Math.floor(width * 0.8)) - 10),
   );
   const { shown, isAllSeen, label, back, forward } = usePages(
@@ -88,7 +135,7 @@ export function TrustDialog({
   );
   const choices = CHOICES.filter(({ answer }) => answer === "no" || isAllSeen);
   const selectedIndex = choices.findIndex(({ answer }) => answer === selected);
-  const hidden = countHidden(command.text.replaceAll("\r\n", "\n"));
+  const hidden = countHidden(file.text.replaceAll("\r\n", "\n"));
 
   function answer(given: TrustAnswer) {
     onAnswerRef.current?.(given);
@@ -144,11 +191,15 @@ export function TrustDialog({
     },
   });
 
+  const title =
+    "definition" in file
+      ? `Use this project's agent ${file.definition.name}?`
+      : `Use this project's /${file.name}?`;
   return (
-    <Dialog title={`Use this project's /${command.name}?`} maxWidth={MAX_WIDTH}>
+    <Dialog title={title} maxWidth={MAX_WIDTH}>
       <box flexDirection="column" gap={1}>
         <text height={1} flexShrink={0} wrapMode="none">
-          <strong>{command.path}</strong>
+          <strong>{file.path}</strong>
           <span fg={theme.warn}>
             {trust === "changed" ? "  changed since you said yes" : ""}
           </span>
@@ -181,8 +232,9 @@ export function TrustDialog({
           </text>
         )}
         <text fg={theme.warn} wrapMode="word" flexShrink={0}>
-          This file came with the project. Its text would be sent as your
-          message, with what is then in each @file it names.
+          {"definition" in file
+            ? "This file came with the project. Its text would tell the agent how to work, in each Turn that you select it for."
+            : "This file came with the project. Its text would be sent as your message, with what is then in each @file it names."}
         </text>
         <box flexDirection="column" flexShrink={0}>
           {choices.map((choice) => (

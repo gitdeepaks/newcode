@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
 import { chatErrorStatus } from "../lib/chat-stream";
-import { childOf, createChildSession } from "../lib/child-session";
+import { createChildSession } from "../lib/child-session";
 import { forkSession, MAX_TITLE_CHARS } from "../lib/fork-session";
 import {
   deleteSession,
@@ -165,7 +165,6 @@ export const sessionRoutes = new Hono<AuthVariables>()
 
     const session = await prisma.session.findFirst({
       where: liveSession(id, userId),
-      include: { parent: true },
     });
     if (!session) {
       return c.json({ error: "Session not found" }, 404);
@@ -187,13 +186,12 @@ export const sessionRoutes = new Hono<AuthVariables>()
       .filter((m) => !isEmptyMessage(m.payload))
       .map((m) => ({ ...m, mode: fromDbMode(m.mode) }));
     const payloads = withReplyLabels(stored).map(withCallsAnswered);
-    const child = childOf(session);
     return c.json({
       /** Set on a subagent's session, which is only to read. */
       subagent:
-        child === null
+        session.agent === null || session.parentId === null
           ? null
-          : { agent: child.agent, parentId: child.parent.id },
+          : { agent: session.agent, parentId: session.parentId },
       messages: stored.map((m, index) => ({
         payload: payloads[index],
         // For CLIs before v0.6.0, which keep these beside the messages.

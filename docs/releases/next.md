@@ -1,6 +1,15 @@
 <!-- Draft for the next version. Rename to <tag>.md for the release. -->
 
-**Your own slash commands, and a project's, from Markdown files. And newcode asks before the model gets a file that may hold secrets.**
+**Your own agents and slash commands, and a project's, from Markdown files. And newcode asks before the model gets a file that may hold secrets.**
+
+## Agents from files
+
+- **Yours:** a file `~/.config/newcode/agents/reviewer.md` with a description and a prompt becomes an agent. Press Tab to work with it, or pick it in `/agents`.
+- **Your `agents` folder can't be a link to another place**, unlike `commands`. newcode says so and doesn't use its files.
+- **It can only do less.** The file can name its tools, the paths it may change, the commands it may run and its model. It can't allow anything. Without a list of tools it has Plan's, so it changes nothing.
+- **A project's**, in `.newcode/agents/`, is asked about at your first message to it, and again when it changes. Until you say yes, newcode sends nothing of the file. It can't pick another provider or a dearer model than yours.
+- **If its file goes away**, Plan or Build takes its place and newcode says so. One that only reads never becomes Build.
+- **`use: subagent` does nothing yet.** Sessions with subagents from files come in a later version, and this is the first version that can open them.
 
 ## Slash commands from files
 
@@ -9,8 +18,8 @@
 - **The commands in a file run like the agent's:** newcode asks about the same ones, they are in the sandbox, and `/undo` covers them. Nothing you type after the name can become part of one.
 - **New, changed and deleted files** are noticed within a second, without a restart.
 - **Nothing is replaced:** newcode's own command comes first, then yours, then the project's. The `/` menu says why a file isn't used.
-- **The agent has to ask before it changes a command file.**
-- **`--yolo` refuses** a project's command that you haven't said yes to, and any change to a command file by the agent.
+- **The agent has to ask before it changes a command or agent file.**
+- **`--yolo` refuses** a project's command or agent that you haven't said yes to, and any change to such a file by the agent.
 
 ## Secret files
 

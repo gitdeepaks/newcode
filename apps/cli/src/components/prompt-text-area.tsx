@@ -1,10 +1,5 @@
 import type { TextareaRenderable } from "@opentui/core";
-import {
-  availableCodingModels,
-  type CodingModelId,
-  getModeConfig,
-  type Mode,
-} from "newcode-ai";
+import { getCodingModel, getModeConfig } from "newcode-ai";
 import {
   type ReactNode,
   useCallback,
@@ -13,14 +8,13 @@ import {
   useRef,
 } from "react";
 import { z } from "zod";
+import type { SelectedAgent } from "../hooks/use-agents";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
 import { useTrustQuestion } from "../hooks/use-trust-question";
 import { cliOptions } from "../lib/cli-options";
 import {
   type CommandRun,
-  describeProblem,
-  hasBash,
   type NotSent,
   trustCommandFile,
 } from "../lib/command-files";
@@ -32,6 +26,8 @@ import type {
 import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
+import { hasBash, type TurnAgent } from "../lib/turn-agent";
+import { describeProblem } from "../lib/watched-files";
 import { FileMentionPopover } from "./file-mention-popover";
 import { PromptCommandPopover } from "./prompt-command-popover";
 import { toast } from "./toast";
@@ -40,14 +36,23 @@ const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 
 type PromptTextAreaProps = {
   /** `typed` is what the user typed for it, if that was a command. */
-  onSubmitPrompt?: (prompt: string, typed?: string) => void;
+  onSubmitPrompt: (prompt: string, agent: TurnAgent, typed?: string) => void;
+  /**
+   * Who the message is for, before it is sent: the agent a command names, or
+   * the selected one. Null: nothing may be sent, and the user knows why.
+   */
+  takeAgent: (options?: {
+    named?: string | null;
+  }) => TurnAgent | Promise<TurnAgent | null>;
   /**
    * Runs a command that runs others first, and sends it. What comes back is
    * why it wasn't sent.
    */
-  onRunCommand?: (run: CommandRun) => Promise<NotSent | null>;
+  onRunCommand: (run: CommandRun) => Promise<NotSent | null>;
   /** One that was started before this prompt was there. Asked for once. */
   takeCommand?: () => CommandRun | null;
+  /** A message that this screen was opened with and didn't send. Once. */
+  takeUnsent?: () => string | null;
   /** Enter with nothing typed. Does nothing unless this is given. */
   onSubmitEmpty?: () => void;
   onPromptChange?: (prompt: string) => void;
@@ -61,16 +66,17 @@ type PromptTextAreaProps = {
   takeTypedAhead?: () => string;
   width?: number;
   placeholder?: string;
-  mode?: Mode;
-  modelId?: CodingModelId;
+  agent: SelectedAgent;
   /** Shown at the right of the mode and model line. */
   status?: ReactNode;
 };
 
 export function PromptTextArea({
   onSubmitPrompt,
+  takeAgent,
   onRunCommand,
   takeCommand,
+  takeUnsent,
   onSubmitEmpty,
   onPromptChange,
   onAcceptPlaceholder,
@@ -81,8 +87,7 @@ export function PromptTextArea({
   takeTypedAhead,
   width = 82,
   placeholder = "Ask anything…",
-  mode,
-  modelId,
+  agent,
   status,
 }: PromptTextAreaProps) {
   const theme = useTheme();
@@ -91,8 +96,8 @@ export function PromptTextArea({
   const fileMentionMenu = useFileMentionMenu();
   const askForTrust = useTrustQuestion();
   // For what goes on after a question, during which these can change.
-  const latestRef = useRef({ mode, onSubmitPrompt, onRunCommand });
-  latestRef.current = { mode, onSubmitPrompt, onRunCommand };
+  const latestRef = useRef({ takeAgent, onSubmitPrompt, onRunCommand });
+  latestRef.current = { takeAgent, onSubmitPrompt, onRunCommand };
 
   const clearPrompt = useCallback(() => {
     commandMenu.clearPrompt();
@@ -178,19 +183,45 @@ export function PromptTextArea({
   }
 
   function submitText(text: string) {
+    if (isPreparingRef.current) {
+      return;
+    }
+    const agent = takeAgent();
+    if (agent instanceof Promise) {
+      void submitOnceTaken(text, agent);
+    } else {
+      sendText(text, agent);
+    }
+  }
+
+  /** Without a yes to the agent's file, what was typed stays. */
+  async function submitOnceTaken(
+    text: string,
+    taken: Promise<TurnAgent | null>,
+  ) {
+    isPreparingRef.current = true;
+    const agent = await taken;
+    isPreparingRef.current = false;
+    // The user has left this screen, or typed on.
+    if (agent !== null && textareaRef.current?.plainText === text) {
+      sendText(text, agent);
+    }
+  }
+
+  function sendText(text: string, agent: TurnAgent) {
     if (clearOnSubmit) {
       clearPrompt();
     }
-    onSubmitPrompt?.(text);
+    latestRef.current.onSubmitPrompt(text, agent);
   }
 
   async function submitUnlessCommand(text: string) {
-    if (isRenderingRef.current) {
+    if (isPreparingRef.current) {
       return;
     }
-    isRenderingRef.current = true;
+    isPreparingRef.current = true;
     const choice = await commandMenu.chooseAgain(text);
-    isRenderingRef.current = false;
+    isPreparingRef.current = false;
     // The user has left this screen, or typed on.
     if (textareaRef.current?.plainText !== text) {
       return;
@@ -214,7 +245,7 @@ export function PromptTextArea({
   }
 
   // A second Enter can come while the files are read, or the user is asked.
-  const isRenderingRef = useRef(false);
+  const isPreparingRef = useRef(false);
 
   function runCommand(choice: PromptCommandChoice) {
     switch (choice.kind) {
@@ -242,53 +273,59 @@ export function PromptTextArea({
   /** On an error, what was typed stays, to be sent again. */
   async function sendCommandFile(name: string, args: string) {
     const typed = textareaRef.current?.plainText;
-    if (isRenderingRef.current || typed === undefined) {
+    if (isPreparingRef.current || typed === undefined) {
       return;
     }
-    isRenderingRef.current = true;
+    isPreparingRef.current = true;
     const allowed = await trustCommandFile(name, args, askForTrust);
-    const { mode, onRunCommand } = latestRef.current;
-    const runsNow =
-      onRunCommand !== undefined &&
-      allowed !== "refused" &&
-      allowed.ok &&
-      allowed.command.runsCommands &&
-      mode !== undefined &&
-      hasBash(mode);
-    const rendered =
-      allowed === "refused" || !allowed.ok || runsNow
-        ? allowed
-        : await allowed.command.render(null);
-    isRenderingRef.current = false;
-    // The user has left this screen.
-    if (textareaRef.current === null || rendered === "refused") {
+    if (allowed === "refused" || !allowed.ok) {
+      isPreparingRef.current = false;
+      if (allowed !== "refused" && textareaRef.current !== null) {
+        showNotSent(name, allowed.message);
+      }
       return;
     }
-    if (!rendered.ok) {
+    const { command } = allowed;
+    const agent = await latestRef.current.takeAgent({ named: command.agent });
+    const runsNow = agent !== null && command.runsCommands && hasBash(agent);
+    const rendered =
+      agent === null || runsNow ? null : await command.render(null);
+    isPreparingRef.current = false;
+    // The user has left this screen, or didn't allow the agent.
+    if (textareaRef.current === null || agent === null) {
+      return;
+    }
+    if (rendered !== null && !rendered.ok) {
       showNotSent(name, rendered.message);
       return;
     }
     if (textareaRef.current.plainText === typed) {
       clearPrompt();
     }
-    if ("command" in rendered) {
-      void runCommandFile({ name, typed, command: rendered.command });
+    if (rendered === null) {
+      void runCommandFile({ name, typed, agent, command });
     } else {
-      latestRef.current.onSubmitPrompt?.(rendered.text, typed);
+      latestRef.current.onSubmitPrompt(rendered.text, agent, typed);
     }
   }
 
   /** What was typed comes back if it isn't sent, before what is there now. */
   async function runCommandFile(run: CommandRun) {
-    const notSent = (await latestRef.current.onRunCommand?.(run)) ?? null;
-    const textarea = textareaRef.current;
-    if (notSent === null || textarea === null) {
+    const notSent = await latestRef.current.onRunCommand(run);
+    if (notSent === null || textareaRef.current === null) {
       return;
     }
-    replacePrompt(
-      [run.typed, textarea.plainText].filter((text) => text !== "").join("\n"),
-    );
+    giveBack(run.typed);
     showNotSent(run.name, notSent.message, notSent.isStopped);
+  }
+
+  function giveBack(text: string) {
+    const typedSince = textareaRef.current?.plainText;
+    replacePrompt(
+      typedSince === undefined || typedSince === ""
+        ? text
+        : `${text}\n${typedSince}`,
+    );
   }
 
   function showNotSent(name: string, description: string, isStopped = false) {
@@ -302,6 +339,10 @@ export function PromptTextArea({
   useEffect(() => {
     if (opening || disabled) {
       return;
+    }
+    const unsent = takeUnsent?.() ?? null;
+    if (unsent !== null) {
+      giveBack(unsent);
     }
     const run = takeCommand?.() ?? null;
     if (run !== null) {
@@ -358,13 +399,10 @@ export function PromptTextArea({
   }
 
   const promptBackground = theme.elevatedSurface;
-  const modeColor = mode ? getModeColor(theme, mode) : theme.accent;
+  const modeColor = getModeColor(theme, agent.mode);
   const borderColor = disabled ? theme.borderSubtle : modeColor;
-  const modeLabel = mode ? getModeConfig(mode).label : undefined;
-  const modelConfig = modelId
-    ? availableCodingModels.find((model) => model.id === modelId)
-    : undefined;
-  const promptHeight = modeLabel || modelConfig ? 6 : 4;
+  const modelConfig = getCodingModel(agent.modelId);
+  const promptHeight = 6;
   return (
     <box width={width} position="relative" flexShrink={0} overflow="visible">
       {commandMenu.isOpen ? (
@@ -437,35 +475,35 @@ export function PromptTextArea({
           selectionBg={theme.selection}
         />
 
-        {modeLabel || modelConfig ? (
-          <box
-            paddingX={1}
-            flexDirection="row"
-            justifyContent="space-between"
-            gap={1}
-          >
-            <text>
-              {modeLabel ? <span fg={modeColor}>{modeLabel}</span> : null}
-              {modeLabel && modelConfig ? (
-                <span fg={theme.textMuted}> · </span>
-              ) : null}
-              {modelConfig ? (
-                <span fg={theme.text}>{modelConfig.label}</span>
-              ) : null}
-              {modelConfig ? (
-                <span fg={theme.textMuted}>
-                  {" "}
-                  {formatProvider(modelConfig.provider)}
-                </span>
-              ) : null}
-              {cliOptions.yolo ? (
-                <span fg={theme.warn}> · yolo, never asks</span>
-              ) : null}
-              {sandbox.isOn ? null : <span fg={theme.warn}> · no sandbox</span>}
-            </text>
-            {opening ? <text fg={theme.textMuted}>opening…</text> : status}
-          </box>
-        ) : null}
+        <box
+          paddingX={1}
+          flexDirection="row"
+          justifyContent="space-between"
+          gap={1}
+        >
+          <text>
+            <span fg={modeColor}>
+              {agent.name ?? getModeConfig(agent.mode).label}
+            </span>
+            {agent.mark === null ? null : (
+              <span fg={theme.warn}> ({agent.mark})</span>
+            )}
+            <span fg={theme.textMuted}> · </span>
+            <span fg={theme.text}>{modelConfig.label}</span>
+            <span fg={theme.textMuted}>
+              {" "}
+              {formatProvider(modelConfig.provider)}
+            </span>
+            {agent.modelNote === null ? null : (
+              <span fg={theme.textMuted}> · {agent.modelNote}</span>
+            )}
+            {cliOptions.yolo ? (
+              <span fg={theme.warn}> · yolo, never asks</span>
+            ) : null}
+            {sandbox.isOn ? null : <span fg={theme.warn}> · no sandbox</span>}
+          </text>
+          {opening ? <text fg={theme.textMuted}>opening…</text> : status}
+        </box>
       </box>
     </box>
   );

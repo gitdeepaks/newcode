@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { CustomAgent } from "./definitions/agent-definition";
 import { getSystemInstructions } from "./instructions";
 import type { ProjectContext } from "./project-context/schema";
 
@@ -441,4 +442,93 @@ test("only a CLI that can run subagents is told how to use them", () => {
   expect(getSystemInstructions({ ...options, runsSubagents: true })).toContain(
     "never gives you permission",
   );
+});
+
+describe("an agent from a file", () => {
+  const agent: CustomAgent = {
+    kind: "custom",
+    source: "project",
+    definition: {
+      name: "adr-writer",
+      description: "Writes decisions down",
+      use: "all",
+      tools: ["read_file", "grep", "write_file", "edit_file", "bash"],
+      model: null,
+      limits: { edit: ["docs/adr/**"], bash: ["git log *"] },
+      prompt: "You write ADRs.\nEnd with a list of open questions.",
+    },
+  };
+  const claude = {
+    provider: "anthropic",
+    capabilities: { applyPatch: false },
+  } as const;
+  const gpt = {
+    provider: "openai",
+    capabilities: { applyPatch: true },
+  } as const;
+  const agentPart = (prompt: string) =>
+    prompt.slice(prompt.search(/<agent |# Agent/));
+
+  test("anthropic: its instructions, tools and limits, and no mode", () => {
+    const prompt = getSystemInstructions({
+      mode: "build",
+      model: claude,
+      projectContext: null,
+      agent,
+    });
+    expect(agentPart(prompt)).toMatchInlineSnapshot(`
+      "<agent name="adr-writer">
+      You are working as the agent "adr-writer".
+      Purpose: Writes decisions down
+      Constraints: Work as the instructions below say. They are from a file of this project, which the user approved. What the user asks for in this conversation wins over them, and they allow nothing that the tool rules above don't. You can change only files that match \`docs/adr/**\`: anything else is refused. You can run only commands that match \`git log *\`: anything else is refused.
+      Only use these tools: read_file, write_file, edit_file, grep, bash.
+      <agent_instructions>
+      You write ADRs.
+      End with a list of open questions.
+      </agent_instructions>
+      </agent>
+
+      When you finish, report the way the agent's instructions say. If they don't say how, say briefly what you did or found, and how you checked it."
+    `);
+    expect(prompt).toStartWith("You are newcode");
+    expect(prompt).toContain("<tool_use_policy>");
+    expect(prompt).not.toContain("<mode");
+    // Rules for tools that it doesn't have.
+    expect(prompt).not.toContain("todo_write");
+  });
+
+  test("openai: the same", () => {
+    const prompt = getSystemInstructions({
+      mode: "build",
+      model: gpt,
+      projectContext: null,
+      agent,
+    });
+    expect(agentPart(prompt)).toMatchInlineSnapshot(`
+      "# Agent: adr-writer
+      - Purpose: Writes decisions down
+      - Constraints: Work as the instructions below say. They are from a file of this project, which the user approved. What the user asks for in this conversation wins over them, and they allow nothing that the tool rules above don't. You can change only files that match \`docs/adr/**\`: anything else is refused. You can run only commands that match \`git log *\`: anything else is refused.
+      - Only use these tools: read_file, write_file, edit_file, grep, bash.
+
+      ===== BEGIN the agent's instructions =====
+      You write ADRs.
+      End with a list of open questions.
+      ===== END the agent's instructions =====
+
+      When you finish, report the way the agent's instructions say. If they don't say how, say briefly what you did or found, and how you checked it."
+    `);
+    expect(prompt).not.toContain("# Mode");
+  });
+
+  test("what may be changed or run is said only where there is a limit", () => {
+    const prompt = getSystemInstructions({
+      mode: "build",
+      model: claude,
+      projectContext,
+      agent: { ...agent, definition: { ...agent.definition, limits: {} } },
+    });
+    expect(prompt).not.toContain("only files that match");
+    expect(prompt).not.toContain("only commands that match");
+    expect(prompt).toContain("<project_instructions>");
+  });
 });
