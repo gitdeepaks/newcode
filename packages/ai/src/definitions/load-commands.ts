@@ -56,7 +56,8 @@ export type FileProblem = {
     | "bad_yaml"
     | "bad_field"
     | "empty_prompt"
-    | "commands_not_supported"
+    | "open_command"
+    | "arguments_in_command"
     | "arguments_in_file"
     | "unreadable";
   message: string;
@@ -357,8 +358,10 @@ async function loadFile({
 }
 
 const TEMPLATE_MESSAGES = {
-  commands_not_supported:
-    "It runs a command with !`…`, which newcode doesn't support yet. Ask the agent to run it instead, or write \\!` for plain text.",
+  open_command:
+    "A command, written as !`…`, has to end on the same line. Write \\!` for plain text.",
+  arguments_in_command:
+    "$ARGUMENTS can't be in a command, !`…`, since what is typed must never run. Ask the agent to run it instead.",
   arguments_in_file:
     "$ARGUMENTS can't name a file after @. Ask the agent to read the file instead.",
 };

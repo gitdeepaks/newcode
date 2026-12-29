@@ -123,6 +123,10 @@ YAML is read with `Bun.YAML`, which is in Bun 1.3.3, the oldest we support. That
 
 PR 1 has the user's folder only. It is read at the start, when a `/` is typed and again when a command is used, so a changed file works without a restart; the look each second comes with PR 2, where a folder is first asked about. `renderCommand` has no `runTool`, `allowsBash` or `signal` yet, and one more error: `empty`, for a command that needs arguments and got none. `\!`, `\@` and `\$` stand for the characters themselves.
 
+**Built in PR 3:** `runTool` and `signal` are one value, `commands`, which is null where the agent has no `bash`. So there is no `allowsBash` that could say something else than the tools. One more error, `not_run`, is for a command that couldn't start, and each error says if a command `hasRun`, so that the user is told of `/undo`. Output goes in as `<command_output command="…" exit_code="1">`, without escape codes.
+
+A command that runs others needs a Session, so from the home screen the file is trusted there, and the chat runs it when it is open. Its Turn has the name that was typed. If nothing was sent, that Turn has no Message: `/undo` covers it, and "revert to here" on an earlier Message does too. The model isn't told of either, since it never heard of the command. The chat finds the command by a ticket in its route, so one that was left behind never runs in another Session. Whether it may run is decided by the Mode of that moment, not of the moment it was typed.
+
 ```ts
 export async function renderCommand(
   command: LoadedCommand,

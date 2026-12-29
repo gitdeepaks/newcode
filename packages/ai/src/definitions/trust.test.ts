@@ -56,6 +56,7 @@ async function use(
   const rendered = await renderCommand(allowed.command, "", {
     workspaceRoot: workspace,
     ownDirs: [],
+    commands: null,
   });
   return rendered.ok ? rendered.text : rendered.error.message;
 }

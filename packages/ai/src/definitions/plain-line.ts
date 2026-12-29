@@ -20,3 +20,17 @@ export function plainLine(text: string): string {
     .replace(/ {2,}/g, " ")
     .trim();
 }
+
+/** All but the tab and the end of a line. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: that is what it removes.
+export const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+/**
+ * What a command printed, without what only a terminal understands. Lines and
+ * tabs stay. For text that goes to the model and is shown to the user.
+ */
+export const plainText = (text: string): string =>
+  Bun.stripANSI(text.replace(TERMINAL_STRING, "")).replace(
+    CONTROL_CHARACTERS,
+    "",
+  );

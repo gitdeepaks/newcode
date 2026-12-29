@@ -20,7 +20,10 @@ import { useOpenSubagent } from "../hooks/use-open-subagent";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useRecommendedPrompt } from "../hooks/use-recommended-prompt";
 import { useSessionCommands } from "../hooks/use-session-commands";
+import type { CommandRun } from "../lib/command-files";
 import { useModelSelection } from "../lib/model-selection";
+import { oneLine } from "../lib/one-line";
+import { pendingCommand } from "../lib/pending-command";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { noSandboxWarning } from "../lib/sandbox";
@@ -34,6 +37,7 @@ import {
 
 const MAX_CONTENT_WIDTH = 120;
 const HORIZONTAL_PADDING = 4;
+const SHOWN_COMMAND_CHARS = 60;
 
 export function ChatScreen() {
   const { id: sessionId } = useParams<{ id: string }>();
@@ -110,6 +114,16 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     suggestions.expect();
     setHasSent(true);
     session.submit(text);
+  }
+
+  async function runCommand(run: CommandRun) {
+    suggestions.expect();
+    setHasSent(true);
+    const notSent = await session.runCommand(run);
+    if (notSent !== null) {
+      suggestions.cancel();
+    }
+    return notSent;
   }
 
   // The prompt the session was opened with, unless it has history already.
@@ -230,11 +244,13 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     ? "Undoing..."
     : session.runningCheck !== null
       ? `Checking: ${session.runningCheck}... (esc to skip)`
-      : status === "submitted" || compacting
-        ? compacting || willCompact
-          ? "Summarizing older history..."
-          : "Thinking..."
-        : null;
+      : session.runningCommand !== null
+        ? `Running: ${oneLine(session.runningCommand, SHOWN_COMMAND_CHARS)}... (esc to stop)`
+        : status === "submitted" || compacting
+          ? compacting || willCompact
+            ? "Summarizing older history..."
+            : "Thinking..."
+          : null;
 
   return (
     <box
@@ -289,7 +305,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
                 <ContextMeter metadata={latestMetadata} modelId={modelId} />
               )
             }
+            takeCommand={() => pendingCommand.take(routeState.commandTicket)}
             onSubmitPrompt={submit}
+            onRunCommand={runCommand}
             onPromptChange={suggestions.onPromptChange}
             onAcceptPlaceholder={
               suggestions.suggestion === "" ? undefined : suggestions.accept

@@ -2,13 +2,20 @@
 export type TemplatePart =
   | { kind: "text"; text: string }
   | { kind: "arguments" }
-  | { kind: "file"; path: string };
+  | { kind: "file"; path: string }
+  /** Run by `bash`, for its output. */
+  | { kind: "command"; command: string };
 
 export type ParsedTemplate =
   | { ok: true; parts: TemplatePart[] }
-  | { ok: false; kind: "commands_not_supported" | "arguments_in_file" };
+  | {
+      ok: false;
+      kind: "open_command" | "arguments_in_command" | "arguments_in_file";
+    };
 
 const ARGUMENTS = /\$ARGUMENTS(?![A-Za-z0-9_])/;
+/** Anything that bash could take for them. */
+const ARGUMENTS_IN_COMMAND = /\$\{?ARGUMENTS/;
 const TOKEN = new RegExp(
   [
     String.raw`\\(?<literal>[!@$])`,
@@ -38,13 +45,27 @@ export function parseTemplate(template: string): ParsedTemplate {
   }
 
   for (const match of template.matchAll(TOKEN)) {
+    if (match.index < end) {
+      // In a command, which is taken as it is.
+      continue;
+    }
     text += template.slice(end, match.index);
     end = match.index + match[0].length;
     const { literal, command, file } = match.groups ?? {};
     if (literal !== undefined) {
       text += literal;
     } else if (command !== undefined) {
-      return { ok: false, kind: "commands_not_supported" };
+      const [line = ""] = template.slice(end).split("\n", 1);
+      const length = line.indexOf("`");
+      const written = line.slice(0, length).trim();
+      if (length === -1 || written === "") {
+        return { ok: false, kind: "open_command" };
+      }
+      if (ARGUMENTS_IN_COMMAND.test(written)) {
+        return { ok: false, kind: "arguments_in_command" };
+      }
+      add({ kind: "command", command: written });
+      end += length + 1;
     } else if (file === undefined) {
       add({ kind: "arguments" });
     } else if (ARGUMENTS.test(file)) {

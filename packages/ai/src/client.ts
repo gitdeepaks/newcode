@@ -35,9 +35,11 @@ export {
   loadCommands,
 } from "./definitions/load-commands";
 export {
+  type CommandRunner,
   type RenderError,
   type RenderResult,
   renderCommand,
+  runsCommands,
 } from "./definitions/render-command";
 export {
   allowCommand,

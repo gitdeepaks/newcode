@@ -34,7 +34,9 @@ export function createRunningTools() {
 
   return {
     /** Follows a call from its start until `done`. */
-    watch(toolCallId: string): ToolCallWatch & { done(): void } {
+    watch(
+      toolCallId: string,
+    ): ToolCallWatch & { signal: AbortSignal; done(): void } {
       const tool: RunningTool = {
         abort: new AbortController(),
         raw: "",

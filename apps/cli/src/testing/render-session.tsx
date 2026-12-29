@@ -12,7 +12,7 @@ import { router } from "../routes/router";
  * that many times, with no render between. `typeAhead` is
  * typed at once, whether or not a field takes it. `typeOn` is typed key by key,
  * without a pause, while a chat opens. `keys` are pressed instead, one after
- * the other, `quit` closes the app as Ctrl+C does, and `crash` ends
+ * the other, `click` is a text to click on, `quit` closes the app as Ctrl+C does, and `crash` ends
  * it as `kill -9` does. `touch` makes a file, for the test to see how far it
  * is, and `waitMs` waits before the input. The first prompt is sent by opening the session, as
  * from the home screen; without one the app starts on the home screen. Prints
@@ -29,6 +29,7 @@ const keySchema = z.enum([
   "enter",
   "escape",
   "delete",
+  "tab",
   "ctrl+o",
   "ctrl+d",
   "hold ctrl+d",
@@ -47,6 +48,7 @@ const { prompt, steps } = z
         touch: z.string().optional(),
         waitMs: z.number().optional(),
         keys: z.array(keySchema).optional(),
+        click: z.string().optional(),
         quit: z.boolean().optional(),
         crash: z.boolean().optional(),
       }),
@@ -147,6 +149,8 @@ async function press(key: z.infer<typeof keySchema>) {
         return screen.mockInput.pressEscape();
       case "delete":
         return screen.mockInput.pressBackspace();
+      case "tab":
+        return screen.mockInput.pressTab();
       case "ctrl+o":
         return screen.mockInput.pressKey("o", { ctrl: true });
       case "ctrl+d":
@@ -179,6 +183,7 @@ for (const step of steps) {
     touch,
     waitMs = 0,
     keys = [],
+    click,
     quit = false,
     crash,
   } = step;
@@ -212,6 +217,13 @@ for (const step of steps) {
   }
   if (typeOn !== undefined) {
     await typeWhileOpening(typeOn);
+  }
+  if (click !== undefined) {
+    const lines = screen.captureCharFrame().split("\n");
+    const row = lines.findIndex((line) => line.includes(click));
+    await act(() =>
+      screen.mockMouse.click(lines[row]?.indexOf(click) ?? 0, row),
+    );
   }
   for (const key of keys) {
     await press(key);

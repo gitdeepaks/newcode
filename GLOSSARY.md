@@ -103,7 +103,7 @@ A run of one of the project's own lint, typecheck or test commands by the CLI, w
 _Avoid_: verification, test run (the agent's own `bash` calls are not Checks)
 
 **Command File**:
-A Markdown file whose text becomes the user's **Message** when they type its name after a `/`. It can include their arguments and files of the **Workspace**.
+A Markdown file whose text becomes the user's **Message** when they type its name after a `/`. It can include their arguments, files of the **Workspace** and what a command prints. Such a command runs before the **Message** is sent, in its **Turn**.
 _Avoid_: macro, skill, prompt template
 
 **Trusted File**:

@@ -5,13 +5,25 @@ import {
   getModeConfig,
   type Mode,
 } from "newcode-ai";
-import { type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { z } from "zod";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
 import { useTrustQuestion } from "../hooks/use-trust-question";
 import { cliOptions } from "../lib/cli-options";
-import { describeProblem, renderCommandFile } from "../lib/command-files";
+import {
+  type CommandRun,
+  describeProblem,
+  hasBash,
+  type NotSent,
+  trustCommandFile,
+} from "../lib/command-files";
 import { getModeColor } from "../lib/mode-style";
 import type {
   PromptCommandChoice,
@@ -29,6 +41,13 @@ const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 type PromptTextAreaProps = {
   /** `typed` is what the user typed for it, if that was a command. */
   onSubmitPrompt?: (prompt: string, typed?: string) => void;
+  /**
+   * Runs a command that runs others first, and sends it. What comes back is
+   * why it wasn't sent.
+   */
+  onRunCommand?: (run: CommandRun) => Promise<NotSent | null>;
+  /** One that was started before this prompt was there. Asked for once. */
+  takeCommand?: () => CommandRun | null;
   /** Enter with nothing typed. Does nothing unless this is given. */
   onSubmitEmpty?: () => void;
   onPromptChange?: (prompt: string) => void;
@@ -50,6 +69,8 @@ type PromptTextAreaProps = {
 
 export function PromptTextArea({
   onSubmitPrompt,
+  onRunCommand,
+  takeCommand,
   onSubmitEmpty,
   onPromptChange,
   onAcceptPlaceholder,
@@ -69,6 +90,9 @@ export function PromptTextArea({
   const commandMenu = usePromptCommandMenu();
   const fileMentionMenu = useFileMentionMenu();
   const askForTrust = useTrustQuestion();
+  // For what goes on after a question, during which these can change.
+  const latestRef = useRef({ mode, onSubmitPrompt, onRunCommand });
+  latestRef.current = { mode, onSubmitPrompt, onRunCommand };
 
   const clearPrompt = useCallback(() => {
     commandMenu.clearPrompt();
@@ -222,27 +246,68 @@ export function PromptTextArea({
       return;
     }
     isRenderingRef.current = true;
-    const rendered = await renderCommandFile(name, args, askForTrust);
+    const allowed = await trustCommandFile(name, args, askForTrust);
+    const { mode, onRunCommand } = latestRef.current;
+    const runsNow =
+      onRunCommand !== undefined &&
+      allowed !== "refused" &&
+      allowed.ok &&
+      allowed.command.runsCommands &&
+      mode !== undefined &&
+      hasBash(mode);
+    const rendered =
+      allowed === "refused" || !allowed.ok || runsNow
+        ? allowed
+        : await allowed.command.render(null);
     isRenderingRef.current = false;
     // The user has left this screen.
-    if (textareaRef.current === null) {
-      return;
-    }
-    if (rendered === "refused") {
+    if (textareaRef.current === null || rendered === "refused") {
       return;
     }
     if (!rendered.ok) {
-      toast.error(`Could not send /${name}`, {
-        description: rendered.message,
-        duration: 9000,
-      });
+      showNotSent(name, rendered.message);
       return;
     }
     if (textareaRef.current.plainText === typed) {
       clearPrompt();
     }
-    onSubmitPrompt?.(rendered.text, typed);
+    if ("command" in rendered) {
+      void runCommandFile({ name, typed, command: rendered.command });
+    } else {
+      latestRef.current.onSubmitPrompt?.(rendered.text, typed);
+    }
   }
+
+  /** What was typed comes back if it isn't sent, before what is there now. */
+  async function runCommandFile(run: CommandRun) {
+    const notSent = (await latestRef.current.onRunCommand?.(run)) ?? null;
+    const textarea = textareaRef.current;
+    if (notSent === null || textarea === null) {
+      return;
+    }
+    replacePrompt(
+      [run.typed, textarea.plainText].filter((text) => text !== "").join("\n"),
+    );
+    showNotSent(run.name, notSent.message, notSent.isStopped);
+  }
+
+  function showNotSent(name: string, description: string, isStopped = false) {
+    if (isStopped) {
+      toast.info(`Stopped /${name}`, { description, duration: 9000 });
+    } else {
+      toast.error(`Could not send /${name}`, { description, duration: 9000 });
+    }
+  }
+
+  useEffect(() => {
+    if (opening || disabled) {
+      return;
+    }
+    const run = takeCommand?.() ?? null;
+    if (run !== null) {
+      void runCommandFile(run);
+    }
+  });
 
   function handleFileMentionSelect(index: number) {
     if (disabled) {

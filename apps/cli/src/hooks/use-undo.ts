@@ -175,6 +175,18 @@ export function useUndo(sessionId: string) {
       .slice(index)
       .filter(({ role }) => role === "user")
       .map(({ id }) => id);
+    // A slash command that ran something and then wasn't sent has a Turn
+    // without a message. It goes with the message before it.
+    fromHere.push(
+      ...turns.flatMap(({ messageId, unsent }) =>
+        messageId !== null &&
+        unsent !== null &&
+        unsent.after !== null &&
+        fromHere.includes(unsent.after)
+          ? [messageId]
+          : [],
+      ),
+    );
     const undoable = turns.filter(
       (turn) =>
         !turn.undone &&
@@ -213,7 +225,9 @@ export function useUndo(sessionId: string) {
   function pickRevert(messages: readonly UIMessage[]) {
     const options = turns
       .flatMap(({ messageId, prompt, files, startedAt, undone }) =>
-        messageId === null || undone
+        messageId === null ||
+        undone ||
+        messages.every(({ id }) => id !== messageId)
           ? []
           : [
               {

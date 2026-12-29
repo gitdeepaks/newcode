@@ -13,10 +13,13 @@ import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useStartSession } from "../hooks/use-start-session";
 import { type AuthSession, authConfigService } from "../lib/auth/auth-config";
 import { getValidAuthSession } from "../lib/auth/oauth";
+import type { CommandRun } from "../lib/command-files";
 import { useModelSelection } from "../lib/model-selection";
+import { pendingCommand } from "../lib/pending-command";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { typedAhead } from "../lib/typed-ahead";
+import type { ChatLocationState } from "../routes/state";
 
 const MAX_CONTENT_WIDTH = 94;
 const HORIZONTAL_PADDING = 4;
@@ -106,7 +109,11 @@ export function HomeScreen() {
     Math.min(MAX_CONTENT_WIDTH, width - HORIZONTAL_PADDING),
   );
 
-  const handleSubmitPrompt = async (prompt: string, typed = prompt) => {
+  const handleSubmitPrompt = async (
+    prompt: string,
+    typed = prompt,
+    run?: CommandRun,
+  ) => {
     // A second Enter can come before the render that turns it off.
     if (isOpeningRef.current) {
       return;
@@ -115,7 +122,12 @@ export function HomeScreen() {
     setOpening(true);
     typedAhead.keep("");
     // Once it opened one, this screen goes; until then it still takes text.
-    if (!(await startSession({ prompt, mode }))) {
+    const state: ChatLocationState = {
+      prompt,
+      mode,
+      ...(run === undefined ? {} : { commandTicket: pendingCommand.keep(run) }),
+    };
+    if (!(await startSession(state))) {
       setOpening(false);
       setFailed(({ count }) => ({ count: count + 1, message: typed }));
     }
@@ -177,6 +189,11 @@ export function HomeScreen() {
             modelId={modelId}
             onSubmitPrompt={(prompt, typed) => {
               void handleSubmitPrompt(prompt, typed);
+            }}
+            onRunCommand={async (run) => {
+              await handleSubmitPrompt("", run.typed, run);
+              // The chat runs it, and says there what is wrong.
+              return null;
             }}
             onSubmitEmpty={() => {
               // A session without a first prompt; the chat screen asks for it.

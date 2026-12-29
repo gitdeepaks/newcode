@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -119,7 +119,10 @@ type Step = {
     | "ctrl+o"
     | "ctrl+d"
     | "hold ctrl+d"
+    | "tab"
   )[];
+  /** A text on the screen to click on. */
+  click?: string;
   quit?: boolean;
   crash?: boolean;
 };
@@ -2498,6 +2501,23 @@ const putCommand = (file: string, text: string) =>
 const commandFile = (description: string, template: string) =>
   `---\ndescription: ${description}\n---\n${template}\n`;
 
+/**
+ * Allows exactly these in the user's own config. Without a sandbox (on Linux,
+ * in CI) newcode would ask first: Esc would then answer the question, and a
+ * command that must not start would only wait for a yes.
+ */
+const allowInBash = (...commands: string[]) =>
+  Bun.write(
+    configFile(),
+    JSON.stringify({
+      permissions: commands.map((match) => ({
+        effect: "allow",
+        tool: "bash",
+        match,
+      })),
+    }),
+  );
+
 /** The text of each message of the user's in a request. */
 function userTexts(request: string | undefined): string[] {
   const { messages } = JSON.parse(request ?? "null");
@@ -2548,7 +2568,7 @@ test("a broken command file is named with its reason, and the others work", asyn
     commandFile('"\\e[31mA good one\\e[2J"', "Say hi."),
   );
   await putCommand("broken.md", "no fields");
-  await putCommand("runs.md", commandFile("Runs", "Look at !`git diff`"));
+  await putCommand("runs.md", commandFile("Runs", "Look at !`git diff"));
   const { output, exitCode, chatRequests } = await runSession({
     prompt: null,
     replies: [says("Hi there")],
@@ -2563,7 +2583,9 @@ test("a broken command file is named with its reason, and the others work", asyn
   });
 
   expect(flat(output)).toContain("broken.md: It has to start with a line");
-  expect(flat(output)).toContain("runs.md: It runs a command with !`…`");
+  expect(flat(output)).toContain(
+    "runs.md: A command, written as !`…`, has to end",
+  );
   expect(output).not.toContain("[31m");
   expect(exitCode).toBe(0);
   expect(chatRequests).toHaveLength(1);
@@ -3083,3 +3105,200 @@ test("--yolo doesn't send a secret file, since nobody is asked", async () => {
   expect(exitCode).toBe(0);
   expect(JSON.stringify(chatRequests)).not.toContain("hidden");
 }, 30_000);
+
+describe("commands in a slash command (ADR-0020)", () => {
+  /** The files of a repository, so that `/undo` works. */
+  const inGit = () =>
+    Bun.spawnSync(["git", "init", "-q"], {
+      cwd: workspace,
+      env: withoutGitEnv(),
+    });
+
+  test("a project's runs from the home screen, after a yes that names what runs", async () => {
+    await Bun.write(
+      projectCommand("review.md"),
+      commandFile(
+        "Review",
+        "Review this:\n!`echo zebra; exit 1`\nBe $ARGUMENTS.",
+      ),
+    );
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: null,
+      replies: [says("Looks good")],
+      steps: [
+        { until: "Press Enter to open chat", input: "/review strict" },
+        { until: "It runs, each time", keys: ["down", "enter"] },
+        { until: "Looks good" },
+      ],
+    });
+    expect(flat(output)).toContain("$ echo zebra; exit 1");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(userTexts(chatRequests[0])).toEqual([
+      'Review this:\n<command_output command="echo zebra; exit 1" exit_code="1">\nzebra\n</command_output>\nBe strict.',
+    ]);
+  }, 30_000);
+
+  test("a no ends it: nothing is sent, what was typed stays, and /undo takes back the rest", async () => {
+    inGit();
+    await Bun.write(join(workspace, "a.txt"), "before\n");
+    await putCommand(
+      "tidy.md",
+      commandFile("Tidy", "!`echo after > a.txt` !`git commit --amend` Go on."),
+    );
+    const { output, exitCode, chatRequests, allRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready")],
+      steps: [
+        { until: "Ready", input: "/tidy now" },
+        { until: "rewrites the last commit", keys: ["escape"] },
+        { until: "Could not send /tidy", waitMs: 200 },
+        // What was typed is back in the prompt.
+        { until: "/tidy now", keys: Array(9).fill("delete") },
+        { until: "Ready", input: "/undo" },
+        { until: "Undid" },
+      ],
+    });
+    expect(flat(output)).toContain("You said no to `git commit --amend`");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(allRequests.join("\n")).not.toContain("tidy");
+    expect(await Bun.file(join(workspace, "a.txt")).text()).toBe("before\n");
+  }, 40_000);
+
+  test("what it changed goes with the message before it in /revert", async () => {
+    inGit();
+    await putCommand(
+      "tidy.md",
+      commandFile("Tidy", "!`echo 2 > b.txt` !`git commit --amend` Go on."),
+    );
+    const { exitCode, output } = await runSession({
+      prompt: "First",
+      replies: [calls(bashCall("call_1", "echo 1 > a.txt")), says("Ready")],
+      steps: [
+        { until: "Ready", input: "/tidy" },
+        { until: "rewrites the last commit", keys: ["escape"] },
+        { until: "Could not send /tidy", waitMs: 200 },
+        { until: "/tidy", keys: Array(5).fill("delete") },
+        { until: "Ready", input: "/revert" },
+        { until: "Revert to a message", keys: ["down", "enter"] },
+        { until: "and the one after it", keys: ["enter"] },
+        { until: "from 2 turns" },
+      ],
+    });
+    expect(output).toContain('Revert to here from "First"');
+    expect(exitCode).toBe(0);
+    expect(await Bun.file(join(workspace, "a.txt")).exists()).toBe(false);
+    expect(await Bun.file(join(workspace, "b.txt")).exists()).toBe(false);
+  }, 40_000);
+
+  test("it goes with a message that changed no files too", async () => {
+    inGit();
+    await putCommand(
+      "tidy.md",
+      commandFile("Tidy", "!`echo 2 > b.txt` !`git commit --amend` Go on."),
+    );
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        says("Ready", "first reply"),
+        calls(bashCall("call_1", "echo 1 > a.txt")),
+        says("Written"),
+      ],
+      steps: [
+        { until: "Ready", input: "/tidy" },
+        { until: "rewrites the last commit", keys: ["escape"] },
+        { until: "Could not send /tidy", waitMs: 200 },
+        { until: "/tidy", keys: Array(5).fill("delete") },
+        { until: "Ready", input: "Second" },
+        // /revert lists only messages that changed files.
+        { until: "Written", waitMs: 300, click: "First" },
+        { until: "the 2 turns after", keys: ["enter"] },
+        { until: "from 2 turns" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(3);
+    expect(await Bun.file(join(workspace, "a.txt")).exists()).toBe(false);
+    expect(await Bun.file(join(workspace, "b.txt")).exists()).toBe(false);
+  }, 40_000);
+
+  test("one that was left while its chat opened never runs in another", async () => {
+    await putCommand("make.md", commandFile("Make", "!`touch made` Go on."));
+    const { exitCode, chatRequests } = await runSession({
+      prompt: null,
+      opensAfterMs: 1_500,
+      replies: [says("Hello there")],
+      steps: [
+        { until: "Press Enter to open chat", input: "/make" },
+        { until: "opening…", gone: "Press Enter", keys: ["escape"] },
+        { until: "Press Enter to open chat", input: "Hi" },
+        { until: "Hello there", waitMs: 300 },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(await Bun.file(join(workspace, "made")).exists()).toBe(false);
+  }, 30_000);
+
+  test("Esc stops it, and nothing is sent", async () => {
+    await putCommand(
+      "slow.md",
+      commandFile("Slow", "!`sleep 20` !`touch after` Go on."),
+    );
+    await allowInBash("sleep 20", "touch after");
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready"), says("Still here", "reply 2")],
+      steps: [
+        { until: "Ready", input: "/slow" },
+        { until: "Running: sleep 20", waitMs: 200, keys: ["escape"] },
+        { until: "Stopped /slow", gone: "Running:" },
+      ],
+    });
+    expect(output).toContain("(esc to stop)");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(await Bun.file(join(workspace, "after")).exists()).toBe(false);
+  }, 30_000);
+
+  test("Tab in the question doesn't change the mode it was asked in", async () => {
+    await Bun.write(
+      projectCommand("make.md"),
+      commandFile("Make", "!`touch made` Go on."),
+    );
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [says("Ready"), says("Made it", "reply 2")],
+      steps: [
+        { until: "Ready", input: "/make" },
+        { until: "It runs, each time", keys: ["tab", "down", "enter"] },
+        { until: "Made it" },
+      ],
+    });
+    expect(output).not.toContain("Plan ");
+    expect(exitCode).toBe(0);
+    expect(chatRequests.map((body) => JSON.parse(body).mode)).toEqual([
+      "build",
+      "build",
+    ]);
+    expect(await Bun.file(join(workspace, "made")).exists()).toBe(true);
+  }, 30_000);
+
+  test("in plan mode it doesn't run", async () => {
+    await putCommand("make.md", commandFile("Make", "!`touch made` Go on."));
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [
+        { until: "Build", keys: ["tab"] },
+        { until: "Plan", input: "/make" },
+        { until: "Could not send /make" },
+      ],
+    });
+    expect(flat(output)).toContain("which plan mode doesn't");
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(0);
+    expect(await Bun.file(join(workspace, "made")).exists()).toBe(false);
+  }, 30_000);
+});

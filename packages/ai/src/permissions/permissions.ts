@@ -38,7 +38,15 @@ export type PermissionAnswer =
   | { allow: "no"; feedback: string | null };
 
 /** Why a tool call did not run. Its message is for the model. */
-export class PermissionDeniedError extends Error {}
+export class PermissionDeniedError extends Error {
+  constructor(
+    message: string,
+    /** The same for the user, who may have said no themselves. */
+    readonly forUser: string,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * Decides whether a tool call may run, asking the user where the rules and
@@ -214,11 +222,15 @@ export function createPermissions({
       if (permission.effect === "deny") {
         throw new PermissionDeniedError(
           `Not run. newcode refused \`${permission.text}\`: ${permission.reason}.\nDon't try to do the same another way. If it is needed, tell the user what to run themselves and why.`,
+          `newcode refused \`${permission.text}\`: ${permission.reason}`,
         );
       }
       const leaving = sandboxed ? askedToLeave(tool, input) : null;
       if (leaving !== null && neverAsks) {
-        throw new PermissionDeniedError(YOLO_STAYS_INSIDE);
+        throw new PermissionDeniedError(
+          YOLO_STAYS_INSIDE,
+          "With --yolo, no command leaves the sandbox",
+        );
       }
       const programs = await findNewPrograms(tool, input, env);
       const request = withPrograms(
@@ -230,10 +242,16 @@ export function createPermissions({
       if (neverAsks) {
         const kept = request?.questions.find((each) => each.needsAnswer);
         if (request !== null && kept !== undefined) {
-          throw new PermissionDeniedError(yoloKeeps(request.tool, kept));
+          throw new PermissionDeniedError(
+            yoloKeeps(request.tool, kept),
+            `With --yolo nobody is asked, and \`${kept.text}\` ${kept.reason}`,
+          );
         }
         if (sandboxed && programs?.length !== 0) {
-          throw new PermissionDeniedError(YOLO_KEEPS_PROGRAMS);
+          throw new PermissionDeniedError(
+            YOLO_KEEPS_PROGRAMS,
+            "With --yolo nobody is asked, and this commit may start a program that the project's git settings name",
+          );
         }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
         // sandbox, also not by a rule.
@@ -251,6 +269,7 @@ export function createPermissions({
           answer.feedback === null
             ? "Not run. The user said no.\nDon't try to do the same another way: go on without it, or ask the user how to proceed."
             : `Not run. The user said no. Do this instead: ${answer.feedback}`,
+          `You said no to \`${request.subject}\`${answer.feedback === null ? "" : `: ${answer.feedback}`}`,
         );
       }
       if (answer.allow !== "once" && permission.effect === "ask") {

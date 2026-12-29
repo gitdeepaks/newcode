@@ -4,8 +4,9 @@
 
 ## Slash commands from files
 
-- **Yours:** a file `~/.config/newcode/commands/explain.md` becomes `/explain`. It can take what you type after it (`$ARGUMENTS`) and include files (`@src/a.ts`). The folder can be a link, for example to your dotfiles.
+- **Yours:** a file `~/.config/newcode/commands/explain.md` becomes `/explain`. It can take what you type after it (`$ARGUMENTS`) and include files (`@src/a.ts`) and what a command prints (`` !`git diff` ``). The folder can be a link, for example to your dotfiles.
 - **A project's**, in `.newcode/commands/`. newcode shows you the whole file and asks before the first use, and again when it changes. Until you say yes, it sends nothing of the file.
+- **The commands in a file run like the agent's:** newcode asks about the same ones, they are in the sandbox, and `/undo` covers them. Nothing you type after the name can become part of one.
 - **New, changed and deleted files** are noticed within a second, without a restart.
 - **Nothing is replaced:** newcode's own command comes first, then yours, then the project's. The `/` menu says why a file isn't used.
 - **The agent has to ask before it changes a command file.**

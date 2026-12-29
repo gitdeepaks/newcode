@@ -1,9 +1,12 @@
 import { homedir } from "node:os";
+import { getModeConfig, type Mode } from "newcode-ai";
 import {
   allowCommand,
+  type CommandRunner,
   type FileProblem,
   loadCommands,
   renderCommand,
+  runsCommands,
   trustOf,
 } from "newcode-ai/client";
 import { useSyncExternalStore } from "react";
@@ -133,16 +136,44 @@ function subscribe(listener: () => void) {
   };
 }
 
+/** Whether the agent can run commands in this mode, and so a file's too. */
+export function hasBash(mode: Mode): boolean {
+  const tools: readonly string[] = getModeConfig(mode).allowedTools;
+  return tools.includes("bash");
+}
+
+/** Why a command wasn't sent, for the user. */
+export type NotSent = { isStopped: boolean; message: string };
+
+/** A command that the user may send, from its file as it was read once. */
+export type TrustedCommandFile = {
+  /** Whether it runs commands, which need a Turn and the agent's `bash`. */
+  runsCommands: boolean;
+  render(
+    commands: CommandRunner | null,
+  ): Promise<{ ok: true; text: string } | ({ ok: false } & NotSent)>;
+};
+
+/** One use of a command that runs others. */
+export type CommandRun = {
+  name: string;
+  /** All that the user typed, to give back if it isn't sent. */
+  typed: string;
+  command: TrustedCommandFile;
+};
+
 /**
- * The message to send, or what to tell the user. From the file as it is now,
- * read once: what the user is asked about is what is sent.
+ * Reads a command's file as it is now, and asks about it if it has to. What
+ * the user is asked about is what is sent.
  */
-export async function renderCommandFile(
+export async function trustCommandFile(
   name: string,
   args: string,
   ask: Parameters<typeof allowCommand>[1]["ask"],
 ): Promise<
-  { ok: true; text: string } | { ok: false; message: string } | "refused"
+  | { ok: true; command: TrustedCommandFile }
+  | { ok: false; message: string }
+  | "refused"
 > {
   const { commands, problems } = await refreshCommandFiles();
   const command = commands.find((each) => each.name === name);
@@ -171,14 +202,33 @@ export async function renderCommandFile(
   if (allowed.answer !== null) {
     trustFile(command, allowed.answer);
   }
-  const rendered = await renderCommand(allowed.command, args, {
-    workspaceRoot,
-    home: homedir(),
-    ownDirs: [getConfigRoot(), getDataRoot()],
-  });
-  return rendered.ok
-    ? rendered
-    : { ok: false, message: `${command.path}: ${rendered.error.message}` };
+  const trusted = allowed.command;
+  return {
+    ok: true,
+    command: {
+      runsCommands: runsCommands(trusted),
+      async render(commands) {
+        const rendered = await renderCommand(trusted, args, {
+          workspaceRoot,
+          home: homedir(),
+          ownDirs: [getConfigRoot(), getDataRoot()],
+          commands,
+        });
+        if (rendered.ok) {
+          return rendered;
+        }
+        const { kind, message, hasRun } = rendered.error;
+        const undo = hasRun
+          ? " /undo takes back what its commands changed."
+          : "";
+        return {
+          ok: false,
+          isStopped: kind === "stopped",
+          message: `${command.path}: ${message}${/[.!?]$/.test(message) ? "" : "."}${undo}`,
+        };
+      },
+    },
+  };
 }
 
 export const describeProblem = ({ path, message }: FileProblem) =>

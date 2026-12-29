@@ -5,6 +5,8 @@ export const chatLocationStateSchema = z
   .object({
     prompt: z.string().default(""),
     mode: modeSchema.default(DEFAULT_MODE),
+    /** For a command from the home screen that this chat has to run. */
+    commandTicket: z.string().optional(),
     /** For a subagent's session: the one it was opened from. */
     openedFrom: z.string().min(1).optional(),
   })
