@@ -100,7 +100,7 @@ What a caller has to know:
 | `bad_name` | The file's name doesn't fit `^[a-z][a-z0-9-]{0,31}$` |
 | `built_in_name` | newcode has an agent of that name |
 | `hidden_by_user` | The project's file has the name of a valid one of the user's |
-| `outside` | It, or its folder, is a link that leads out of the project or the user's folder |
+| `outside` | It, or its folder, is a link that leads out of the project or the user's folder. The user's own `commands` folder may be a link to anywhere; its files must be in it |
 | `not_a_file` | A folder, pipe or device with a name in `.md` |
 | `too_large` | Over 16 KB, 4 KB of it frontmatter, or 12,000 characters of prompt |
 | `too_many` | More than 50 files in the folder; those after them aren't read |

@@ -40,6 +40,8 @@ This changes the sprint plan in one name: it had `mode: primary|subagent`. In ne
 
 The user's own files in `~/.config/newcode` need no yes. The agent can't write there without a question, and commands in the Sandbox can't at all.
 
+**`~/.config/newcode/commands` may itself be a link to a folder anywhere** (added 2026-12-27), because it is the user's own and people who keep their settings in a repository link it. Its files must then really be in the folder it leads to: a single file that links out is still refused. The price: the agent's writes to that folder are judged by where it really is. In the user's settings repository, when that is the Workspace, it can change a command file without a question, as any file there. `/undo` and `/diff` cover that, and a command still gives no permission. A project's folders get no such freedom: a link out of the project is refused, for the folder and for a file.
+
 **Trade-off:** in a team that edits its agents often, everyone is asked after each change.
 
 ## 2. Permissions

@@ -141,6 +141,7 @@ Use the words from @GLOSSARY.md.
 - What you type and what is in those files stays plain text: an `@path` in it includes nothing.
 - newcode doesn't include `.env` files, keys, anything in `.git`, files outside the project (also through a link), or files over 24,000 characters. It says so, sends nothing, and keeps what you typed.
 - For these characters as plain text, write `\@`, `\$` or `\!`.
+- The `commands` folder can be a link, for example to your dotfiles. A single file in it that links to somewhere else isn't used, and newcode says so.
 - `` !`command` `` isn't supported yet, and neither are commands from a project's own files.
 
 A file name has only `a-z`, `0-9` and `-`, and can't be that of a built-in command. A file that can't be used is listed at the end of the `/` menu with the reason; the others still work.
