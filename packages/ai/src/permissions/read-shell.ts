@@ -161,6 +161,8 @@ type Script = {
   /** Whether it does sums, and whether it quotes a command in a subscript. */
   hasSum: boolean;
   hidesCommand: boolean;
+  /** Whether it sets a variable in `${name:=…}` or `{name}>file`. */
+  assigns: boolean;
   /** Whether it quotes a command, and puts a variable in a subscript. */
   quotesCommand: boolean;
   fillsSubscript: boolean;
@@ -172,11 +174,22 @@ type Position = Pick<
   "shells" | "isFed" | "isMaybe" | "isAfterSuccess" | "isDeferred" | "list"
 >;
 
+/** A script that could be read. */
+export type ShellScript = {
+  /** In order. */
+  commands: ShellCommand[];
+  /**
+   * Something in it that isn't a command may set a variable, of any name: a
+   * sum, `${name:=…}` or `{name}>file`.
+   */
+  maySetAny: boolean;
+};
+
 /**
- * The commands in order, or null if this isn't bash we can read. What bash
- * could read in two ways isn't read either: a wrong guess hides a command.
+ * Null if this isn't bash we can read. What bash could read in two ways isn't
+ * read either: a wrong guess hides a command.
  */
-export function readShell(script: string): ShellCommand[] | null {
+export function readShell(script: string): ShellScript | null {
   if (
     script.length > MAX_LENGTH ||
     /[\uE000\uE001]/.test(script) ||
@@ -190,6 +203,7 @@ export function readShell(script: string): ShellCommand[] | null {
       shellCount: 0,
       listCount: 0,
       hasSum: false,
+      assigns: false,
       hidesCommand: false,
       quotesCommand: false,
       fillsSubscript: false,
@@ -207,7 +221,9 @@ export function readShell(script: string): ShellCommand[] | null {
     const hidesCommand =
       shared.hidesCommand || (shared.quotesCommand && shared.fillsSubscript);
     const isUnclear = hidesCommand && (shared.hasSum || found.some(doesSum));
-    return isUnclear || found.length > MAX_COMMANDS ? null : found;
+    return isUnclear || found.length > MAX_COMMANDS
+      ? null
+      : { commands: found, maySetAny: shared.hasSum || shared.assigns };
   } catch (error) {
     if (error instanceof UnreadableError) {
       return null;
@@ -604,6 +620,9 @@ function createReader(
           fileNumber = word.raw;
           continue;
         }
+        // `{name}>file` puts a number into the variable.
+        shared.assigns ||=
+          /^\{[^{},]+\}$/.test(word.raw) && /[<>]/.test(next ?? "");
         const isBare = word.raw === word.text;
         const top = blocks.at(-1);
         closedAt = null;
@@ -738,6 +757,7 @@ function createReader(
 
   /** `[[ … ]]`, where `<`, `&&` and the like compare instead. */
   function skipCondition(level: number) {
+    const start = pos;
     for (;;) {
       skipBlank();
       if (isAtEnd()) {
@@ -750,6 +770,9 @@ function createReader(
       }
       const { raw } = readWord(level);
       if (raw === "]]") {
+        // Wherever it is: also where a pattern seems to be, as in `!(a -eq b)`.
+        const text = source.slice(start, pos).replaceAll("\\\n", "");
+        shared.assigns ||= /-(?:eq|ne|lt|le|gt|ge|v)(?!\w)/.test(text);
         return;
       }
       if (raw === "=~" || (source[pos] === "(" && /[?*+@!]$/.test(raw))) {
@@ -844,6 +867,10 @@ function createReader(
       case "<<":
       case "<<-":
         if (!word.isFixed) {
+          fail();
+        }
+        // Bash takes the tabs off the end's name too, if it is quoted.
+        if (operator === "<<-" && word.text.startsWith("\t")) {
           fail();
         }
         heredocs.push({
@@ -1021,6 +1048,10 @@ function createReader(
 
   /** Reads `$x`, `${x}`, `$(…)`, `$((…))` or `` `…` ``. False for a lone `$`. */
   function readExpansion(level: number): boolean {
+    // `${ command; }`, since bash 5.3.
+    if (/^\$\{[\s|]/.test(source.slice(pos, pos + 3))) {
+      fail();
+    }
     if (source[pos] === "`") {
       const inner = /^`((?:[^`\\]|\\[\s\S])*)`/.exec(source.slice(pos));
       if (inner === null) {
@@ -1052,6 +1083,7 @@ function createReader(
     }
     const withDefault = DEFAULT_VALUE.exec(source.slice(pos));
     if (withDefault !== null) {
+      shared.assigns ||= /^\$\{\w+:?=/.test(withDefault[0]);
       pos += withDefault[0].length;
       return true;
     }
@@ -1069,6 +1101,7 @@ function createReader(
         /^(?:\w+|[@*])(?:\[[@*\d]+\])?:[^-=+?]/.test(inner) ||
         // `${!a}` is the variable that `a` names.
         inner.startsWith("!");
+      shared.assigns ||= inner.includes("=");
       pos = end + 1;
       return true;
     }
