@@ -622,6 +622,151 @@ describe("without a sandbox (ADR-0017)", () => {
     });
   });
 
+  test.each([
+    "sort --compress-program=less a",
+    "sort --comp=less a",
+    "sort --outp=b a",
+    "rg --hostname-bin=less a",
+    "file --comp a",
+    "tree -R -L 1",
+    "test -v a",
+    "[ -v a ]",
+    // What a wildcard stands for can look like an option.
+    "rg a *",
+    "sort *",
+    "find *",
+    "git grep a *",
+    "rg --pr{e=less,x} a",
+    "rg {--pre=less,x} a",
+    "rg [-]* a",
+  ])("an option that does more is found: %s", (command) => {
+    expect(unsandboxed(command).effect).toBe("ask");
+  });
+
+  test.each([
+    "rg a src/*",
+    "sort a*",
+    "rg a -- *",
+    "git diff -- *.ts",
+    "cat *",
+    "ls *.ts",
+    "wc -l *.ts",
+    "find . -name '*.ts'",
+    "sort -t, -k2 -u a",
+  ])("a wildcard that can't is fine: %s", (command) => {
+    expect(unsandboxed(command)).toEqual({ effect: "allow" });
+  });
+
+  describe("a script that sets a variable", () => {
+    test.each([
+      "for PATH in a; do ls; done",
+      "for HOME in a; do git status; done",
+      "for CDPATH in a; do ls; done",
+      "for LD_PRELOAD in a; do ls; done",
+      "select PATH in a; do ls; done",
+      "for ((PATH=1;PATH<2;PATH++)); do ls; done",
+      "((PATH=1)); ls",
+      "for a in PATH=1; do ((a)); ls; done",
+      "[[ PATH=1 -eq 1 ]]; ls",
+      "[[ -v a[PATH=1] ]]; ls",
+      "test -v 'a[PATH=1]'; ls",
+      "ls {PATH}>/dev/null; ls",
+      "ls {PATH}</dev/null; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${PATH:=a} in a) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case a in ${PATH:=a}) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${PATH[0]:=a} in a) ls;; esac",
+      "case $((PATH=1)) in a) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${a:PATH=1} in a) ls;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "for a in ${PATH:=b}; do ls; done",
+      "for a in $((PATH=1)); do ls; done",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ ${PATH:=a} ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ a =~ ${PATH:=a} ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "cat <<< ${PATH:=a}; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "cat <<X\n${PATH:=a}\nX\nls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "echo ${PATH:=a}; ls",
+      "echo $((PATH=1)); ls",
+      "PATH=a; ls",
+      "PATH+=:a; ls",
+      "PATH=a ls",
+      "read PATH < a; ls",
+      "mapfile PATH < a; ls",
+      "readarray PATH < a; ls",
+      "printf -v PATH a; ls",
+      "printf -vPATH a; ls",
+      "printf {-v,PATH,a}; ls",
+      "getopts a PATH; ls",
+      "export PATH=a; ls",
+      "declare PATH=a; ls",
+      "typeset PATH=a; ls",
+      "readonly PATH=a; ls",
+      "f() { local PATH=a; ls; }; f",
+      "let PATH=1; ls",
+      "unset PATH; ls",
+      "wait -p PATH; ls",
+      "coproc PATH { ls; }",
+      "exec {PATH}>/dev/null; ls",
+      "eval 'PATH=a'; ls",
+    ])("is asked about: %s", (command) => {
+      expect(unsandboxed(command).effect).toBe("ask");
+    });
+
+    test("also when it sets one that commands were given, of any name", () => {
+      const withProxy = { ...place, env: { http_proxy: "http://localhost" } };
+      const command = "for http_proxy in a; do ls; done";
+
+      expect(
+        evaluatePermission(
+          [],
+          withProxy,
+          "bash",
+          { command },
+          { sandboxed: false },
+        ).effect,
+      ).toBe("ask");
+      expect(unsandboxed(command).effect).toBe("allow");
+    });
+
+    test.each([
+      "for f in *.ts; do ls; done",
+      "for f in a b; do git status; done",
+      "for file_1 in src/*; do wc -l a; done",
+      "if [[ -f a && a == b* ]]; then ls; fi",
+      'if [[ -n "$HOME" ]]; then ls; fi',
+      "case $HOME in /a*) ls;; *) pwd;; esac",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "case ${a:-b} in b) ls;; esac",
+      "cat <<X\n$HOME\nX",
+    ])("is fine if no program can go by it: %s", (command) => {
+      expect(unsandboxed(command)).toEqual({ effect: "allow" });
+    });
+
+    test("no rule but one for everything lets it run", () => {
+      const command = "((PATH=1)); ls";
+      expect(unsandboxed(command, [rule("allow", "ls")]).effect).toBe("ask");
+      expect(unsandboxed(command, [rule("allow", "*")]).effect).toBe("allow");
+    });
+
+    test("with a sandbox, nothing changes", () => {
+      expect(evaluate("for PATH in a; do ls; done")).toEqual({
+        effect: "allow",
+      });
+      expect(evaluate("((PATH=1)); ls && git push")).toMatchObject({
+        effect: "ask",
+        outside: true,
+      });
+    });
+  });
+
   test("with a reason that says why", () => {
     expect(reasons("bun test")).toEqual([
       "isn't known to only read, and there is no sandbox",

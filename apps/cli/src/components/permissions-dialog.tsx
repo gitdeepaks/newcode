@@ -4,6 +4,7 @@ import { useState } from "react";
 import { currentChecksRule, saveChecksRule } from "../hooks/use-turn-checks";
 import { cliOptions } from "../lib/cli-options";
 import { configPath, configService } from "../lib/config";
+import { forgetProgram, trustedPrograms } from "../lib/git-programs";
 import { oneLine } from "../lib/one-line";
 import { areRulesReadable, removeRule, rulesFor } from "../lib/permissions";
 import { sandbox } from "../lib/sandbox";
@@ -40,6 +41,16 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
           ? `checks after edits: ${checks.commands.map(({ command }) => command).join(", ")}`
           : "checks after edits: never",
       remove: () => saveChecksRule(null),
+    });
+  }
+  for (const trusted of trustedPrograms()) {
+    const { name, program, folder, digest } = trusted.setting;
+    const place = folder === "" ? "" : ` in ${oneLine(folder, 80)}`;
+    rows.push({
+      key: `git ${trusted.scope} ${digest}`,
+      where: `this ${trusted.scope}`,
+      text: `started by git: ${oneLine(program, 200)} (${oneLine(name, 80)}${place})`,
+      remove: () => forgetProgram(trusted),
     });
   }
   const current = Math.min(selected, rows.length - 1);

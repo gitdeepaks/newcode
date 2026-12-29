@@ -93,16 +93,18 @@ async function withoutItsFilters(cwd: string): Promise<string[]> {
   ]);
 }
 
-type Setting = {
+export type Setting = {
   /** Bytes that aren't ASCII are kept apart, as Latin-1. */
   name: string;
   value: string;
+  /** The value as it is written, as Latin-1. */
+  bytes: string;
   /** From the user's or the computer's settings, not the repository's. */
   isUsers: boolean;
 };
 
 /** All of git's settings here; of two by one name, the later one counts. */
-async function readSettings(cwd: string): Promise<Setting[]> {
+export async function readSettings(cwd: string): Promise<Setting[]> {
   const proc = Bun.spawn(["git", "config", "--list", "--show-scope", "-z"], {
     cwd,
     env: { ...process.env, LC_ALL: "C" },
@@ -122,13 +124,12 @@ async function readSettings(cwd: string): Promise<Setting[]> {
   while (fields.length > 1) {
     const [scope = "", setting = ""] = fields.splice(0, 2);
     const end = setting.indexOf("\n");
+    // Without a value it means true.
+    const bytes = end === -1 ? "true" : setting.slice(end + 1);
     settings.push({
       name: end === -1 ? setting : setting.slice(0, end),
-      // Without a value it means true.
-      value:
-        end === -1
-          ? "true"
-          : Buffer.from(setting.slice(end + 1), "latin1").toString("utf8"),
+      value: Buffer.from(bytes, "latin1").toString("utf8"),
+      bytes,
       isUsers: /^(?:system|global|command)$/.test(scope),
     });
   }

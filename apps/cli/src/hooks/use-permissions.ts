@@ -10,6 +10,7 @@ import { PermissionDialog } from "../components/permission-dialog";
 import { cliOptions } from "../lib/cli-options";
 import { configService } from "../lib/config";
 import { getConfigRoot, getDataRoot } from "../lib/config-paths";
+import { trustedPrograms, trustPrograms } from "../lib/git-programs";
 import { addRules, allRules } from "../lib/permissions";
 import { sandbox } from "../lib/sandbox";
 import { workspaceRoot } from "../lib/workspace-root";
@@ -41,6 +42,8 @@ export function usePermissions(sessionId: string): Permissions {
       rules: () => allRules(sessionId),
       ask,
       remember: (scope, rules) => addRules(scope, sessionId, rules),
+      trustedPrograms: () => trustedPrograms().map(({ setting }) => setting),
+      trustPrograms,
       neverAsks: cliOptions.yolo,
       ownDirs: [getConfigRoot(), getDataRoot()],
       getPassEnv: configService.getPassEnv,

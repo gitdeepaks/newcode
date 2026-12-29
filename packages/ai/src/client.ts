@@ -44,6 +44,7 @@ export {
   type Diagnostics,
 } from "./diagnostics/diagnostics";
 export { createFileReads, type FileReads } from "./edits/file-reads";
+export type { ProgramSetting } from "./git/repository-programs";
 export {
   createPermissions,
   type PermissionAnswer,
