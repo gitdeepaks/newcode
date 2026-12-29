@@ -9,9 +9,9 @@ interfaces, the attacks and what differs from the plan ("Built in PR …") are i
 ## State
 
 PR 1 (#85) and the first secrets PR (#87) are merged and released in `v0.7.4`
-(2026-12-29), with a fix for git and the project's settings (#88). **The rest is
-built, reviewed and open as PRs, none of them merged.** Each branch has `master`
-with #88 in it and is on top of the one before; merge them in order.
+(2026-12-29), with a fix for git and the project's settings (#88). **The two
+fixes and PRs 2 to 4 are merged and live on the server since 2026-12-29, and not
+released yet.** `v0.8.0` is prepared in #95. PR 5 is an open draft.
 
 | | Branch | PR | Tests |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ with #88 in it and is on top of the one before; merge them in order.
 | PR 2 | `feat/project-command-files` | #91 | 2371 |
 | PR 3 | `feat/command-output` | #92 | 2399 |
 | PR 4 | `feat/main-agents-from-files` | #93 | 2589 |
-| PR 5 | `feat/subagents-from-files` | a draft, until its migration may run | 2635 |
+| PR 5 | `feat/subagents-from-files` | #94, a draft until its migration may run | 2635 |
 
 Both fixes are merged into PR 2's branch, which starts from the first one.
 
@@ -33,11 +33,12 @@ so nothing was spent.
 
 1. ✅ Railway's PR environments, which would use production's database and keys
    (issue #86), are off since 2026-12-29. Opening a PR makes none.
-2. Merge the two fixes and PRs 2 to 4, in order. Each merge redeploys the server.
+2. ✅ The two fixes and PRs 2 to 4 are merged, in order.
 3. **PR 4's server has to be live on Railway before the release with PR 4 is
-   published.** The user says when. The notes are in `docs/releases/next.md`,
-   but **that file on this branch already has PR 5's lines**: take it from
-   PR 4's branch for this release.
+   published.** It is, since 2026-12-29, and the manual check passed. The user
+   says when to publish. The notes are `docs/releases/v0.8.0.md` in #95. That PR
+   takes `docs/releases/next.md` away: when `master` is merged in here, keep only
+   PR 5's lines of it, for the release after.
 4. **That release, installed, has to open a Session with an unknown Subagent**
    before PR 5 is merged. A stored `task` call with any other name than
    `explore` and `general` is enough.
@@ -80,6 +81,13 @@ terminal and a real model.
    trusted, so nothing is asked, and it works as before. Then open the first
    session again from `/sessions`: it is whole, with the subagent's card.
 6. In `/permissions`, take the yes back. The next message to it asks again.
+
+**Done for PR 4's release on 2026-12-29**, with a build of `master` at `ac8a5b3`
+in tmux on macOS: steps 1, 2, 3 and 6, and 5 without the subagent. GPT-6 Luna, 2
+credits for two replies. `reviewer` found both bugs that were put in the project,
+with file and line, and changed nothing. It was all as written here. Worth
+knowing: `/new` typed before the line under the reply shows its duration is lost,
+and a session opened from `/sessions` starts in Build, as in `v0.7.4`.
 
 Write down the model, the credits and what differed. If the model doesn't start
 `@reviewer`, try it three times and note how often it did: the prompt only asks
