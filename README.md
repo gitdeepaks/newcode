@@ -127,6 +127,7 @@ Press Tab until the status line says `reviewer`, and write to it. Only `descript
 - **`permission.edit` doesn't hold for `bash`.** A command can change files too. Leave `bash` out of an agent that must not.
 - What you type while it works is for the agent you see in the status line. A change of the file counts from your next message.
 - If its file is gone or can't be read, a mode takes its place and newcode says so: Plan if it had only Plan's tools, else Build.
+- Your `agents` folder has to be in `~/.config/newcode` itself. If it is a link to another place, newcode says so and doesn't use its files. Your `commands` folder may be such a link.
 - A slash command from a file can select an agent first, with `agent: reviewer` between its `---` lines.
 
 **A project can bring agents too**, in `.newcode/agents/`. As for a project's commands (below), newcode shows you the whole file and asks at your first message to it, and again when the file changes. Until you say yes, nothing of it is sent. Its `model` counts only if it is from the same provider as yours and costs no more; else yours is used, and the status line says so.

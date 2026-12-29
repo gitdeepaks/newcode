@@ -122,7 +122,7 @@ YAML is read with `Bun.YAML`, which is in Bun 1.3.3, the oldest we support. That
 - **`agentSchema` has only `kind: "custom"`.** Without `agent`, the request is for a Mode, as today, so an old CLI's request gives the same prompt. `built_in` comes with the Workflow Agents.
 - **The agent's name is in a response header**, `x-newcode-agent`, for the reason in ADR-0020 §5.
 - **Limits hold for Subagents**, and `general` starts only for an agent with all of its tools (ADR-0020 §2).
-- **The user's `agents` folder may not link elsewhere**, unlike `commands`. ADR-0020 gives that freedom to `commands` alone.
+- **The user's `agents` folder may not link elsewhere**, unlike `commands`. ADR-0020 gives that freedom to `commands` alone. Decided on 2026-12-29 to keep it so.
 - `__proto__` as a field is a `bad_field`: Zod drops it without a word. So is `tools: [apply_patch]` alone, since only some models have that tool and the agent would have none with the others.
 
 ### `loadCommands` and `renderCommand`

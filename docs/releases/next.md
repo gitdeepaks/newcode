@@ -5,6 +5,7 @@
 ## Agents from files
 
 - **Yours:** a file `~/.config/newcode/agents/reviewer.md` with a description and a prompt becomes an agent. Press Tab to work with it, or pick it in `/agents`.
+- **Your `agents` folder can't be a link to another place**, unlike `commands`. newcode says so and doesn't use its files.
 - **It can only do less.** The file can name its tools, the paths it may change, the commands it may run and its model. It can't allow anything. Without a list of tools it has Plan's, so it changes nothing.
 - **A project's**, in `.newcode/agents/`, is asked about at your first message to it, and again when it changes. Until you say yes, newcode sends nothing of the file. It can't pick another provider or a dearer model than yours.
 - **If its file goes away**, Plan or Build takes its place and newcode says so. One that only reads never becomes Build.
