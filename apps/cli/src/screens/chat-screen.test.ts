@@ -2532,7 +2532,7 @@ const commandFile = (description: string, template: string) =>
  * in CI) newcode would ask first: Esc would then answer the question, and a
  * command that must not start would only wait for a yes.
  */
-const allowCommands = (...commands: string[]) =>
+const allowInBash = (...commands: string[]) =>
   Bun.write(
     configFile(),
     JSON.stringify({
@@ -3272,7 +3272,7 @@ describe("commands in a slash command (ADR-0020)", () => {
       "slow.md",
       commandFile("Slow", "!`sleep 20` !`touch after` Go on."),
     );
-    await allowCommands("sleep 20", "touch after");
+    await allowInBash("sleep 20", "touch after");
     const { output, exitCode, chatRequests } = await runSession({
       prompt: "Go",
       replies: [says("Ready"), says("Still here", "reply 2")],
