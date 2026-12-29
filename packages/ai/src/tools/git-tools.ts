@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -143,7 +143,7 @@ export async function gitCommit(
   }
   // Git would describe everything that isn't staged instead, for which it
   // goes into submodules.
-  if (!(await git.hasSomethingToCommit())) {
+  if (!(await git.hasSomethingToCommit(gitDir))) {
     return log.failed(
       "Nothing is staged, so there is nothing to commit. Name the files to commit, or set `all`.",
     );
@@ -327,13 +327,9 @@ function startGit(
       return ran.ok ? names(ran.stdout) : [];
     },
     /** Something staged, or a merge, which may change nothing. */
-    async hasSomethingToCommit(): Promise<boolean> {
-      const isMerge = await outside([
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        "MERGE_HEAD",
-      ]);
+    async hasSomethingToCommit(gitDir: string): Promise<boolean> {
+      // As git does: a tag can have that name too.
+      const isMerge = existsSync(path.join(gitDir, "MERGE_HEAD"));
       const isSame = await outside([
         "diff",
         "--cached",
@@ -341,7 +337,7 @@ function startGit(
         "--ignore-submodules=dirty",
         "--no-ext-diff",
       ]);
-      return isMerge.ok || !isSame.ok;
+      return isMerge || !isSame.ok;
     },
     async head(): Promise<string | null> {
       const ran = await outside(["rev-parse", "HEAD"]);

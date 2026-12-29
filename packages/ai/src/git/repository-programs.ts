@@ -154,7 +154,8 @@ async function hookIn(
   folder = "",
 ): Promise<ProgramSetting[]> {
   const setFolder = settings.findLast((each) => each.name === "core.hookspath");
-  if (setFolder?.isUsers) {
+  // A folder without a full path is one in the project.
+  if (setFolder?.isUsers && /^[/~%]/.test(setFolder.value)) {
     return [];
   }
   const file = await pathFrom(cwd, ["--git-path", `hooks/${READING_HOOK}`]);

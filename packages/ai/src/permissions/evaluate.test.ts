@@ -682,6 +682,18 @@ describe("without a sandbox (ADR-0017)", () => {
       "((PATH=1)); ls",
       "for a in PATH=1; do ((a)); ls; done",
       "[[ PATH=1 -eq 1 ]]; ls",
+      "[[ !(PATH=1 -eq 1) ]]; ls",
+      "[[ ! (PATH=1 -eq 1) ]]; ls",
+      "[[ a && !(PATH=1 -\\\neq 1) ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ ${ ls; } ]]; ls",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
+      "[[ ${| ls; } ]]; ls",
+      // How much was printed so far goes into the variable.
+      "printf 'x%n' PATH; ls",
+      "printf 'x%-5n' PATH; ls",
+      "printf -- '%s%n' a PATH; ls",
+      "printf x* PATH; ls",
       "[[ -v a[PATH=1] ]]; ls",
       "test -v 'a[PATH=1]'; ls",
       "ls {PATH}>/dev/null; ls",

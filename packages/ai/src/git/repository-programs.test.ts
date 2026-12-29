@@ -296,6 +296,23 @@ describe("git commands that read, without a sandbox", () => {
     expect(asked).toHaveLength(2);
   });
 
+  test("a hook of the project's counts, though the user names its folder", async () => {
+    const hook = path.join(root, ".githooks", "post-index-change");
+    await mkdir(path.dirname(hook));
+    await Bun.write(hook, Bun.file(await program("hook")));
+    await chmod(hook, 0o755);
+    git(root, "config", "--global", "core.hooksPath", ".githooks");
+    const { asked, bash } = setUp(NO);
+
+    await expect(bash("git status")).rejects.toThrow("The user said no");
+    expect(asked[0]?.questions[0]?.text).toBe(hook);
+
+    // A folder of the user's own.
+    git(root, "config", "--global", "core.hooksPath", path.dirname(hook));
+    await bash("git status");
+    expect(asked).toHaveLength(1);
+  });
+
   test("so does a hook in the settings, if reading starts it", async () => {
     const file = await program("hook");
     git(root, "config", "hook.a.event", "pre-commit");
@@ -347,7 +364,21 @@ describe("git commands that read, without a sandbox", () => {
     await rm(inner, { recursive: true });
     const gone = setUp(NO);
     await expect(gone.bash("git log -p")).rejects.toThrow("The user said no");
-    expect(gone.asked[0]?.questions).toHaveLength(1);
+    expect(gone.asked[0]?.questions.map(({ text }) => text)).toEqual([
+      path.join(base, "program-gone"),
+    ]);
+
+    git(
+      root,
+      "config",
+      "-f",
+      ".git/modules/inner/config",
+      "--unset",
+      "diff.external",
+    );
+    const harmless = setUp(NO);
+    await harmless.bash("git log -p");
+    expect(harmless.asked).toEqual([]);
   });
 
   test("the name of a setting can't pass for newcode's own words", async () => {

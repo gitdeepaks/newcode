@@ -128,7 +128,9 @@ export async function readSettings(
   /** Of this repository, instead of the one that `cwd` is in. */
   gitDir?: string,
 ): Promise<Setting[]> {
-  const of = gitDir === undefined ? [] : [`--git-dir=${gitDir}`];
+  // The folder that it names for its files may be gone.
+  const of =
+    gitDir === undefined ? [] : [`--git-dir=${gitDir}`, `--work-tree=${cwd}`];
   const proc = Bun.spawn(
     ["git", ...of, "config", "--list", "--show-scope", "-z"],
     {

@@ -212,6 +212,7 @@ describe("rm is found wherever bash would run it", () => {
     "REPLY=echo; read <<< rm; $REPLY y",
     "X=echo; trap 'A=1; X=' DEBUG; $X rm y",
     "cat <<EOF; X=echo\n$($X rm y)\nEOF",
+    "cat <<-'\tEOF'\na\n\tEOF\nrm y\n\tEOF",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS
     "x='a[b[0]+$(rm y)]'; set -- a b; echo ${@:x}",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: bash, not JS

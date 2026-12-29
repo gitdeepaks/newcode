@@ -86,6 +86,9 @@ const GIT_WRITES_OR_STARTS = [
 /** Those where all after `--` are names; `find` goes on with its actions. */
 const ENDS_OPTIONS = new Set(["file", "git", "grep", "rg", "sort", "tree"]);
 
+/** What only prints in a format of `printf`; `%n` sets a variable. */
+const PRINTS = /%(?:%|[-+ #0]*\d*(?:\.\d*)?[bcdeEfgGiosuxXq])/g;
+
 function writesOrStarts(command: string, arg: string): boolean {
   // `-O` opens what `git grep` finds, also as in `-nOless`.
   return arg.startsWith("--")
@@ -123,8 +126,12 @@ export function onlyReads(words: readonly ShellWord[]): boolean {
     return files.length <= 1 && !words.some(({ isPattern }) => isPattern);
   }
   if (name === "printf") {
+    const format = words[args[0] === "--" ? 2 : 1];
     return (
-      !args.some((arg) => arg.startsWith("-v")) && !words.some(mayBecomeOption)
+      !args.some((arg) => arg.startsWith("-v")) &&
+      !words.some(mayBecomeOption) &&
+      format?.isPattern !== true &&
+      !(format?.text ?? "").replace(PRINTS, "").includes("%")
     );
   }
   const refused = Object.hasOwn(READERS, name) ? READERS[name] : undefined;

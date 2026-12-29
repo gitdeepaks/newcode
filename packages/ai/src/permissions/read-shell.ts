@@ -757,6 +757,7 @@ function createReader(
 
   /** `[[ … ]]`, where `<`, `&&` and the like compare instead. */
   function skipCondition(level: number) {
+    const start = pos;
     for (;;) {
       skipBlank();
       if (isAtEnd()) {
@@ -769,6 +770,9 @@ function createReader(
       }
       const { raw } = readWord(level);
       if (raw === "]]") {
+        // Wherever it is: also where a pattern seems to be, as in `!(a -eq b)`.
+        const text = source.slice(start, pos).replaceAll("\\\n", "");
+        shared.assigns ||= /-(?:eq|ne|lt|le|gt|ge|v)(?!\w)/.test(text);
         return;
       }
       if (raw === "=~" || (source[pos] === "(" && /[?*+@!]$/.test(raw))) {
@@ -863,6 +867,10 @@ function createReader(
       case "<<":
       case "<<-":
         if (!word.isFixed) {
+          fail();
+        }
+        // Bash takes the tabs off the end's name too, if it is quoted.
+        if (operator === "<<-" && word.text.startsWith("\t")) {
           fail();
         }
         heredocs.push({
@@ -1040,6 +1048,10 @@ function createReader(
 
   /** Reads `$x`, `${x}`, `$(…)`, `$((…))` or `` `…` ``. False for a lone `$`. */
   function readExpansion(level: number): boolean {
+    // `${ command; }`, since bash 5.3.
+    if (/^\$\{[\s|]/.test(source.slice(pos, pos + 3))) {
+      fail();
+    }
     if (source[pos] === "`") {
       const inner = /^`((?:[^`\\]|\\[\s\S])*)`/.exec(source.slice(pos));
       if (inner === null) {

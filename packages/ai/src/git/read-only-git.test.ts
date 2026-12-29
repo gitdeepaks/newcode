@@ -425,6 +425,21 @@ describe("git_commit", () => {
     },
   );
 
+  test.if(isMac)("takes no tag for a merge", async () => {
+    await SETTINGS["a filter of a submodule"]();
+    git(root, "commit", "-q", "-m", "inner");
+    git(root, "tag", "MERGE_HEAD");
+
+    const result = await gitCommit(
+      root,
+      { message: "second" },
+      { sandbox: sandboxOf(root) },
+    );
+
+    expect(result.output).toContain("Nothing is staged");
+    expect(await started()).toEqual([]);
+  });
+
   test.if(isMac)("ends a merge that changes nothing", async () => {
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "second");
