@@ -121,7 +121,9 @@ describe("a project's file", () => {
   test("nothing is written to the project", async () => {
     await writeFile(inProject(), file("Ship it."));
     await use(await load(), [], async () => "always");
-    expect(await readdir(workspace, { recursive: true })).toEqual([
+    // It lists them in no fixed order.
+    const files = await readdir(workspace, { recursive: true });
+    expect(files.sort()).toEqual([
       ".newcode",
       ".newcode/commands",
       ".newcode/commands/deploy.md",
