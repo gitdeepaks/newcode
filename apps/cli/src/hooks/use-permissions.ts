@@ -47,6 +47,7 @@ export function usePermissions(sessionId: string): Permissions {
         trustPrograms(scope, sessionId, programs),
       neverAsks: cliOptions.yolo,
       ownDirs: [getConfigRoot(), getDataRoot()],
+      userDir: getConfigRoot(),
       getPassEnv: configService.getPassEnv,
       sandboxed: sandbox.isOn,
     });

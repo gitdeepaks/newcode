@@ -62,7 +62,7 @@ export function evaluateReading(
         text: subject,
         reason: secret === undefined ? ASK_BY_RULE : SECRET,
         canRemember: true,
-        ...(secret === undefined ? {} : { needsAnswer: true }),
+        ...(secret === undefined ? {} : { needsAnswer: "secret" }),
       },
     ],
   };

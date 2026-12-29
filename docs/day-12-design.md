@@ -99,7 +99,7 @@ What a caller has to know:
 | --- | --- |
 | `bad_name` | The file's name doesn't fit `^[a-z][a-z0-9-]{0,31}$` |
 | `built_in_name` | newcode has an agent of that name |
-| `hidden_by_user` | The project's file has the name of a valid one of the user's |
+| `hidden_by_user` | The project's file has the name of one of the user's, also of a broken one |
 | `outside` | It, or its folder, is a link that leads out of the project or the user's folder. The user's own `commands` folder may be a link to anywhere; its files must be in it |
 | `not_a_file` | A folder, pipe or device with a name in `.md` |
 | `too_large` | Over 16 KB, 4 KB of it frontmatter, or 12,000 characters of prompt |
@@ -118,6 +118,8 @@ YAML is read with `Bun.YAML`, which is in Bun 1.3.3, the oldest we support. That
 ### `loadCommands` and `renderCommand`
 
 `loadCommands` has the same folders, trust, names and problems, for `commands/*.md`. The frontmatter has `description` and, optionally, `agent`: running the command then selects that agent first, as Tab would. It also splits the template, so `arguments_in_command` (`$ARGUMENTS` inside `` !`…` ``) and `open_command` (no closing backtick) are problems of the file, found before anyone runs it. Until PR 3, any `` !`…` `` is one: `commands_not_supported`. Until PR 4, so is the field `agent`: it is refused as unknown, not left out without a word. `arguments_in_file` is `$ARGUMENTS` in the name after an `@`.
+
+**Built in PR 2:** `allowCommand(command, { digests, ask })` asks if it has to and returns the `TrustedCommand` that `renderCommand` takes. It took the place of `trustedOnly`, because a command is asked about one at a time.
 
 PR 1 has the user's folder only. It is read at the start, when a `/` is typed and again when a command is used, so a changed file works without a restart; the look each second comes with PR 2, where a folder is first asked about. `renderCommand` has no `runTool`, `allowsBash` or `signal` yet, and one more error: `empty`, for a command that needs arguments and got none. `\!`, `\@` and `\$` stand for the characters themselves.
 
@@ -173,7 +175,7 @@ A command that ends with an exit code other than 0 is no error: `grep` and `diff
 | 1 | An agent or command that works as soon as the repository is opened | Trust at first use | `chat-screen.test.ts`: with a new file, no request holds its name, description or prompt; choosing it opens the question |
 | 2 | A harmless file is trusted, then changed by a `git pull` | The hash | `trust.test.ts`: one changed byte gives `"changed"`, and nothing is sent |
 | 3 | The file changes while the question is open | The bytes shown are used | `trust.test.ts`: replace the file before the yes; the old text is used, the new one asks |
-| 4 | The agent, told to by some text, writes or changes an agent file | The same trust; edits in the project aren't asked about | `chat-screen.test.ts`: a file written by `write_file` is "new" |
+| 4 | The agent, told to by some text, writes or changes an agent or command file | A question before the write (command files, PR 2), and the same trust | `evaluate.test.ts`: "command files"; `chat-screen.test.ts`: a no leaves no file |
 | 5 | The agent writes the trust into `config.json` | Asked about as newcode's own settings, and closed in the Sandbox | `evaluate.test.ts` and `sandbox.test.ts`, which exist; add the new key's path |
 | 6 | Text hidden with escape codes, zero-width or right-to-left characters, or below the first page | Hidden characters spelled out; no yes before the last page | `trust-dialog.test.tsx`: each kind is visible; the yes appears only after the last page |
 | 7 | Control characters or escape sequences in a file's name or description, to move the cursor, recolour or draw over the terminal, or to change the clipboard | The loader takes them out (`plainLine`) before anyone gets them, in errors too. A file whose name isn't allowed is listed by its cleaned name | `load-commands.test.ts` and `load-agents.test.ts`: colour, cursor, clipboard and title sequences, 8-bit ones, a bare escape, right-to-left marks; `chat-screen.test.ts`: the menu shows the plain text |

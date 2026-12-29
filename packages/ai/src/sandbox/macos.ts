@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import type { CommandPlace } from "../definitions/command-places";
 import {
   ENV_FILE,
   ENV_TEMPLATE,
@@ -69,12 +70,15 @@ export function macosProfile({
   git,
   writable,
   ownDirs,
+  commands,
   home,
 }: {
   workspace: string;
   git: GitFolders;
   writable: readonly string[];
   ownDirs: readonly string[];
+  /** The user's slash commands, where their links lead. */
+  commands: readonly CommandPlace[];
   /** The home folder, as it is named and as its real path. */
   home: readonly string[];
 }): string {
@@ -111,6 +115,10 @@ export function macosProfile({
       [workspace, ...home],
     )}) (require-not (regex #"${PACKAGE_FOLDER}"))))`,
     `(deny file-write* ${subpaths(ownDirs)})`,
+    // Nobody is asked about the user's own commands before they run, so no
+    // script may change one. Not a project's: they are asked about again, and
+    // `git switch` would leave the old ones behind without failing.
+    ...commands.map((place) => denyCommands(place, workspace)),
 
     // Other programs: through local sockets (Docker, ssh-agent, tmux), but
     // not the one that looks up names.
@@ -122,4 +130,26 @@ export function macosProfile({
     "(deny appleevent-send)",
     '(deny mach-lookup (global-name-regex #"^com\\.apple\\.lsd\\.") (global-name "com.apple.pasteboard.1"))',
   ].join("\n");
+}
+
+/** The files, and every folder that could be moved away with them. */
+function denyCommands(
+  { folder, linked }: CommandPlace,
+  workspace: string,
+): string {
+  const folders: string[] = [];
+  for (
+    let each = folder;
+    each !== workspace && each !== path.dirname(each);
+    each = path.dirname(each)
+  ) {
+    folders.push(each);
+    if (!each.startsWith(workspace + path.sep)) {
+      break;
+    }
+  }
+  const files = folder.includes('"')
+    ? subpaths([folder])
+    : `(regex #"^${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/[^/]+\\.md$")`;
+  return `(deny file-write* ${files} ${literals([...folders, ...linked])})`;
 }

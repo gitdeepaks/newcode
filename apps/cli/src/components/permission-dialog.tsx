@@ -1,7 +1,9 @@
 import { useTerminalDimensions } from "@opentui/react";
 import type { PermissionAnswer, PermissionRequest } from "newcode-ai/client";
 import { useEffect, useRef, useState } from "react";
+import { usePages } from "../hooks/use-pages";
 import { oneLine } from "../lib/one-line";
+import { textWidth } from "../lib/text-width";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
 import { wrapText } from "../lib/wrap-text";
@@ -53,7 +55,7 @@ function linesOf(
 ): Line[] {
   const lines = questions.flatMap(({ text, reason }): Line[] => {
     const command = oneLine(text, Number.POSITIVE_INFINITY);
-    const isShort = Bun.stringWidth(`${command}  ${reason}`) <= width;
+    const isShort = textWidth(`${command}  ${reason}`) <= width;
     return isShort
       ? [{ command, reason: `  ${reason}` }]
       : [
@@ -91,8 +93,6 @@ export function PermissionDialog({
   const { background } = getDialogColors(theme);
   const { closeDialog } = useDialog();
   const [selected, setSelected] = useState<Choice["allow"] | null>(null);
-  const [page, setPage] = useState(0);
-  const [lastPageSeen, setLastPageSeen] = useState(0);
   /** The user is typing what to do instead. */
   const [isRefusing, setIsRefusing] = useState(false);
   const onAnswerRef = useRef<typeof onAnswer | null>(onAnswer);
@@ -107,9 +107,10 @@ export function PermissionDialog({
     3,
     height - OTHER_ROWS - (askedBy === null ? 0 : ASKED_BY_ROWS),
   );
-  const pages = Math.ceil(lines.length / linesPerPage);
-  const shownPage = Math.min(page, pages - 1);
-  const isAllSeen = lastPageSeen >= pages - 1;
+  const { pages, shown, isAllSeen, label, back, forward } = usePages(
+    lines,
+    linesPerPage,
+  );
   const choices = CHOICES.filter(({ allow }) => {
     switch (allow) {
       case "no":
@@ -121,12 +122,6 @@ export function PermissionDialog({
     }
   });
   const selectedIndex = choices.findIndex(({ allow }) => allow === selected);
-
-  function turnTo(next: number) {
-    const within = Math.max(0, Math.min(pages - 1, next));
-    setPage(within);
-    setLastPageSeen((last) => Math.max(last, within));
-  }
 
   function answer(given: PermissionAnswer) {
     onAnswerRef.current?.(given);
@@ -170,11 +165,11 @@ export function PermissionDialog({
         }
         case "left":
         case "pageup":
-          turnTo(shownPage - 1);
+          back();
           return true;
         case "right":
         case "pagedown":
-          turnTo(shownPage + 1);
+          forward();
           return true;
         case "return":
         case "enter": {
@@ -191,7 +186,6 @@ export function PermissionDialog({
   });
 
   const isCommand = request.tool === "bash";
-  const from = shownPage * linesPerPage;
 
   return (
     <Dialog
@@ -213,7 +207,7 @@ export function PermissionDialog({
           </text>
         )}
         <box flexDirection="column" flexShrink={0}>
-          {lines.slice(from, from + linesPerPage).map((line, index) => (
+          {shown.map((line, index) => (
             <text
               // biome-ignore lint/suspicious/noArrayIndexKey: lines can repeat
               key={index}
@@ -226,11 +220,11 @@ export function PermissionDialog({
               <span fg={theme.textMuted}>{line.context ?? ""}</span>
             </text>
           ))}
-          {pages > 1 ? (
+          {label === null ? null : (
             <text height={1} flexShrink={0} wrapMode="none" fg={theme.warn}>
-              {`Page ${shownPage + 1} of ${pages}${isAllSeen ? " · ←→ turn" : " · → shows the rest, then you can allow it"}`}
+              {label}
             </text>
-          ) : null}
+          )}
         </box>
         {isRefusing ? (
           <input

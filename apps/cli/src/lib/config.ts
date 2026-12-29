@@ -15,6 +15,8 @@ import { type ThemeName, themeNames } from "./theme-names";
 
 const projectSchema = z.looseObject({
   checks: checksRuleSchema.optional().catch(undefined),
+  /** SHA-256 of the project's files that the user said yes to, by path. */
+  trustedFiles: z.record(z.string(), z.string()).optional().catch(undefined),
   /** Programs in the project's git settings that the user said yes to. */
   trustedGitPrograms: z.array(programSettingSchema).optional().catch(undefined),
 });
@@ -90,6 +92,23 @@ export const configService = {
       ...project,
       ...(checks === null ? {} : { checks }),
     }));
+  },
+
+  /** By the file's path in the project (ADR-0020). */
+  getTrustedFiles(workspace: string): Readonly<Record<string, string>> {
+    return readConfig().projects?.[workspace]?.trustedFiles ?? {};
+  },
+
+  /** Null makes the CLI ask again. Throws if the config can't be written. */
+  setTrustedFile(workspace: string, path: string, digest: string | null) {
+    updateProject(workspace, (project) => {
+      const { [path]: _earlier, ...others } =
+        projectSchema.parse(project).trustedFiles ?? {};
+      return {
+        ...project,
+        trustedFiles: digest === null ? others : { ...others, [path]: digest },
+      };
+    });
   },
 
   getTrustedPrograms(workspace: string): readonly ProgramSetting[] {

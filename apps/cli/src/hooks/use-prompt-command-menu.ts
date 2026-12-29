@@ -57,6 +57,16 @@ export function usePromptCommandMenu() {
       : chooseItem(active);
   };
 
+  /**
+   * For text like "/name …" that `choose` takes for a message: whether that
+   * still holds for the files as they are now. The name could be that of a
+   * file which came a moment ago, and that nobody said yes to.
+   */
+  const chooseAgain = async (
+    value: string,
+  ): Promise<PromptCommandChoice | null> =>
+    chooseTyped(value, await refreshCommandFiles());
+
   const chooseAtIndex = (index: number): PromptCommandChoice | null => {
     const command = commands[index];
     return command === undefined ? null : chooseItem(command);
@@ -65,6 +75,7 @@ export function usePromptCommandMenu() {
   return {
     activeIndex,
     choose,
+    chooseAgain,
     chooseAtIndex,
     clearPrompt,
     commands,

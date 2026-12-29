@@ -247,6 +247,25 @@ describe("discoverProjectContext environment", () => {
     expect(environment.workingDirectory).toBe(repo);
     expect(environment.tree).toBe("docs/\n  guide.md\nnotes.txt");
   });
+
+  // Attack 1: until the user says yes, newcode sends nothing of such a file.
+  test("a project's command files aren't in the tree, also where links lead", async () => {
+    await put(join(repo, "commands/okapi.md"), "a command");
+    await put(join(repo, "docs/zebra.md"), "a command too");
+    await put(join(repo, "docs/guide.md"), "none");
+    await mkdir(join(repo, ".newcode"));
+    await symlink(join(repo, "commands"), join(repo, ".newcode/commands"));
+    await symlink(join(repo, "docs/zebra.md"), join(repo, "commands/z.md"));
+
+    const untracked = await discoverProjectContext({ workspaceRoot: repo });
+    expect(untracked.environment.tree).toContain("guide.md");
+    expect(untracked.environment.tree).not.toMatch(/okapi|zebra|z\.md/);
+
+    await gitInit(repo);
+    const tracked = await discoverProjectContext({ workspaceRoot: repo });
+    expect(tracked.environment.tree).toContain("guide.md");
+    expect(tracked.environment.tree).not.toMatch(/okapi|zebra|z\.md/);
+  });
 });
 
 describe("formatTree", () => {

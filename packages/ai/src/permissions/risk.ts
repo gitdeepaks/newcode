@@ -1,9 +1,20 @@
 import { lstatSync, readlinkSync, statSync } from "node:fs";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
+import {
+  type CommandPlace,
+  isCommandFile,
+} from "../definitions/command-places";
+import { plainLine } from "../definitions/plain-line";
 import type { Args } from "./options";
 import type { ShellWord } from "./read-shell";
 import type { Environment, Script } from "./variables";
+
+/**
+ * What nobody but the user can decide: whether a secret is sent, and whether
+ * the agent changes a slash command (ADR-0020).
+ */
+export type NeedsAnswer = "secret" | "command_file";
 
 export type Risk = {
   effect: "ask" | "deny";
@@ -14,7 +25,7 @@ export type Risk = {
    */
   needsOutside?: true;
   /** Not done unless someone says yes, so refused under `--yolo`. */
-  needsAnswer?: true;
+  needsAnswer?: NeedsAnswer;
 };
 
 /** Where a script runs. */
@@ -34,6 +45,8 @@ export type Place = {
    * Nothing is asked about them without it.
    */
   secretsInGit?: (folder: string) => readonly string[] | null;
+  /** Where a write changes a slash command. */
+  commandPlaces?: readonly CommandPlace[];
 };
 
 /** What is known while one command is assessed. */
@@ -193,7 +206,7 @@ export function assessWrites(targets: Args, context: Context): Risk | null {
   return worst(targets.map((target) => assessWrite(target, context)));
 }
 
-type Folders = Pick<Place, "root" | "tempDirs" | "ownDirs">;
+type Folders = Pick<Place, "root" | "tempDirs" | "ownDirs" | "commandPlaces">;
 
 /** For a file that a tool will change, by its absolute path. */
 export function assessChangedFile(file: string, place: Folders): Risk | null {
@@ -202,8 +215,14 @@ export function assessChangedFile(file: string, place: Folders): Risk | null {
 
 function assessRealFile(
   real: string,
-  { root, tempDirs, ownDirs }: Folders,
+  { root, tempDirs, ownDirs, commandPlaces = [] }: Folders,
 ): Risk | null {
+  for (const place of commandPlaces) {
+    const risk = assessCommandFile(real, place, root);
+    if (risk !== null) {
+      return risk;
+    }
+  }
   if (ownDirs.some((folder) => contains(realPathOf(folder), real))) {
     return askOutside("changes newcode's own settings, such as what it may do");
   }
@@ -219,4 +238,45 @@ function assessRealFile(
   return tempDirs.some((folder) => contains(folder, real))
     ? null
     : askOutside("changes a file outside the project");
+}
+
+/**
+ * A write to a Command File, or to a folder that can bring one along. The
+ * agent would change what the user starts by its name.
+ */
+function assessCommandFile(
+  real: string,
+  { isUsers, folder, linked }: CommandPlace,
+  root: string,
+): Risk | null {
+  // The system may take `.Newcode` for `.newcode`.
+  const same = (one: string, other: string) =>
+    one.toLowerCase() === other.toLowerCase();
+  const shown = (file: string) =>
+    plainLine(contains(root, file) ? path.relative(root, file) || "." : file);
+
+  const isFile =
+    linked.some((file) => same(file, real)) ||
+    (same(path.dirname(real), folder) && isCommandFile(path.basename(real)));
+  if (isFile || same(real, folder)) {
+    return {
+      effect: "ask",
+      reason: isFile
+        ? `changes ${shown(real)}, ${isUsers ? "a slash command of yours" : "a slash command of this project"}`
+        : `can change the slash commands in ${shown(folder)}`,
+      needsAnswer: "command_file",
+      // The sandbox keeps the user's own closed: nothing else asks about them.
+      ...(isUsers || !contains(root, real) ? { needsOutside: true } : {}),
+    };
+  }
+  if (!contains(real.toLowerCase(), folder.toLowerCase())) {
+    return null;
+  }
+  const reason = `can change the slash commands in ${shown(folder)}`;
+  // What unpacks into the whole project mostly has nothing to do with them.
+  return real !== root
+    ? { effect: "ask", reason, needsAnswer: "command_file" }
+    : isFolder(folder)
+      ? ask(reason)
+      : null;
 }

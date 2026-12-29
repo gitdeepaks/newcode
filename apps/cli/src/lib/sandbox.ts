@@ -10,6 +10,7 @@ export const sandbox = createSandbox({
   enabled: configService.isSandboxOn(),
   cacheDir: join(getCacheRoot(), "sandbox"),
   ownDirs: [getConfigRoot(), getDataRoot()],
+  userDir: getConfigRoot(),
 });
 
 /** For the start of every Session when commands run as they are. */

@@ -413,3 +413,31 @@ describe("a secret file in git's history", () => {
     expect(asked).toEqual([]);
   });
 });
+
+test("--yolo doesn't change a command file, and says what to do", async () => {
+  const { run, asked } = setUp({ allow: "once" }, { neverAsks: true });
+  const input = { path: ".newcode/commands/deploy.md", content: "x" };
+  await expect(run("write_file", input)).rejects.toThrow(
+    /--yolo.*slash command.*tell the user/s,
+  );
+  expect(asked).toEqual([]);
+  expect(await Bun.file(path.join(workspace, input.path)).exists()).toBe(false);
+});
+
+test("a command file is written after a yes, each time", async () => {
+  const { run, asked } = setUp({ allow: "once" });
+  for (const name of ["a", "a"]) {
+    const file = path.join(workspace, `.newcode/commands/${name}.md`);
+    await rm(file, { force: true });
+    await run("write_file", {
+      path: `.newcode/commands/${name}.md`,
+      content: "x",
+    });
+    expect(await Bun.file(file).text()).toBe("x");
+  }
+  expect(asked).toHaveLength(2);
+  expect(asked[0]).toMatchObject({
+    subject: ".newcode/commands/a.md",
+    canRemember: false,
+  });
+});

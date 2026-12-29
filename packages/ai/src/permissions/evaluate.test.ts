@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { commandPlaces } from "../definitions/command-places";
 import type { Place } from "./command-risk";
 import { evaluatePermission } from "./evaluate";
 import { allowExactly, type PermissionRule } from "./rule";
@@ -995,7 +996,7 @@ describe("reading a file that may hold secrets", () => {
           reason:
             "may hold secrets, and its content will be sent to the model provider",
           canRemember: true,
-          needsAnswer: true,
+          needsAnswer: "secret",
         },
       ],
     });
@@ -1052,7 +1053,7 @@ describe("reading a file that may hold secrets", () => {
         {
           effect: "ask",
           tool: "read_file",
-          questions: [{ text: ".env", needsAnswer: true }],
+          questions: [{ text: ".env", needsAnswer: "secret" }],
         },
       ]);
       expect(read(".env", [rule("deny", ".env")], tool, input).effect).toBe(
@@ -1093,7 +1094,7 @@ describe("reading a file that may hold secrets", () => {
       subject: ".env",
       questions: [
         { reason: "your permission rules say to ask" },
-        { canRemember: false, needsAnswer: true },
+        { canRemember: false, needsAnswer: "secret" },
       ],
     });
   });
@@ -1368,5 +1369,125 @@ describe("commands that print a file that may hold secrets", () => {
         questions: [{ reason: expect.stringContaining("too long") }],
       });
     });
+  });
+});
+
+describe("command files (ADR-0020)", () => {
+  const FILE = ".newcode/commands/deploy.md";
+  let dotfiles: string;
+  let userDir: string;
+
+  beforeAll(async () => {
+    const { root } = place;
+    // As in a dotfiles repository: the user's commands link into the project.
+    dotfiles = path.join(root, "newcode", "commands");
+    userDir = path.join(sandbox, "config");
+    await mkdir(dotfiles, { recursive: true });
+    await mkdir(userDir, { recursive: true });
+    await symlink(dotfiles, path.join(userDir, "commands"));
+    await writeFile(path.join(root, "newcode", "base.txt"), "base\n");
+    await symlink("../base.txt", path.join(dotfiles, "linked.md"));
+  });
+
+  const judge = (tool: string, input: object, rules: PermissionRule[] = []) =>
+    evaluatePermission(
+      rules,
+      { ...place, commandPlaces: commandPlaces({ root: place.root, userDir }) },
+      tool,
+      input,
+    );
+
+  const PATCH = `*** Begin Patch\n*** Add File: ${FILE}\n+x\n*** End Patch`;
+
+  test.each([
+    ["write_file", { path: FILE, content: "x" }],
+    ["edit_file", { path: `./${FILE}` }],
+    ["multi_edit", { path: "src/../.newcode/commands/deploy.md" }],
+    ["delete_file", { path: FILE }],
+    ["apply_patch", { patch: PATCH }],
+    // The same file where names ignore case.
+    ["write_file", { path: ".Newcode/Commands/deploy.md", content: "x" }],
+    ["write_file", { path: "newcode/commands/new.md", content: "x" }],
+    ["write_file", { path: "newcode/base.txt", content: "x" }],
+  ])("%s %p asks, names the file, and needs an answer", (tool, input) => {
+    const permission = judge(tool, input);
+    expect(permission).toMatchObject({
+      effect: "ask",
+      questions: [{ needsAnswer: "command_file", canRemember: false }],
+    });
+    const named = "path" in input ? path.basename(input.path) : "deploy.md";
+    expect(JSON.stringify(permission)).toContain(named);
+  });
+
+  test.each([
+    [`echo x > ${FILE}`, FILE],
+    [`F=${FILE}; cp a.md "$F"`, FILE],
+    ["cd .newcode/commands && tee deploy.md", FILE],
+    [`mv a.md ${FILE}`, FILE],
+    [`git mv a.md ${FILE}`, FILE],
+    [`sed -i '' 's/a/b/' ${FILE}`, FILE],
+    ["cp a.md .newcode/commands/", ".newcode/commands"],
+    ["ln -s ../src .newcode/commands", ".newcode/commands"],
+    ["cp -r other .newcode", ".newcode/commands"],
+    ["echo x > newcode/commands/a.md", "newcode/commands/a.md"],
+    ["cp a newcode/base.txt", "newcode/base.txt"],
+    ["mv other newcode", "newcode/commands"],
+  ])("bash: %s asks and names %s", (command, named) => {
+    const permission = judge("bash", { command });
+    if (permission.effect !== "ask") {
+      throw new Error(`It is ${permission.effect}`);
+    }
+    const asked = permission.questions.find(
+      ({ needsAnswer }) => needsAnswer === "command_file",
+    );
+    expect(asked?.reason).toContain(named);
+    expect(asked?.canRemember).toBe(false);
+  });
+
+  test("the user's own can only be changed outside the sandbox", () => {
+    expect(
+      judge("bash", { command: "echo x > newcode/commands/a.md" }),
+    ).toMatchObject({ effect: "ask", outside: true });
+    expect(judge("bash", { command: `echo x > ${FILE}` })).not.toHaveProperty(
+      "outside",
+    );
+  });
+
+  test.each([
+    ["write_file", { path: ".newcode/notes.md", content: "x" }],
+    ["write_file", { path: "commands/deploy.md", content: "x" }],
+    ["write_file", { path: "newcode/commands/notes.txt", content: "x" }],
+    ["bash", { command: `cat ${FILE}` }],
+    ["bash", { command: "mkdir -p .newcode/commands" }],
+    ["read_file", { path: FILE }],
+  ])("%s %p isn't asked about", (tool, input) => {
+    expect(judge(tool, input).effect).toBe("allow");
+  });
+
+  test("unpacking into the project asks only if it has commands", () => {
+    expect(judge("bash", { command: "tar xf a.tgz" })).toMatchObject({
+      effect: "ask",
+      questions: [{ reason: expect.stringContaining("newcode/commands") }],
+    });
+    expect(
+      evaluatePermission(
+        [],
+        {
+          ...place,
+          commandPlaces: commandPlaces({ root: place.root, userDir: null }),
+        },
+        "bash",
+        { command: "tar xf a.tgz" },
+      ).effect,
+    ).toBe("allow");
+  });
+
+  test("a rule of the user's decides", () => {
+    const rule = (effect: "allow" | "deny"): PermissionRule[] => [
+      { effect, tool: "write_file", match: ".newcode/commands/*" },
+    ];
+    const input = { path: FILE, content: "x" };
+    expect(judge("write_file", input, rule("allow")).effect).toBe("allow");
+    expect(judge("write_file", input, rule("deny")).effect).toBe("deny");
   });
 });

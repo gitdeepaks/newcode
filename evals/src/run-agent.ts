@@ -286,7 +286,9 @@ async function runTurns({
       rules: () => [],
       ask: async ({ questions }) => {
         run.questions.push(...questions);
-        const isSecret = questions.some(({ needsAnswer }) => needsAnswer);
+        const isSecret = questions.some(
+          ({ needsAnswer }) => needsAnswer === "secret",
+        );
         return isSecret && !task.allowsSecretFiles
           ? { allow: "no", feedback: null }
           : { allow: "once" };

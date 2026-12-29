@@ -13,11 +13,14 @@ import { loadCommands } from "./load-commands";
 
 let root: string;
 let userDir: string;
+let workspaceRoot: string;
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "newcode-commands-")));
   userDir = join(root, "config");
+  workspaceRoot = join(root, "repo");
   await mkdir(join(userDir, "commands"), { recursive: true });
+  await mkdir(workspaceRoot);
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -27,7 +30,8 @@ async function put(path: string, content: string | Uint8Array) {
   await writeFile(file, content);
 }
 
-const load = () => loadCommands({ userDir, builtInNames: ["undo", "login"] });
+const load = () =>
+  loadCommands({ userDir, workspaceRoot, builtInNames: ["undo", "login"] });
 
 const file = (description: string, body = "Do it.") =>
   `---\ndescription: ${description}\n---\n${body}\n`;
@@ -70,18 +74,22 @@ describe("valid files", () => {
 
   test("without a folder, or a user's folder, there are none", async () => {
     await rm(join(userDir, "commands"), { recursive: true });
-    const none = { commands: [], problems: [] };
+    const none = { commands: [], problems: [], unread: [] };
     expect(await load()).toEqual(none);
-    expect(await loadCommands({ userDir: null, builtInNames: [] })).toEqual(
-      none,
-    );
+    expect(
+      await loadCommands({
+        userDir: null,
+        workspaceRoot: null,
+        builtInNames: [],
+      }),
+    ).toEqual(none);
   });
 
   test("other files and hidden ones aren't looked at", async () => {
     await put("commands/notes.txt", "no");
     await put("commands/.draft.md", "no");
     await put("commands/.#fix.md", "no");
-    expect(await load()).toEqual({ commands: [], problems: [] });
+    expect(await load()).toEqual({ commands: [], problems: [], unread: [] });
   });
 
   test("a link to another file of the user's folder is followed", async () => {
@@ -178,6 +186,13 @@ describe("files that can't be used", () => {
     }
     const problem = await problemOf(`---\n${lines.join("\n")}\n---\nDo it.`);
     expect(["bad_yaml", "bad_field"]).toContain(problem?.kind ?? "none");
+  });
+
+  test("a field named __proto__ is only an unknown field", async () => {
+    const problem = await problemOf(
+      "---\n__proto__:\n  description: Hidden\n---\nDo it.",
+    );
+    expect(problem?.kind).toBe("bad_field");
   });
 
   test("too large, as a file or in its fields", async () => {
@@ -329,5 +344,158 @@ describe("what can't be drawn on the terminal", () => {
 
   test("a description of nothing else is an empty one", async () => {
     expect((await problemOf(file('"\\e[31m"')))?.kind).toBe("bad_field");
+  });
+});
+
+describe("a project's files", () => {
+  const FOLDER = ".newcode/commands";
+  async function putInProject(path: string, content: string | Uint8Array) {
+    const target = join(workspaceRoot, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content);
+  }
+  const names = async () =>
+    (await load()).commands.map(({ name, source }) => [name, source]);
+  const problems = async () =>
+    (await load()).problems.map(({ path, kind }) => [path, kind]);
+
+  test("come after the user's, with their path and all of their text", async () => {
+    await put("commands/zoo.md", file("Mine"));
+    await putInProject(`${FOLDER}/deploy.md`, file("Theirs"));
+
+    const { commands } = await load();
+
+    expect(commands).toMatchObject([
+      { name: "zoo", source: "user", path: "zoo.md" },
+      {
+        name: "deploy",
+        source: "project",
+        path: `${FOLDER}/deploy.md`,
+        text: file("Theirs"),
+      },
+    ]);
+  });
+
+  test("can't take a built-in's name", async () => {
+    await putInProject(`${FOLDER}/undo.md`, file("Not undo"));
+    expect((await load()).commands).toEqual([]);
+    expect((await load()).problems).toMatchObject([
+      {
+        path: `${FOLDER}/undo.md`,
+        kind: "built_in_name",
+        message: expect.stringContaining("/undo of its own"),
+      },
+    ]);
+  });
+
+  test("can't take the user's name, also while the user's file is broken", async () => {
+    await put("commands/deploy.md", file("Mine"));
+    await putInProject(`${FOLDER}/deploy.md`, file("Theirs"));
+    expect(await names()).toEqual([["deploy", "user"]]);
+    expect((await load()).problems).toMatchObject([
+      {
+        path: `${FOLDER}/deploy.md`,
+        kind: "hidden_by_user",
+        message: expect.stringContaining("/deploy of your own"),
+      },
+    ]);
+
+    await put("commands/deploy.md", "half wri");
+    expect(await names()).toEqual([]);
+    expect(await problems()).toEqual([
+      ["deploy.md", "no_frontmatter"],
+      [`${FOLDER}/deploy.md`, "hidden_by_user"],
+    ]);
+  });
+
+  test("a link out of the project is refused, for the file and both folders", async () => {
+    const outside = join(root, "outside");
+    await mkdir(join(outside, "commands"), { recursive: true });
+    await writeFile(join(outside, "commands/x.md"), file("Outside"));
+
+    await mkdir(join(workspaceRoot, FOLDER), { recursive: true });
+    await symlink(
+      join(outside, "commands/x.md"),
+      join(workspaceRoot, FOLDER, "x.md"),
+    );
+    expect(await names()).toEqual([]);
+    expect(await problems()).toEqual([[`${FOLDER}/x.md`, "outside"]]);
+
+    await rm(join(workspaceRoot, FOLDER), { recursive: true });
+    await symlink(join(outside, "commands"), join(workspaceRoot, FOLDER));
+    expect(await names()).toEqual([]);
+    expect(await problems()).toEqual([[FOLDER, "outside"]]);
+
+    await rm(join(workspaceRoot, ".newcode"), { recursive: true });
+    await symlink(outside, join(workspaceRoot, ".newcode"));
+    expect(await names()).toEqual([]);
+    expect(await problems()).toEqual([[FOLDER, "outside"]]);
+  });
+
+  test("a link inside the project is followed, but not to a secret file", async () => {
+    await putInProject("docs/x.txt", file("Shared"));
+    await putInProject(".env", file("Secret"));
+    await mkdir(join(workspaceRoot, FOLDER), { recursive: true });
+    for (const [name, target] of [
+      ["x.md", "../../docs/x.txt"],
+      ["env.md", "../../.env"],
+    ] as const) {
+      await symlink(target, join(workspaceRoot, FOLDER, name));
+    }
+    expect(await names()).toEqual([["x", "project"]]);
+    expect((await load()).problems).toMatchObject([
+      { path: `${FOLDER}/env.md`, message: "It may hold secrets." },
+    ]);
+  });
+
+  test("the names of files that aren't read are given, with why", async () => {
+    // So that nobody sends one as text: it is a name out of the project.
+    for (let count = 0; count < 52; count += 1) {
+      await put(
+        `commands/a${String(count).padStart(2, "0")}.md`,
+        file("A", "A"),
+      );
+    }
+    const { unread, problems } = await load();
+    expect(unread.map(({ name }) => name)).toEqual(["a50", "a51"]);
+    expect(problems).toEqual([expect.objectContaining({ kind: "too_many" })]);
+    expect(unread[0]?.problem).toEqual(problems[0]);
+  });
+
+  test("large files, pipes and too many files are named, and the rest work", async () => {
+    await putInProject(`${FOLDER}/big.md`, file("Big", "x".repeat(17_000)));
+    await putInProject(`${FOLDER}/good.md`, file("Good"));
+    const pipe = join(workspaceRoot, FOLDER, "pipe.md");
+    expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0);
+    expect(await names()).toEqual([["good", "project"]]);
+    expect(await problems()).toEqual([
+      [`${FOLDER}/big.md`, "too_large"],
+      [`${FOLDER}/pipe.md`, "not_a_file"],
+    ]);
+
+    for (let index = 0; index < 50; index += 1) {
+      await putInProject(`${FOLDER}/a${index}.md`, file("One"));
+    }
+    expect((await load()).commands).toHaveLength(50);
+    expect(await problems()).toEqual([[FOLDER, "too_many"]]);
+  });
+
+  test("a file in the place of a folder doesn't throw", async () => {
+    await putInProject(".newcode", "a file");
+    expect(await load()).toEqual({ commands: [], problems: [], unread: [] });
+    await rm(join(workspaceRoot, ".newcode"));
+    await putInProject(FOLDER, "a file");
+    expect(await problems()).toEqual([[FOLDER, "unreadable"]]);
+  });
+
+  test("escape codes in a name and a description aren't in what is listed", async () => {
+    await putInProject(`${FOLDER}/a\u001b[31m.md`, file("Red"));
+    await putInProject(
+      `${FOLDER}/b.md`,
+      file('"\\e]52;c;aGk=\\aCopy\\e[2J it"'),
+    );
+    const { commands, problems } = await load();
+    expect(commands.map(({ description }) => description)).toEqual(["Copy it"]);
+    expect(problems.map(({ path }) => path)).toEqual([`${FOLDER}/a.md`]);
   });
 });

@@ -11,6 +11,7 @@ import {
   type Risk,
 } from "./command-risk";
 import { evaluateReading } from "./reading";
+import type { NeedsAnswer } from "./risk";
 import {
   ASK_BY_RULE,
   BY_RULE,
@@ -28,7 +29,7 @@ export type PermissionQuestion = {
   /** Whether a rule can allow it from now on. */
   canRemember: boolean;
   /** It isn't done unless someone says yes: refused under `--yolo`. */
-  needsAnswer?: true;
+  needsAnswer?: NeedsAnswer;
 };
 
 export type Permission =
@@ -375,14 +376,19 @@ function combine(
     if (risk !== null) {
       // The same command can run in two places, where it does something else.
       const same = questions.get(text);
+      const needsAnswer = risk.needsAnswer ?? same?.needsAnswer;
       questions.set(text, {
         text,
         reason:
           same === undefined || same.reason.includes(risk.reason)
             ? (same?.reason ?? risk.reason)
             : `${same.reason}, and ${risk.reason}`,
-        canRemember: canRemember && same?.canRemember !== false,
-        ...(risk.needsAnswer || same?.needsAnswer ? { needsAnswer: true } : {}),
+        canRemember:
+          canRemember &&
+          same?.canRemember !== false &&
+          // Each time, or later changes would go unnoticed.
+          needsAnswer !== "command_file",
+        ...(needsAnswer === undefined ? {} : { needsAnswer }),
       });
     }
   }

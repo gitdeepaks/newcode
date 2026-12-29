@@ -1,3 +1,5 @@
+import { textWidth } from "./text-width";
+
 const graphemes = new Intl.Segmenter();
 
 /**
@@ -10,14 +12,14 @@ export function wrapText(text: string, width: number): string[] {
   let line = "";
   let columns = 0;
   for (const { segment } of graphemes.segment(text)) {
-    const size = Bun.stringWidth(segment);
+    const size = textWidth(segment);
     if (columns + size > width && line !== "") {
       const space = line.lastIndexOf(" ");
       // A space early in the line would leave most of it empty.
       const end = segment !== " " && space > line.length / 2 ? space + 1 : null;
       lines.push(end === null ? line : line.slice(0, end));
       line = end === null ? "" : line.slice(end);
-      columns = Bun.stringWidth(line);
+      columns = textWidth(line);
     }
     line += segment;
     columns += size;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { oneLine } from "./one-line";
+import { oneLine, spellOut } from "./one-line";
 
 test("nothing in a command is hidden from the user", () => {
   // A terminal shows nothing between these two, and stripping them would not
@@ -17,4 +17,16 @@ test("nothing in a command is hidden from the user", () => {
 test("puts lines together and says how much it left out", () => {
   expect(oneLine(" a \\\n  b ")).toBe("a \\ ⏎ b");
   expect(oneLine("abcdef", 4)).toBe("abcd… (2 more characters)");
+});
+
+test("characters that can carry a hidden message are spelled out", () => {
+  // Tags and variation selectors: nothing shows them, and a model reads them.
+  expect(spellOut("a\u{e0041}\u{e0101}\ufe01b")).toBe(
+    "a\\u{e0041}\\u{e0101}\\u{fe01}b",
+  );
+  expect(spellOut("\u200b\u00ad\u034f\u2060")).toBe(
+    "\\u{200b}\\u{ad}\\u{34f}\\u{2060}",
+  );
+  // The usual way to write an emoji, and accents, hide nothing.
+  expect(spellOut("⚠\ufe0f é नमस्ते 日本")).toBe("⚠\ufe0f é नमस्ते 日本");
 });

@@ -30,7 +30,7 @@ function secretRisk(
   return {
     effect: "ask",
     reason: `${verb} ${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}, which may hold secrets, and ${GOES_OUT}`,
-    needsAnswer: true,
+    needsAnswer: "secret",
   };
 }
 
