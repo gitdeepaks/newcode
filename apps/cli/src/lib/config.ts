@@ -8,12 +8,15 @@ import {
   permissionRulesSchema,
   savedCodingModelIdSchema,
 } from "newcode-ai";
+import { type ProgramSetting, programSettingSchema } from "newcode-ai/client";
 import { z } from "zod";
 import { getConfigRoot } from "./config-paths";
 import { type ThemeName, themeNames } from "./theme-names";
 
 const projectSchema = z.looseObject({
   checks: checksRuleSchema.optional().catch(undefined),
+  /** Programs in the project's git settings that the user said yes to. */
+  trustedGitPrograms: z.array(programSettingSchema).optional().catch(undefined),
 });
 
 /**
@@ -87,6 +90,18 @@ export const configService = {
       ...project,
       ...(checks === null ? {} : { checks }),
     }));
+  },
+
+  getTrustedPrograms(workspace: string): readonly ProgramSetting[] {
+    return readConfig().projects?.[workspace]?.trustedGitPrograms ?? [];
+  },
+
+  /** Throws if the config can't be written. */
+  setTrustedPrograms(
+    workspace: string,
+    trustedGitPrograms: readonly ProgramSetting[],
+  ) {
+    updateProject(workspace, (project) => ({ ...project, trustedGitPrograms }));
   },
 
   getPermissions(workspace: string): PermissionSettings {

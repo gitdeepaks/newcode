@@ -20,6 +20,7 @@ import {
   plain,
   readShell,
   type ShellCommand,
+  type ShellScript,
   type ShellWord,
 } from "./read-shell";
 import { onlyReads } from "./reads-only";
@@ -61,6 +62,14 @@ export type AssessedCommand = {
    * starts no other command. See `reads-only.ts`.
    */
   readsOnly: boolean;
+  /** Whether the command is git. */
+  isGit: boolean;
+  /**
+   * Why it may do something else than its words say. In another folder, git
+   * goes by the settings of whatever repository it finds; and a variable such
+   * as `PATH` can change which program runs, or how.
+   */
+  unsure: "git-elsewhere" | "sets-variable" | null;
 };
 
 const MAX_DEPTH = 10;
@@ -128,7 +137,7 @@ function assessIn(script: string, context: Context) {
   }
   const first = assessAll(read, context);
   // What is in a loop or a function can run in a folder that comes later.
-  return read.some(
+  return read.commands.some(
     ({ isDeferred, words }) => isDeferred || words[0]?.text === "trap",
   )
     ? assessAll(read, { ...context, everywhere: first.everywhere })
@@ -170,96 +179,147 @@ const isCertain = (other: ShellCommand, command: ShellCommand) =>
   other.readsFrom.length === 0 &&
   isAround(other, command);
 
-function assessAll(read: readonly ShellCommand[], context: Context) {
+/**
+ * Whether a `cd` surely leaves the script in the root, if it was there. The
+ * folders it is followed to aren't enough: by the names it was given, bash
+ * can be somewhere else after `..`, and a `cd` that fails moves nothing.
+ */
+function goesToRoot(
+  [name, ...args]: Args,
+  folders: readonly (string | null)[],
+  { root }: Context,
+): boolean {
+  return (
+    name?.text === "cd" &&
+    args.length === 1 &&
+    args.every(
+      ({ text, isFixed, isPattern }) =>
+        isFixed && !isPattern && !text.split("/").includes(".."),
+    ) &&
+    folders.every((folder) => folder === root)
+  );
+}
+
+/**
+ * Whether the variable of a `for` can matter to a program: those that commands
+ * were given can, and so can the ones bash goes by in a script, all in capitals.
+ */
+const isForScriptOnly = (name: string, { env }: Context) =>
+  /^[a-z_][a-z0-9_]*$/.test(name) && !Object.hasOwn(env, name);
+
+function assessAll(
+  { commands: read, maySetAny }: ShellScript,
+  context: Context,
+) {
   const whereabouts = trackFolders(context);
-  const commands = read.flatMap((command, index): AssessedCommand[] => {
-    const seen = nothingSeen();
-    const { input, isInputFixed, words } = command;
-    const runsLater = command.isDeferred || words[0]?.text === "trap";
-    const here: Context = {
-      ...context,
-      folders: whereabouts.of(command),
-      input:
-        input === null
-          ? null
-          : {
-              text: input,
-              raw: `"${input}"`,
-              isFixed: isInputFixed,
-              isPattern: false,
-              splits: false,
-            },
-      seen,
-      earlier: [
-        ...context.earlier,
-        ...(runsLater ? read : read.slice(0, index)).flatMap(
-          (other, at): Earlier[] =>
-            other === command
-              ? []
-              : [
-                  {
-                    words: other.words,
-                    writesTo: other.writesTo,
-                    input: other.input,
-                    isFed: other.isFed,
-                    runsLater: other.isDeferred,
-                    isCertain: at < index && isCertain(other, command),
-                  },
-                ],
+  let mayLeaveRoot = false;
+  let setsVariable = maySetAny;
+  const commands = read.flatMap(
+    (command, index): Omit<AssessedCommand, "unsure">[] => {
+      const seen = nothingSeen();
+      const { input, isInputFixed, words } = command;
+      const runsLater = command.isDeferred || words[0]?.text === "trap";
+      const here: Context = {
+        ...context,
+        folders: whereabouts.of(command),
+        input:
+          input === null
+            ? null
+            : {
+                text: input,
+                raw: `"${input}"`,
+                isFixed: isInputFixed,
+                isPattern: false,
+                splits: false,
+              },
+        seen,
+        earlier: [
+          ...context.earlier,
+          ...(runsLater ? read : read.slice(0, index)).flatMap(
+            (other, at): Earlier[] =>
+              other === command
+                ? []
+                : [
+                    {
+                      words: other.words,
+                      writesTo: other.writesTo,
+                      input: other.input,
+                      isFed: other.isFed,
+                      runsLater: other.isDeferred,
+                      isCertain: at < index && isCertain(other, command),
+                    },
+                  ],
+          ),
+          ...settingsAround(command, read.slice(index + 1)),
+        ],
+      };
+      if (isHeader(command)) {
+        const [kind, name] = command.words;
+        setsVariable ||=
+          kind?.text === "for" && !isForScriptOnly(name?.text ?? "", context);
+        return [];
+      }
+      const risk = worst([
+        assessWords(command.words, here),
+        ...command.writesTo.map((target) =>
+          forEachVariant([target], here, ([file]) =>
+            file === undefined ? null : assessWrite(file, here),
+          ),
         ),
-        ...settingsAround(command, read.slice(index + 1)),
-      ],
-    };
-    if (isHeader(command)) {
-      return [];
-    }
-    const risk = worst([
-      assessWords(command.words, here),
-      ...command.writesTo.map((target) =>
-        forEachVariant([target], here, ([file]) =>
-          file === undefined ? null : assessWrite(file, here),
-        ),
-      ),
-      command.readsFrom.some((file) => showsVariables(file, here))
-        ? ask(SHOWS_VARIABLES)
-        : null,
-    ]);
-    if (seen.goesTo !== null) {
-      whereabouts.move(command, seen.goesTo, here);
-    }
-    const text = printCommand(command);
-    return [
-      {
-        text,
-        startsToo: seen.startsToo,
-        risk,
-        isExact:
-          here.folders.every((folder) => folder === context.root) &&
-          !command.isFed &&
-          !seen.isOpen &&
-          input === null &&
-          !here.earlier.some(changesMeaning) &&
-          [...command.words, ...command.writesTo].every(
-            ({ isFixed }) => isFixed,
-          ) &&
-          text.length <= MAX_EXACT_CHARS &&
-          !/\p{C}/u.test(text),
-        readsOnly:
-          // Each command looked at adds two names of itself to the list (see
-          // `assessCommand`): more are other commands that it starts.
-          seen.startsToo.length <= 2 &&
-          !seen.isOpen &&
-          command.readsFrom.every(({ isFixed }) => isFixed) &&
-          command.writesTo.every(
-            ({ text, isFixed }) => isFixed && text === "/dev/null",
-          ) &&
-          command.words.every(({ isFixed }) => isFixed) &&
-          onlyReads(command.words.map(({ text }) => text)),
-      },
-    ];
-  });
+        command.readsFrom.some((file) => showsVariables(file, here))
+          ? ask(SHOWS_VARIABLES)
+          : null,
+      ]);
+      if (seen.goesTo !== null) {
+        whereabouts.move(command, seen.goesTo, here);
+      }
+      const text = printCommand(command);
+      const isInRoot = here.folders.every((folder) => folder === context.root);
+      mayLeaveRoot ||=
+        !isInRoot ||
+        (seen.goesTo !== null &&
+          !goesToRoot(command.words, seen.goesTo, context));
+      return [
+        {
+          text,
+          startsToo: seen.startsToo,
+          risk,
+          isExact:
+            isInRoot &&
+            !command.isFed &&
+            !seen.isOpen &&
+            input === null &&
+            !here.earlier.some(changesMeaning) &&
+            [...command.words, ...command.writesTo].every(
+              ({ isFixed }) => isFixed,
+            ) &&
+            text.length <= MAX_EXACT_CHARS &&
+            !/\p{C}/u.test(text),
+          readsOnly:
+            // Each command looked at adds two names of itself to the list (see
+            // `assessCommand`): more are other commands that it starts.
+            seen.startsToo.length <= 2 &&
+            !seen.isOpen &&
+            command.readsFrom.every(({ isFixed }) => isFixed) &&
+            command.writesTo.every(
+              ({ text, isFixed }) => isFixed && text === "/dev/null",
+            ) &&
+            command.words.every(({ isFixed }) => isFixed) &&
+            onlyReads(command.words),
+          isGit: command.words[0]?.text === "git",
+        },
+      ];
+    },
+  );
   return {
-    commands,
+    commands: commands.map((command) => ({
+      ...command,
+      unsure: setsVariable
+        ? ("sets-variable" as const)
+        : command.isGit && mayLeaveRoot
+          ? ("git-elsewhere" as const)
+          : null,
+    })),
     goesTo: whereabouts.end(),
     everywhere: whereabouts.everywhere(),
   };

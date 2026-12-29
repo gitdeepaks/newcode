@@ -4,7 +4,7 @@ import { toast } from "../components/toast";
 import { configService } from "./config";
 import { workspaceRoot } from "./workspace-root";
 
-const workspace = realpathSync(workspaceRoot);
+export const workspace = realpathSync(workspaceRoot);
 
 /** For rules that can't be read: one of them may have said no. */
 const ASK_ABOUT_ALL: readonly PermissionRule[] = guardedTools.map((tool) => ({
@@ -93,10 +93,20 @@ export function removeRule(
 }
 
 function saveProjectRules(rules: readonly PermissionRule[]): boolean {
-  try {
-    configService.setProjectPermissions(workspace, rules);
+  const isSaved = saveAnswer(() =>
+    configService.setProjectPermissions(workspace, rules),
+  );
+  if (isSaved) {
     unsavedRules = [];
     unsavedRemovals = [];
+  }
+  return isSaved;
+}
+
+/** Whether it could be saved. If not, the user is told. */
+export function saveAnswer(save: () => void): boolean {
+  try {
+    save();
     return true;
   } catch {
     toast.warning("Your answer could not be saved", {

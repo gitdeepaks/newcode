@@ -4,6 +4,7 @@ import { useState } from "react";
 import { currentChecksRule, saveChecksRule } from "../hooks/use-turn-checks";
 import { cliOptions } from "../lib/cli-options";
 import { configPath, configService } from "../lib/config";
+import { forgetProgram, programsFor } from "../lib/git-programs";
 import { oneLine } from "../lib/one-line";
 import { areRulesReadable, removeRule, rulesFor } from "../lib/permissions";
 import { sandbox } from "../lib/sandbox";
@@ -41,6 +42,18 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
           : "checks after edits: never",
       remove: () => saveChecksRule(null),
     });
+  }
+  for (const scope of ["session", "project"] as const) {
+    for (const setting of programsFor(scope, sessionId)) {
+      const { name, program, folder, digest } = setting;
+      const place = folder === "" ? "" : ` in ${oneLine(folder, 80)}`;
+      rows.push({
+        key: `git ${scope} ${digest}`,
+        where: `this ${scope}`,
+        text: `started by git: ${oneLine(program, 200)} (${oneLine(name, 80)}${place})`,
+        remove: () => forgetProgram(scope, sessionId, setting),
+      });
+    }
   }
   const current = Math.min(selected, rows.length - 1);
   const globalRules = rulesFor("global", sessionId);
