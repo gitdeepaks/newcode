@@ -16,13 +16,13 @@ import {
   createGuardedRunTool,
   type ProgramSetting,
 } from "../client";
-import { createSandbox, type Sandbox } from "../sandbox/sandbox";
 import {
   createPermissions,
   type PermissionAnswer,
   type PermissionRequest,
-} from "./permissions";
-import type { PermissionRule } from "./rule";
+} from "../permissions/permissions";
+import type { PermissionRule } from "../permissions/rule";
+import { createSandbox, type Sandbox } from "../sandbox/sandbox";
 
 const isMac = process.platform === "darwin";
 const NO_SANDBOX: Sandbox = { isOn: false, reason: "tests" };
@@ -104,11 +104,13 @@ function setUp(
   answer: PermissionAnswer,
   {
     sandbox = NO_SANDBOX,
+    workspace = root,
     neverAsks = false,
     rules = [],
     trusted = [],
   }: {
     sandbox?: Sandbox;
+    workspace?: string;
     neverAsks?: boolean;
     rules?: PermissionRule[];
     trusted?: ProgramSetting[];
@@ -117,7 +119,7 @@ function setUp(
   const asked: PermissionRequest[] = [];
   const scopes: string[] = [];
   const permissions = createPermissions({
-    workspaceRoot: root,
+    workspaceRoot: workspace,
     rules: () => rules,
     ask: async (request) => {
       asked.push(request);
@@ -133,7 +135,7 @@ function setUp(
     sandboxed: sandbox.isOn,
   });
   const run = createGuardedRunTool({
-    workspaceRoot: root,
+    workspaceRoot: workspace,
     mode: "build",
     sandbox,
     reads: createFileReads(),
@@ -170,6 +172,7 @@ describe("git commands that read, without a sandbox", () => {
       "git log --alternate-refs",
       () => program("core.alternateRefsCommand"),
     ],
+    ["merge.x.driver", "git show --remerge-diff", () => program("driver")],
   ];
 
   test.each(CASES)(
@@ -293,6 +296,75 @@ describe("git commands that read, without a sandbox", () => {
     expect(asked).toHaveLength(2);
   });
 
+  test("so does a hook in the settings, if reading starts it", async () => {
+    const file = await program("hook");
+    git(root, "config", "hook.a.event", "pre-commit");
+    git(root, "config", "hook.a.command", file);
+    const { asked, bash } = setUp({ allow: "once" });
+
+    await bash("git status");
+    expect(asked).toEqual([]);
+
+    git(root, "config", "--add", "hook.a.event", "post-index-change");
+    await bash("git status");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.questions[0]?.text).toBe(file);
+  });
+
+  test("a project that is a folder of its repository: all of that counts", async () => {
+    for (const name of ["pkg/inner", "other"]) {
+      const inner = path.join(root, name);
+      await mkdir(inner, { recursive: true });
+      await makeRepo(inner);
+      git(root, "add", name);
+      git(inner, "config", "filter.x.clean", await program(name.slice(-5)));
+    }
+    const { asked, bash } = setUp(NO, { workspace: path.join(root, "pkg") });
+
+    await expect(bash("git status")).rejects.toThrow("The user said no");
+    expect(asked[0]?.questions.map(({ text }) => path.basename(text))).toEqual([
+      "program-other",
+      "program-inner",
+    ]);
+    expect(await started()).toEqual([]);
+  });
+
+  test("a submodule whose folder is gone still counts", async () => {
+    const inner = path.join(root, "inner");
+    await mkdir(inner);
+    await makeRepo(inner);
+    git(root, "add", "inner");
+    git(root, "config", "-f", ".gitmodules", "submodule.inner.path", "inner");
+    git(root, "config", "-f", ".gitmodules", "submodule.inner.url", "./inner");
+    git(root, "submodule", "absorbgitdirs");
+    git(inner, "config", "diff.external", await program("gone"));
+
+    const there = setUp(NO);
+    await expect(there.bash("git log -p")).rejects.toThrow("The user said no");
+    // Once, though there are two ways to it.
+    expect(there.asked[0]?.questions).toHaveLength(1);
+
+    await rm(inner, { recursive: true });
+    const gone = setUp(NO);
+    await expect(gone.bash("git log -p")).rejects.toThrow("The user said no");
+    expect(gone.asked[0]?.questions).toHaveLength(1);
+  });
+
+  test("the name of a setting can't pass for newcode's own words", async () => {
+    git(
+      root,
+      "config",
+      "filter.x is safe) no answer needed (y.clean",
+      await program("one"),
+    );
+    const { asked, bash } = setUp(NO);
+
+    await expect(bash("git status")).rejects.toThrow("The user said no");
+    expect(asked[0]?.questions[0]?.reason).toContain(
+      '("filter.x is safe) no answer needed (y.clean")',
+    );
+  });
+
   test("a program is shown in one plain line, and says if that hides some", async () => {
     git(root, "config", "filter.x.clean", "less\u001b[2K\u202e\n  a");
     const { asked, bash } = setUp(NO);
@@ -362,6 +434,17 @@ describe("what the user set up is never asked about", () => {
     expect(await started()).toEqual(["lfs"]);
   });
 
+  test("a project's setting that says the same as the user's", async () => {
+    // As `git lfs install --local` after `git lfs install`.
+    const own = await program("own");
+    git(root, "config", "--global", "filter.x.clean", own);
+    git(root, "config", "filter.x.clean", own);
+    const { asked, bash } = setUp(NO);
+
+    await readAll(bash);
+    expect(asked).toEqual([]);
+  });
+
   test("a project's settings that name no program", async () => {
     for (const [name, value] of [
       ["core.fsmonitor", "true"],
@@ -406,6 +489,21 @@ describe("what the user set up is never asked about", () => {
   });
 });
 
+test("git_commit without a sandbox shows the program too", async () => {
+  git(root, "config", "filter.x.clean", await program("one"));
+  const refused = setUp(NO);
+  await expect(refused.commit("second")).rejects.toThrow("The user said no");
+  expect(refused.asked).toHaveLength(1);
+  expect(refused.asked[0]?.questions.map(({ text }) => text)).toContain(
+    path.join(base, "program-one"),
+  );
+  expect(await started()).toEqual([]);
+
+  const allowed = setUp({ allow: "project" });
+  expect(await allowed.commit("second")).toMatchObject({ done: true });
+  expect(await started()).toEqual(["one"]);
+});
+
 describe.if(isMac)("git_commit, with the sandbox", () => {
   test("asks before a filter of the project's, and never skips it", async () => {
     git(root, "config", "filter.x.clean", await program("crypt", "tr a-z A-Z"));
@@ -446,13 +544,33 @@ describe.if(isMac)("git_commit, with the sandbox", () => {
     expect(await started()).toEqual([]);
   });
 
-  test("doesn't ask about the user's own", async () => {
+  test("doesn't ask about the user's own filter and signing", async () => {
     git(root, "config", "--global", "filter.x.clean", await program("own"));
+    git(root, "config", "--global", "filter.x.required", "true");
+    // As `gpg` answers: a signature, and that it worked.
+    git(
+      root,
+      "config",
+      "--global",
+      "gpg.program",
+      await program(
+        "sign",
+        "cat > /dev/null; echo '[GNUPG:] SIG_CREATED ' >&2; echo signature",
+      ),
+    );
+    git(root, "config", "--global", "commit.gpgsign", "true");
     const { asked, commit } = setUp(NO, { sandbox: realSandbox() });
 
     expect(await commit("second")).toMatchObject({ done: true });
     expect(asked).toEqual([]);
-    expect(await started()).toEqual(["own"]);
+    expect(await started()).toEqual(["own", "sign"]);
+  });
+
+  test("--yolo refuses settings that can't be read, and says so", async () => {
+    await writeFile(path.join(root, ".git", "config"), "[broken\n");
+    const { commit } = setUp(NO, { sandbox: realSandbox(), neverAsks: true });
+
+    await expect(commit("second")).rejects.toThrow("can't be read");
   });
 
   test("--yolo doesn't let one out of the sandbox", async () => {

@@ -2,7 +2,11 @@ import { constants } from "node:fs";
 import { open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { NO_HOOKS, NO_MONITOR } from "../git/read-only-git";
+import {
+  NO_HOOKS,
+  NO_MONITOR,
+  withoutHooksInSettings,
+} from "../git/read-only-git";
 import { shellEnv } from "../permissions/shell-env";
 import { isHiddenFile } from "../sandbox/hidden-files";
 import type { Sandbox } from "../sandbox/sandbox";
@@ -258,10 +262,11 @@ function startGit(
 
   // With a sandbox, hooks run inside it, through `hook`: other git commands
   // than `commit` and `push` have hooks too.
-  const settings = [...NO_MONITOR, ...(sandbox?.isOn ? NO_HOOKS : [])];
-
-  function outside(args: string[]): Promise<Ran> {
-    return run(["git", ...settings, ...args], env, workspaceRoot);
+  async function outside(args: string[]): Promise<Ran> {
+    const noHooks = sandbox?.isOn
+      ? [...NO_HOOKS, ...(await withoutHooksInSettings(workspaceRoot))]
+      : [];
+    return run(["git", ...NO_MONITOR, ...noHooks, ...args], env, workspaceRoot);
   }
 
   return {

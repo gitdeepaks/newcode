@@ -202,7 +202,7 @@ function goesToRoot(
 
 /**
  * Whether the variable of a `for` can matter to a program: those that commands
- * were given can, and so can the ones bash itself goes by, all in capitals.
+ * were given can, and so can the ones bash goes by in a script, all in capitals.
  */
 const isForScriptOnly = (name: string, { env }: Context) =>
   /^[a-z_][a-z0-9_]*$/.test(name) && !Object.hasOwn(env, name);

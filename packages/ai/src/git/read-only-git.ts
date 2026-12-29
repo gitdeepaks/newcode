@@ -9,6 +9,29 @@ export const NO_MONITOR = ["-c", "core.fsmonitor=false"];
 /** Git looks for its hooks in a folder that can't exist. */
 export const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
 
+/**
+ * The same for the hooks in the settings, which `NO_HOOKS` doesn't turn off.
+ * Git has them since 2.54. Read again for each command, as they can change.
+ */
+export async function withoutHooksInSettings(cwd: string): Promise<string[]> {
+  const names = (await readSettings(cwd)).flatMap(
+    ({ name }) => /^(hook\..+)\.[^.]+$/s.exec(name)?.[1] ?? [],
+  );
+  return [...new Set(names)].flatMap((name) => {
+    assertCanBePassed("hook", name);
+    return ["-c", `${name}.enabled=false`];
+  });
+}
+
+/** `-c` takes no other names. */
+function assertCanBePassed(kind: "filter" | "hook", name: string) {
+  if (!/^[ -<>-~]+$/.test(name)) {
+    throw new Error(
+      `The repository's settings have a ${kind} with a name that newcode can't pass on to git.`,
+    );
+  }
+}
+
 /** For every command. One that compares files needs `readOnlyGit`. */
 export const QUIET_GIT = {
   args: [...NO_MONITOR, ...NO_HOOKS, "-c", "log.showSignature=false"],
@@ -17,6 +40,9 @@ export const QUIET_GIT = {
     GIT_NO_LAZY_FETCH: "1",
     // The same for git before 2.45, which doesn't know the other.
     GIT_ALLOW_PROTOCOL: "none",
+    // Git may still write what it learned to the index. That would get in the
+    // way of a commit at the same moment, and start a hook.
+    GIT_OPTIONAL_LOCKS: "0",
   },
 };
 
@@ -46,9 +72,6 @@ export async function readOnlyGit(
     env: {
       ...process.env,
       ...QUIET_GIT.env,
-      // Git may still write what it learned to the index, which would get in
-      // the way of a commit at the same moment.
-      GIT_OPTIONAL_LOCKS: "0",
     },
   };
 }
@@ -76,11 +99,7 @@ async function withoutItsFilters(cwd: string): Promise<string[]> {
       programs.set("filter.lfs.process", "");
     }
     if (/^filter\..*\.(?:clean|process)$/s.test(name) && !programs.has(name)) {
-      if (!/^[ -<>-~]+$/.test(name)) {
-        throw new Error(
-          "The repository's settings have a filter with a name that newcode can't pass on to git.",
-        );
-      }
+      assertCanBePassed("filter", name);
       programs.set(name, usersOwn.get(name) ?? "");
     }
   }
@@ -104,13 +123,21 @@ export type Setting = {
 };
 
 /** All of git's settings here; of two by one name, the later one counts. */
-export async function readSettings(cwd: string): Promise<Setting[]> {
-  const proc = Bun.spawn(["git", "config", "--list", "--show-scope", "-z"], {
-    cwd,
-    env: { ...process.env, LC_ALL: "C" },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+export async function readSettings(
+  cwd: string,
+  /** Of this repository, instead of the one that `cwd` is in. */
+  gitDir?: string,
+): Promise<Setting[]> {
+  const of = gitDir === undefined ? [] : [`--git-dir=${gitDir}`];
+  const proc = Bun.spawn(
+    ["git", ...of, "config", "--list", "--show-scope", "-z"],
+    {
+      cwd,
+      env: { ...process.env, LC_ALL: "C" },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).arrayBuffer(),
     new Response(proc.stderr).text(),

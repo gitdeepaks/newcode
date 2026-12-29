@@ -160,9 +160,9 @@ type Script = {
   listCount: number;
   /** Whether it does sums, and whether it quotes a command in a subscript. */
   hasSum: boolean;
+  hidesCommand: boolean;
   /** Whether it sets a variable in `${name:=…}` or `{name}>file`. */
   assigns: boolean;
-  hidesCommand: boolean;
   /** Whether it quotes a command, and puts a variable in a subscript. */
   quotesCommand: boolean;
   fillsSubscript: boolean;

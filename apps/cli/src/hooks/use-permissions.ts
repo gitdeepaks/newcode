@@ -42,8 +42,9 @@ export function usePermissions(sessionId: string): Permissions {
       rules: () => allRules(sessionId),
       ask,
       remember: (scope, rules) => addRules(scope, sessionId, rules),
-      trustedPrograms: () => trustedPrograms().map(({ setting }) => setting),
-      trustPrograms,
+      trustedPrograms: () => trustedPrograms(sessionId),
+      trustPrograms: (scope, programs) =>
+        trustPrograms(scope, sessionId, programs),
       neverAsks: cliOptions.yolo,
       ownDirs: [getConfigRoot(), getDataRoot()],
       getPassEnv: configService.getPassEnv,

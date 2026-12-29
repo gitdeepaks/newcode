@@ -1,27 +1,30 @@
 import { constants } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { QUIET_GIT, readSettings, type Setting } from "./read-only-git";
+import { z } from "zod";
+import { readOnlyGit, readSettings, type Setting } from "./read-only-git";
 
 /** A setting of a repository's own that names a program for git to start. */
-export type ProgramSetting = {
+export const programSettingSchema = z.object({
   /** The setting, or the hook. */
-  name: string;
+  name: z.string(),
   /** As git gives it to the shell: not for a terminal as it is. */
-  program: string;
-  /** The submodule it is for, from the project's root; else empty. */
-  folder: string;
+  program: z.string(),
+  /** The submodule it is for, from the repository's root; else empty. */
+  folder: z.string(),
   /** Another one for every change of the above, or of a hook's content. */
-  digest: string;
-};
+  digest: z.string(),
+});
+export type ProgramSetting = z.infer<typeof programSettingSchema>;
 
 /** `git log`, `status` and the like, or `git commit`. */
 export type GitUse = "reading" | "committing";
 
 const STARTED: Record<GitUse, RegExp> = {
   reading:
-    /^(?:core\.(?:fsmonitor|alternaterefscommand)|diff\.external|diff\..*\.(?:command|textconv)|filter\..*\.(?:clean|smudge|process)|gpg\.(?:.*\.)?(?:program|defaultkeycommand))$/s,
-  // It runs without a monitor (see `tools/git-tools.ts`).
+    /^(?:core\.(?:fsmonitor|alternaterefscommand)|diff\.external|diff\..*\.(?:command|textconv)|filter\..*\.(?:clean|smudge|process)|merge\..*\.driver|gpg\.(?:.*\.)?(?:program|defaultkeycommand))$/s,
+  // It runs without a monitor, and the project's hooks in the sandbox. Without
+  // one, any commit is asked about (see `tools/git-tools.ts`).
   committing:
     /^(?:filter\..*\.(?:clean|process)|gpg\.(?:.*\.)?(?:program|defaultkeycommand)|gc\.recentobjectshook)$/s,
 };
@@ -34,38 +37,67 @@ const STARTED_TO_FETCH =
 const isSwitch = (value: string) =>
   /^(?:|true|false|yes|no|on|off|\d+)$/i.test(value);
 
-/** More submodules than this aren't looked at one by one. */
-const MAX_FOLDERS = 200;
+/** With more submodules than this, it takes too long to look at each. */
+const MAX_REPOSITORIES = 200;
 
 /**
  * The programs that git may start because the repository's own settings say
  * so. Those in the user's settings are theirs, and aren't in the list. Throws
- * if the settings can't be read.
+ * if that can't be found out: the settings can't be read, or there are too
+ * many submodules.
  */
 export async function repositoryPrograms(
   root: string,
   use: GitUse,
   { withSubmodules }: { withSubmodules: boolean },
 ): Promise<ProgramSetting[]> {
-  const programs: ProgramSetting[] = [];
-  const folders = [""];
+  const settings = await readSettings(root);
+  const programs = programsIn(settings, use, "");
+  if (use === "reading") {
+    programs.push(...(await hookIn(root, settings)));
+  }
+  // Git looks at all of the repository, also from a folder in it.
+  const top = withSubmodules ? await pathFrom(root, ["--show-toplevel"]) : null;
+  if (top === null) {
+    return programs;
+  }
+
+  const seen = new Set<string>();
+  const folders = await submodulesIn(top);
   // It grows on the way: a submodule can have some of its own.
   for (const folder of folders) {
-    const cwd = path.join(root, folder);
-    const settings = await readSettings(cwd);
-    programs.push(
-      ...programsIn(settings, use, folder),
-      ...(use === "reading" ? await hookIn(cwd, settings, folder) : []),
-    );
-    if (withSubmodules) {
-      const inner = await submodulesIn(cwd);
-      folders.push(...inner.map((name) => path.join(folder, name)));
+    const cwd = path.join(top, folder);
+    const inner = await readSettings(cwd);
+    programs.push(...programsIn(inner, use, folder));
+    if (use === "reading") {
+      programs.push(...(await hookIn(cwd, inner, folder)));
     }
-    if (folders.length > MAX_FOLDERS) {
-      throw new Error("There are too many submodules.");
+    seen.add((await pathFrom(cwd, ["--absolute-git-dir"])) ?? cwd);
+    folders.push(
+      ...(await submodulesIn(cwd)).map((name) => path.join(folder, name)),
+    );
+    assertFew(folders);
+  }
+  // Those whose folder is gone, which git still finds.
+  const kept = await pathFrom(top, ["--git-path", "modules"]);
+  for (const gitDir of kept === null ? [] : await repositoriesIn(kept)) {
+    if (!seen.has(gitDir)) {
+      programs.push(
+        ...programsIn(
+          await readSettings(top, gitDir),
+          use,
+          path.relative(top, gitDir),
+        ),
+      );
     }
   }
   return programs;
+}
+
+function assertFew(repositories: readonly string[]) {
+  if (repositories.length > MAX_REPOSITORIES) {
+    throw new Error("There are too many submodules.");
+  }
 }
 
 function programsIn(
@@ -75,8 +107,23 @@ function programsIn(
 ): ProgramSetting[] {
   const own = settings.filter(({ isUsers }) => !isUsers);
   const isPartial = own.some(({ name }) => IS_PARTIAL.test(name));
-  return own.flatMap(({ name, value, bytes }) => {
+  // The same as in the user's settings, as from `git lfs install --local`.
+  const isUsersToo = (setting: Setting) =>
+    settings.some(
+      ({ isUsers, name, bytes }) =>
+        isUsers && name === setting.name && bytes === setting.bytes,
+    );
+  return own.flatMap((setting) => {
+    const { name, value, bytes } = setting;
+    const hook = /^(hook\..*)\.command$/s.exec(name)?.[1];
     const isStarted =
+      // Of the hooks, commands that read start only this one.
+      (use === "reading" &&
+        hook !== undefined &&
+        settings.some(
+          (other) =>
+            other.name === `${hook}.event` && other.value === READING_HOOK,
+        )) ||
       (STARTED[use].test(name) && !isSwitch(value)) ||
       // Git LFS reads settings in its own way.
       /lfs\.extension\./i.test(`${name}\n${value}`) ||
@@ -84,7 +131,7 @@ function programsIn(
         ((STARTED_TO_FETCH.test(name) && value !== "") ||
           // `ext::program`, as an address.
           /^(?:remote|url)\..*::/s.test(`${name}\n${value}`)));
-    return isStarted
+    return isStarted && !isUsersToo(setting)
       ? [
           {
             name,
@@ -97,22 +144,23 @@ function programsIn(
   });
 }
 
-/** The one hook that commands which read can start. */
+/** Git may write what it learned to the index. */
+const READING_HOOK = "post-index-change";
+
+/** That hook as a file. */
 async function hookIn(
   cwd: string,
   settings: readonly Setting[],
-  folder: string,
+  folder = "",
 ): Promise<ProgramSetting[]> {
-  const name = "post-index-change";
   const setFolder = settings.findLast((each) => each.name === "core.hookspath");
   if (setFolder?.isUsers) {
     return [];
   }
-  const shown = await run(cwd, ["rev-parse", "--git-path", `hooks/${name}`]);
-  if (shown === null) {
+  const file = await pathFrom(cwd, ["--git-path", `hooks/${READING_HOOK}`]);
+  if (file === null) {
     return [];
   }
-  const file = path.resolve(cwd, shown.toString("utf8").replace(/\n$/, ""));
   try {
     await access(file, constants.X_OK);
   } catch {
@@ -121,23 +169,18 @@ async function hookIn(
   const content = (await readFile(file)).toString("latin1");
   return [
     {
-      name: `the ${name} hook`,
+      name: `the ${READING_HOOK} hook`,
       program: file,
       folder,
-      digest: digestOf([folder, name, file, content]),
+      digest: digestOf([folder, READING_HOOK, file, content]),
     },
   ];
 }
 
 /** Where other repositories are part of this one, and are there. */
-async function submodulesIn(cwd: string): Promise<string[]> {
-  const listed = await run(cwd, [
-    ...QUIET_GIT.args,
-    "ls-files",
-    "--stage",
-    "--full-name",
-    "-z",
-  ]);
+async function submodulesIn(top: string): Promise<string[]> {
+  const { argv, env } = await readOnlyGit(top, ["ls-files", "--stage", "-z"]);
+  const listed = await run(argv, top, env);
   const names = (listed?.toString("latin1") ?? "")
     .split("\0")
     .filter((entry) => entry.startsWith("160000 "))
@@ -148,24 +191,63 @@ async function submodulesIn(cwd: string): Promise<string[]> {
     const folder = new TextDecoder("utf-8", { fatal: true }).decode(
       Buffer.from(name, "latin1"),
     );
-    try {
-      await access(path.join(cwd, folder, ".git"));
+    // Where nothing is checked out, git doesn't go.
+    if (await exists(path.join(top, folder, ".git"))) {
       found.push(folder);
-    } catch {
-      // Not checked out, so git doesn't go there.
     }
   }
   return found;
 }
 
-/** Null if git can't do it, as outside a repository. */
-async function run(cwd: string, args: string[]): Promise<Buffer | null> {
-  const proc = Bun.spawn(["git", ...args], {
-    cwd,
-    env: { ...process.env, ...QUIET_GIT.env },
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+/** The repositories that git keeps in this folder for its submodules. */
+async function repositoriesIn(kept: string): Promise<string[]> {
+  const found: string[] = [];
+  const folders = [kept];
+  for (const folder of folders) {
+    if (await exists(path.join(folder, "HEAD"))) {
+      found.push(folder);
+      // Its own submodules.
+      folders.push(path.join(folder, "modules"));
+    } else {
+      // A submodule's name can have slashes in it.
+      const entries = await readdir(folder, { withFileTypes: true }).catch(
+        () => [],
+      );
+      folders.push(
+        ...entries
+          .filter((entry) => entry.isDirectory())
+          .map(({ name }) => path.join(folder, name)),
+      );
+    }
+    assertFew(found);
+  }
+  return found;
+}
+
+const exists = (file: string) =>
+  access(file).then(
+    () => true,
+    () => false,
+  );
+
+/**
+ * A path that `git rev-parse` prints. Null outside a repository. By the
+ * settings as they are: `readOnlyGit` would name another folder for hooks.
+ */
+async function pathFrom(cwd: string, args: string[]): Promise<string | null> {
+  const shown = await run(["git", "rev-parse", ...args], cwd, process.env);
+  return shown === null
+    ? null
+    : path.resolve(cwd, shown.toString("utf8").replace(/\n$/, ""));
+}
+
+/** Null if git can't do it. */
+async function run(
+  argv: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): Promise<Buffer | null> {
+  const proc = Bun.spawn(argv, { cwd, env, stdout: "pipe", stderr: "ignore" });
   const [stdout, exitCode] = await Promise.all([
     new Response(proc.stdout).arrayBuffer(),
     proc.exited,

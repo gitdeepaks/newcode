@@ -639,6 +639,17 @@ describe("without a sandbox (ADR-0017)", () => {
     "rg --pr{e=less,x} a",
     "rg {--pre=less,x} a",
     "rg [-]* a",
+    "find -- {.,-maxdepth,0}",
+    "find . -- *",
+    // The second name is where `uniq` writes to.
+    "cat a | uniq - b",
+    "uniq -- a b",
+    "uniq -- -a b",
+    "uniq src/*",
+    "uniq a{,b}",
+    // These start a program that shows the manual.
+    "git status --help",
+    "git log --hel",
   ])("an option that does more is found: %s", (command) => {
     expect(unsandboxed(command).effect).toBe("ask");
   });
@@ -653,6 +664,9 @@ describe("without a sandbox (ADR-0017)", () => {
     "wc -l *.ts",
     "find . -name '*.ts'",
     "sort -t, -k2 -u a",
+    "cat a | uniq -c",
+    "uniq -d a",
+    "uniq -",
   ])("a wildcard that can't is fine: %s", (command) => {
     expect(unsandboxed(command)).toEqual({ effect: "allow" });
   });

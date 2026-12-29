@@ -1,31 +1,81 @@
-import { realpathSync } from "node:fs";
 import type { ProgramSetting } from "newcode-ai/client";
-import { toast } from "../components/toast";
 import { configService } from "./config";
-import { workspaceRoot } from "./workspace-root";
+import { type PermissionScope, saveAnswer, workspace } from "./permissions";
 
-const workspace = realpathSync(workspaceRoot);
+/**
+ * Programs in the project's git settings that the user said yes to. Like the
+ * rules in `permissions.ts`, for a Session or for the project.
+ */
+const sessionPrograms = new Map<string, readonly ProgramSetting[]>();
 
-/** What holds until newcode closes. */
-let sessionPrograms: readonly ProgramSetting[] = [];
+/** What couldn't be saved holds until the CLI is closed. */
+let unsaved: readonly ProgramSetting[] = [];
+let unsavedRemovals: readonly ProgramSetting[] = [];
 
-export type TrustedProgram = {
-  setting: ProgramSetting;
-  scope: "session" | "project";
-};
+export function programsFor(
+  scope: PermissionScope,
+  sessionId: string | null,
+): readonly ProgramSetting[] {
+  return scope === "project"
+    ? [
+        ...without(configService.getTrustedPrograms(workspace), [
+          ...unsavedRemovals,
+          ...unsaved,
+        ]),
+        ...unsaved,
+      ]
+    : sessionId === null
+      ? []
+      : (sessionPrograms.get(sessionId) ?? []);
+}
 
-/** Programs in the project's git settings that the user said yes to. */
-export function trustedPrograms(): TrustedProgram[] {
+export function trustedPrograms(sessionId: string): ProgramSetting[] {
   return [
-    ...sessionPrograms.map((setting) => ({
-      setting,
-      scope: "session" as const,
-    })),
-    ...configService.getTrustedPrograms(workspace).map((setting) => ({
-      setting,
-      scope: "project" as const,
-    })),
+    ...programsFor("project", sessionId),
+    ...programsFor("session", sessionId),
   ];
+}
+
+export function trustPrograms(
+  scope: PermissionScope,
+  sessionId: string,
+  added: readonly ProgramSetting[],
+) {
+  const programs = [...without(programsFor(scope, sessionId), added), ...added];
+  if (scope === "session") {
+    sessionPrograms.set(sessionId, programs);
+  } else if (!saveProjectPrograms(programs)) {
+    unsaved = [...without(unsaved, added), ...added];
+    unsavedRemovals = without(unsavedRemovals, added);
+  }
+}
+
+/** Makes newcode ask again. */
+export function forgetProgram(
+  scope: PermissionScope,
+  sessionId: string | null,
+  removed: ProgramSetting,
+) {
+  const programs = without(programsFor(scope, sessionId), [removed]);
+  if (scope === "session") {
+    if (sessionId !== null) {
+      sessionPrograms.set(sessionId, programs);
+    }
+  } else if (!saveProjectPrograms(programs)) {
+    unsaved = without(unsaved, [removed]);
+    unsavedRemovals = [...unsavedRemovals, removed];
+  }
+}
+
+function saveProjectPrograms(programs: readonly ProgramSetting[]): boolean {
+  const isSaved = saveAnswer(() =>
+    configService.setTrustedPrograms(workspace, programs),
+  );
+  if (isSaved) {
+    unsaved = [];
+    unsavedRemovals = [];
+  }
+  return isSaved;
 }
 
 const without = (
@@ -35,45 +85,3 @@ const without = (
   programs.filter(
     ({ digest }) => !others.some((other) => other.digest === digest),
   );
-
-export function trustPrograms(
-  scope: TrustedProgram["scope"],
-  added: readonly ProgramSetting[],
-) {
-  if (scope === "project") {
-    try {
-      const saved = configService.getTrustedPrograms(workspace);
-      configService.setTrustedPrograms(workspace, [
-        ...without(saved, added),
-        ...added,
-      ]);
-      return;
-    } catch {
-      toast.warning("Your answer could not be saved", {
-        description:
-          "It holds until you close newcode. Check that its config.json is valid and writable.",
-        duration: 9000,
-      });
-    }
-  }
-  sessionPrograms = [...without(sessionPrograms, added), ...added];
-}
-
-/** Makes newcode ask again. */
-export function forgetProgram({ setting, scope }: TrustedProgram) {
-  if (scope === "session") {
-    sessionPrograms = without(sessionPrograms, [setting]);
-    return;
-  }
-  try {
-    configService.setTrustedPrograms(
-      workspace,
-      without(configService.getTrustedPrograms(workspace), [setting]),
-    );
-  } catch {
-    toast.error("It could not be taken back", {
-      description: "Check that newcode's config.json is valid and writable.",
-      duration: 9000,
-    });
-  }
-}

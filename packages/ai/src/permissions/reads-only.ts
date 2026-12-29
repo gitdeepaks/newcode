@@ -79,7 +79,12 @@ const GIT_WRITES_OR_STARTS = [
   "--ext-diff",
   "--open-files-in-pager",
   "--textconv",
+  // The user's settings, or the project's, say what shows the manual.
+  "--help",
 ];
+
+/** Those where all after `--` are names; `find` goes on with its actions. */
+const ENDS_OPTIONS = new Set(["file", "git", "grep", "rg", "sort", "tree"]);
 
 function writesOrStarts(command: string, arg: string): boolean {
   // `-O` opens what `git grep` finds, also as in `-nOless`.
@@ -108,9 +113,14 @@ export function onlyReads(words: readonly ShellWord[]): boolean {
       !words.some(mayBecomeOption)
     );
   }
-  // `uniq in out` writes to `out`.
+  // `uniq in out` writes to `out`, and `-` is a name too.
   if (name === "uniq") {
-    return args.filter((arg) => !arg.startsWith("-")).length <= 1;
+    const end = args.indexOf("--");
+    const files = args.filter(
+      (arg, at) =>
+        (end !== -1 && at > end) || arg === "-" || !arg.startsWith("-"),
+    );
+    return files.length <= 1 && !words.some(({ isPattern }) => isPattern);
   }
   if (name === "printf") {
     return (
@@ -127,20 +137,22 @@ export function onlyReads(words: readonly ShellWord[]): boolean {
 
 /**
  * Whether what bash puts in place of a wildcard or a list can look like an
- * option, such as the name of a file. Not after `--`, unless that belongs to
- * the option before it.
+ * option, such as the name of a file. Where the command takes `--`, not after
+ * it, unless that belongs to the option before it.
  */
 function mayBecomeOption(
   { raw, isPattern }: ShellWord,
   index: number,
   words: readonly ShellWord[],
 ): boolean {
-  const isAfterOptions = words
-    .slice(0, index)
-    .some(
-      ({ text }, at) =>
-        text === "--" && words[at - 1]?.text.startsWith("-") === false,
-    );
+  const isAfterOptions =
+    ENDS_OPTIONS.has(words[0]?.text ?? "") &&
+    words
+      .slice(0, index)
+      .some(
+        ({ text }, at) =>
+          text === "--" && words[at - 1]?.text.startsWith("-") === false,
+      );
   return isPattern && /^[^\w./~]/.test(raw) && !isAfterOptions;
 }
 

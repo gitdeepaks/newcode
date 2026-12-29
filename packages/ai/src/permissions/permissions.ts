@@ -63,7 +63,7 @@ const YOLO_STAYS_INSIDE =
   "Not run. newcode was started with --yolo, which never lets a command out of the sandbox. Run it without `outsideSandbox`, or tell the user what to run themselves and why.";
 
 const YOLO_KEEPS_PROGRAMS =
-  "Not run. This project's own git settings name a program that the commit would start outside the sandbox, and newcode was started with --yolo, so nobody can be asked. Don't try to commit another way: tell the user, who can commit themselves or start newcode without --yolo.";
+  "Not run. This project's own git settings name a program that the commit would start outside the sandbox, or they can't be read, and newcode was started with --yolo, so nobody can be asked. Don't try to commit another way: tell the user, who can commit themselves or start newcode without --yolo.";
 
 function yoloKeeps(file: string): string {
   return `Not run. ${file} may hold secrets, and newcode was started with --yolo, so nobody can be asked whether to send it. Don't try to read it another way: go on without it, and tell the user if it is needed.`;
@@ -102,7 +102,9 @@ export function createPermissions({
   ) => void;
   /**
    * Runs what it would ask about. What it refuses stays refused, and so does
-   * a file that may hold secrets, unless a rule of the user's allows it.
+   * a file that may hold secrets, unless a rule of the user's allows it. So
+   * does a commit that would start a new program of the project's outside the
+   * sandbox.
    */
   neverAsks?: boolean;
   /** Where newcode keeps its settings and snapshots. */
@@ -272,12 +274,12 @@ function withPrograms(
   const added: PermissionQuestion[] = programs?.map((setting) => {
     const { name, program, folder } = setting;
     const shown = plainLine(program);
-    const place = folder === "" ? "" : ` in ${plainLine(folder)}`;
+    const place = folder === "" ? "" : ` in ${nameOf(folder)}`;
     const hidden =
       shown === program ? "" : ", and has characters that can't be shown";
     return {
       text: shown,
-      reason: `is started by git here${where}: this project's own settings say so (${plainLine(name)}${place})${hidden}`,
+      reason: `is started by git here${where}: this project's own settings say so (${nameOf(name)}${place})${hidden}`,
       canRemember: true,
     };
   }) ?? [
@@ -295,6 +297,11 @@ function withPrograms(
       (request?.canRemember ?? true) &&
       added.every(({ canRemember }) => canRemember),
   };
+}
+
+/** In quotes where it could be read as newcode's own words. */
+function nameOf(name: string): string {
+  return /^[\w./-]+$/.test(name) ? name : JSON.stringify(plainLine(name));
 }
 
 /** The script of a call to `bash`, or what a git tool stands for. */

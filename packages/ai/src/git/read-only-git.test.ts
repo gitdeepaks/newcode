@@ -86,6 +86,10 @@ async function program(name: string, script = "cat"): Promise<string> {
 
 const started = async () => (await readdir(marks)).sort();
 
+const [, major = "0", minor = "0"] =
+  /(\d+)\.(\d+)/.exec(git(tmpdir(), "--version")) ?? [];
+const hasHooksInSettings = Number(major) * 1000 + Number(minor) >= 2054;
+
 /** Each names a program in the repository's own settings. */
 const SETTINGS = {
   "core.fsmonitor": async () => {
@@ -129,6 +133,14 @@ const SETTINGS = {
     );
     await chmod(path.join(hooks, "post-index-change"), 0o755);
     git(root, "config", "core.hooksPath", hooks);
+  },
+  // Since git 2.54; not turned off with those in a folder.
+  "hooks in the settings": async () => {
+    const file = await program("x", "exit 0");
+    for (const event of ["post-index-change", "reference-transaction"]) {
+      git(root, "config", "--add", "hook.a b.event", event);
+    }
+    git(root, "config", "hook.a b.command", file);
   },
   "a remote that has the missing files": async () => {
     const blob = git(root, "rev-parse", "HEAD:a.txt");
@@ -241,7 +253,15 @@ function commitSigned(message: string) {
       ),
     },
   );
-  git(root, "update-ref", "refs/heads/main", made.stdout.toString().trim());
+  // Not by the hook of a test: this git isn't newcode's.
+  git(
+    root,
+    "-c",
+    "hook.a b.enabled=false",
+    "update-ref",
+    "refs/heads/main",
+    made.stdout.toString().trim(),
+  );
 }
 
 describe("the user's own settings still count", () => {
@@ -421,6 +441,32 @@ describe("git_commit", () => {
 
     expect(result.done).toBe(true);
     expect(git(root, "log", "-1", "--format=%s")).toBe("merged");
+  });
+
+  test.if(isMac)("runs hooks in the settings only in the sandbox", async () => {
+    // In the sandbox it can't leave the mark outside the project.
+    const file = path.join(base, "hook");
+    await writeFile(
+      file,
+      `#!/bin/sh\ntouch "${marks}/x"\ntouch hook-ran\nexit 0\n`,
+    );
+    await chmod(file, 0o755);
+    for (const event of ["pre-commit", "post-commit", "post-index-change"]) {
+      git(root, "config", "--add", "hook.mine.event", event);
+    }
+    git(root, "config", "hook.mine.command", file);
+
+    const result = await gitCommit(
+      root,
+      { message: "second", all: true },
+      { sandbox: sandboxOf(root) },
+    );
+
+    expect(result.done).toBe(true);
+    expect(await started()).toEqual([]);
+    expect(await Bun.file(path.join(root, "hook-ran")).exists()).toBe(
+      hasHooksInSettings,
+    );
   });
 
   test.if(isMac)("runs no hook outside the sandbox", async () => {
