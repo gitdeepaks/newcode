@@ -10,8 +10,8 @@ interfaces, the attacks and what differs from the plan ("Built in PR …") are i
 
 PR 1 (#85) and the first secrets PR (#87) are merged and released in `v0.7.4`
 (2026-12-29), with a fix for git and the project's settings (#88). **The two
-fixes and PRs 2 to 4 are merged and live on the server since 2026-12-29, and not
-released yet.** `v0.8.0` is prepared in #95. PR 5 is an open draft.
+fixes and PRs 2 to 4 are merged, live on the server and released in `v0.8.0`**
+(2026-12-29, notes in #95). PR 5 is an open draft.
 
 | | Branch | PR | Tests |
 | --- | --- | --- | --- |
@@ -34,15 +34,15 @@ so nothing was spent.
 1. ✅ Railway's PR environments, which would use production's database and keys
    (issue #86), are off since 2026-12-29. Opening a PR makes none.
 2. ✅ The two fixes and PRs 2 to 4 are merged, in order.
-3. **PR 4's server has to be live on Railway before the release with PR 4 is
-   published.** It is, since 2026-12-29, and the manual check passed. The user
-   says when to publish. The notes are `docs/releases/v0.8.0.md` in #95. That PR
-   takes `docs/releases/next.md` away: when `master` is merged in here, keep only
-   PR 5's lines of it, for the release after.
-4. **That release, installed, has to open a Session with an unknown Subagent**
-   before PR 5 is merged. A stored `task` call with any other name than
-   `explore` and `general` is enough.
-5. Then for PR 5, with the user's yes: a restore point in Neon,
+3. ✅ PR 4's server is live on Railway, the manual check passed, and `v0.8.0` is
+   published.
+4. ✅ The published `v0.8.0` opens a Session with an unknown Subagent. Tried on
+   2026-12-29 with a copy of its files that differed only in the server's address,
+   against PR 5's server on an in-memory database: it shows `unknown subagent
+   "reviewer"` as done, and that Session with its report, to read only. `v0.7.4`
+   shows an error for the same Session. A release has production's address built
+   in, so `SERVER_URL` doesn't change it.
+5. **Next**, for PR 5, with the user's yes: a restore point in Neon,
    `bunx prisma migrate status` in `packages/db` (only
    `20261228120000_session_agent_definition` may be missing), `bun run db:deploy`, then the merge. The CLI's release comes last,
    once that server is live: PR 4's server drops the list of Subagents without a

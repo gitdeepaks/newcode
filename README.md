@@ -43,7 +43,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.7.4/install.sh | NEWCODE_VERSION=v0.7.4 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.8.0/install.sh | NEWCODE_VERSION=v0.8.0 sh
 ```
 
 ## Getting Started
@@ -81,7 +81,7 @@ newcode
 
 | Key | What it does |
 | --- | --- |
-| Tab | Switch between Build and Plan mode. |
+| Tab | Choose who works with you: Build, Plan, then your own agents and the project's. |
 | Esc | Stop the reply, the running command or the checks. When nothing runs, go back to the home screen. |
 | `@` | Mention a file. |
 | Shift+Enter | Start a new line. |
@@ -97,7 +97,7 @@ newcode
 
 The server gives the agent only the tools of the selected mode.
 
-Tab steps through the modes and then your own agents. `/agents` lists them all.
+Tab steps through the modes, then your own agents and the project's. `/agents` lists them all.
 
 ### Your Own Agents
 

@@ -183,7 +183,7 @@ Nothing new. ADR-0015 built the verify gate, and rejected `prepareStep` with rea
 
 ## Consequences
 
-- **Sessions in which a custom Subagent ran can't be opened by `v0.7.3` or older**: they check the name in `task` against two. So a release that can read any name comes out before any server or CLI can save one (PR 4 in `docs/day-12-design.md`). It shows a Subagent it doesn't know by its cleaned name, as "unknown subagent", with its report. Who stays on `v0.7.3` sees an empty chat that says "opening…" and never opens, under an empty console panel (tried on 2026-12-27). Nothing is lost, and an update opens it.
+- **Sessions in which a custom Subagent ran can't be opened by `v0.7.4` or older**: they check the name in `task` against two. So a release that can read any name comes out before any server or CLI can save one (PR 4 in `docs/day-12-design.md`). It shows a Subagent it doesn't know by its cleaned name, as "unknown subagent", with its report. Who stays on one of those sees an empty chat that says "opening…" and never opens, under an empty console panel (tried with `v0.7.3` on 2026-12-27). Nothing is lost, and an update opens it.
 - `task` lists the user's trusted Subagents in its description, so each costs tokens in every request. At most 20 are listed, each with 200 characters.
 - **`@reviewer` is a request, not a command.** The prompt tells the model to start that Subagent, and it could still not do so. Forcing it needs `tool_choice`, which two Claude models refuse (ADR-0015).
 - A trusted file can still be bad advice. Trust says the user read it, not that it is safe.
