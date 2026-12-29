@@ -20,14 +20,14 @@ fixes and PRs 2 to 4 are merged, live on the server and released in `v0.8.0`**
 | PR 2 | `feat/project-command-files` | #91 | 2371 |
 | PR 3 | `feat/command-output` | #92 | 2399 |
 | PR 4 | `feat/main-agents-from-files` | #93 | 2589 |
-| PR 5 | `feat/subagents-from-files` | #94, a draft until its migration may run | 2635 |
+| PR 5 | `feat/subagents-from-files` | #94, a draft until its migration may run | 2647 |
 
 Both fixes are merged into PR 2's branch, which starts from the first one.
 
 Day 12's acceptance test passes on the real screen against a scripted server:
 "one that is dropped in is in Tab and works as @okapi, with no restart, after a
-yes" in `apps/cli/src/screens/chat-screen.test.ts`. No real model was called,
-so nothing was spent.
+yes" in `apps/cli/src/screens/chat-screen.test.ts`. No real model was called
+for those; the manual check below was with one.
 
 ## What has to happen, in this order
 
@@ -40,18 +40,28 @@ so nothing was spent.
    2026-12-29 with a copy of its files that differed only in the server's address,
    against PR 5's server on an in-memory database: it shows `unknown subagent
    "reviewer"` as done, and that Session with its report, to read only. `v0.7.4`
-   shows an error for the same Session. A release has production's address built
-   in, so `SERVER_URL` doesn't change it.
+   shows an empty chat for the same Session, which stays at "opening…". A release
+   has production's address built in, so `SERVER_URL` doesn't change it.
 5. **Next**, for PR 5, with the user's yes: a restore point in Neon,
    `bunx prisma migrate status` in `packages/db` (only
-   `20261228120000_session_agent_definition` may be missing), `bun run db:deploy`, then the merge. The CLI's release comes last,
-   once that server is live: PR 4's server drops the list of Subagents without a
-   word.
+   `20261228120000_session_agent_definition` may be missing), `bun run
+   db:deploy`, `migrate status` again, then the merge. After the deploy, **create and open a Session**: listing them works
+   even without the column, while everything else fails. The CLI's release comes
+   last, once that server is live: PR 4's server drops the list of Subagents
+   without a word.
 
 **Before each of the two releases, the manual check below.**
 
-**The root `.env` points to production.** The migration has only run on the
-in-memory test database.
+**The root `.env` points to production.** The migration hasn't run there.
+
+**The migration** adds one column to `Session`, `agentDefinition`, which may be
+empty, and changes no row. In the rehearsal it took 5 ms, and `v0.8.0`'s server
+read, wrote and created Sessions with the column there. PR 5's server without it
+fails with `P2022`, so the migration comes first. It waits for transactions that
+are open on `Session`, and others wait behind it. To undo it, bring back the old
+server first, then drop the column and delete the migration's row in
+`_prisma_migrations`. Only the saved definitions of Subagents from files are
+lost: their Sessions can then only be read.
 
 ## Manual check before each release
 
@@ -121,7 +131,9 @@ for it (ADR-0020).
 - A real model with any of this: whether it starts `@reviewer` when it is asked
   to, and whether a description is enough for it to choose one. `bun run eval`
   costs money, so ask first.
-- A real terminal, Linux, and the migration on a copy of production's data.
+- Subagents from files in a real terminal, outside of tmux and on Linux.
+- The migration on a copy of production's data. It was rehearsed on a throwaway
+  Postgres 17 with 200,000 made-up Sessions, see below.
 
 ## Decided on 2026-12-29
 

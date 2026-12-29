@@ -117,6 +117,11 @@ describe("a definition changed by hand", () => {
     ["another name", { name: "Re viewer" }],
     ["a permission", { limits: { allow: ["*"] } }],
     ["another field", { permission: "allow" }],
+    // The database can't store these two.
+    ["a NUL in a limit", { limits: { edit: ["docs/\0**"] } }],
+    ["half a character in a limit", { limits: { bash: ["ls \ud800"] } }],
+    ["a NUL in the prompt", { prompt: "Review.\0" }],
+    ["half a character in the description", { description: "a \udc00" }],
   ])("%s is refused", (_, change) => {
     expect(agentSchema.safeParse(custom({})).success).toBe(true);
     expect(agentSchema.safeParse(custom(change)).success).toBe(false);

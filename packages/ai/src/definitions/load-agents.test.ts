@@ -236,6 +236,8 @@ describe("files that can't be used", () => {
       ["model: [gpt-6-luna]", "model"],
       ["permission: {edit: docs}", "permission.edit"],
       ["permission: {bash: ['']}", "permission.bash"],
+      // Escaped, so not in the file's own bytes. It couldn't be saved.
+      ['permission: {edit: ["docs/\\0**"]}', "permission.edit"],
     ] as const) {
       const problem = await problemOf(agent(fields));
       expect(problem?.kind).toBe("bad_field");

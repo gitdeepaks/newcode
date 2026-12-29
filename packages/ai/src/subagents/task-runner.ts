@@ -16,7 +16,12 @@ import type { TaskInput } from "../tools/specs";
 import type { RunTask } from "../tools/task";
 import { subagentSchema } from "./registry";
 import { runSubagent } from "./run-subagent";
-import { type Subagent, subagentTraits, whyNotStartable } from "./subagent";
+import {
+  type Subagent,
+  subagentTraits,
+  toModelText,
+  whyNotStartable,
+} from "./subagent";
 
 /** What a running subagent shows of itself. */
 export type SubagentProgress = {
@@ -75,7 +80,7 @@ export function createTaskRunner({
     const traits = subagentTraits(agent);
     const whyNot = whyNotStartable(traits, { mode, agent: parentAgent });
     if (whyNot !== null) {
-      throw new Error(`Not run. ${whyNot}`);
+      throw new Error(`Not run. ${toModelText(whyNot)}`);
     }
     const sessionId = await startSession(
       { agent, mode, modelId },

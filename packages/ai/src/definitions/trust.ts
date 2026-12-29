@@ -47,15 +47,16 @@ export function trustOf(
   return digests.length === 0 ? "new" : "changed";
 }
 
+const isAllowed = (trust: FileTrust): trust is "own" | "trusted" =>
+  trust === "own" || trust === "trusted";
+
 /** Those that may be used without a question. */
 export function trustedOnly<File extends LoadedFile>(
   files: readonly File[],
   digestsAt: (path: string) => readonly string[],
 ): Trusted<File>[] {
   return files
-    .filter((file) =>
-      ["own", "trusted"].includes(trustOf(file, digestsAt(file.path))),
-    )
+    .filter((file) => isAllowed(trustOf(file, digestsAt(file.path))))
     .map((file) => new Trusted(file));
 }
 
@@ -86,7 +87,7 @@ export async function allowFile<File extends LoadedFile>(
   | { ok: false; reason: "refused" | "nobody_to_ask" }
 > {
   const trust = trustOf(file, digests);
-  if (trust === "own" || trust === "trusted") {
+  if (isAllowed(trust)) {
     return { ok: true, trusted: new Trusted(file), answer: null };
   }
   if (ask === null) {

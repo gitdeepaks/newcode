@@ -23,7 +23,13 @@ import {
 } from "./registry";
 
 /** A subagent to start: one of newcode's own, or one from an Agent File. */
-export const startableSubagentSchema = z.union([subagentSchema, agentSchema]);
+export const startableSubagentSchema = z.union([
+  subagentSchema,
+  // The name of newcode's own is never another's.
+  agentSchema.refine(
+    ({ definition }) => !subagentSchema.safeParse(definition.name).success,
+  ),
+]);
 export type Subagent = SubagentName | CustomAgent;
 
 /** Custom subagents that a request may name: each costs tokens in it. */
@@ -105,6 +111,17 @@ const PATCHES_BY_OTHER_MEANS: readonly ToolName[] = [
   "delete_file",
 ];
 
+/** Why a subagent can't be started. */
+export type NotStartable = {
+  why: string;
+  /** For the model, which can do something else then. */
+  instead?: string;
+};
+
+/** For the model, which gets both. */
+export const toModelText = ({ why, instead }: NotStartable) =>
+  instead === undefined ? why : `${why} ${instead}`;
+
 /**
  * Why a subagent can't be started from a mode, or by an agent from a file.
  * Null if it can. An Agent File can only narrow (ADR-0020), so its agent can't
@@ -114,16 +131,21 @@ const PATCHES_BY_OTHER_MEANS: readonly ToolName[] = [
 export function whyNotStartable(
   { name, custom, mode, startsIn, toolsFor }: SubagentTraits,
   parent: { mode: Mode; agent?: AgentDefinition | null },
-): string | null {
+): NotStartable | null {
   if (custom?.definition.use === "main") {
-    return `${name} is no subagent: its file says "use: main".`;
+    return { why: `${name} is no subagent: its file says "use: main".` };
   }
   if (!startsIn.includes(parent.mode)) {
-    return `${name} isn't available in ${parent.mode} mode. Use ${subagentsIn(parent.mode).join(" or ")}.`;
+    return {
+      why: `${name} isn't available in ${parent.mode} mode.`,
+      instead: `Use ${subagentsIn(parent.mode).join(" or ")}.`,
+    };
   }
   // Without apply_patch, which not every model has.
   if (toolsFor().length === 0) {
-    return `${name} can't be a subagent: it has no tool that one may have.`;
+    return {
+      why: `${name} can't be a subagent: it has no tool that one may have.`,
+    };
   }
   const { agent = null } = parent;
   if (agent === null || mode === "plan") {
@@ -144,5 +166,9 @@ export function whyNotStartable(
     .toArray();
   return missing.length === 0
     ? null
-    : `The agent "${agent.name}" has no ${missing.join(", ")}, so it can't start ${name}, which has. Use explore to search, and do the rest yourself or tell the user what is needed.`;
+    : {
+        why: `The agent "${agent.name}" has no ${missing.join(", ")}, so it can't start ${name}, which has.`,
+        instead:
+          "Use explore to search, and do the rest yourself or tell the user what is needed.",
+      };
 }

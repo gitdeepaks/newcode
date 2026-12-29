@@ -16,7 +16,15 @@ export const MAX_DESCRIPTION_CHARS = 200;
 /** What an Agent File's agent is for. */
 export const agentUses = ["main", "subagent", "all"] as const;
 
-const globSchema = z.string().min(1).max(500);
+/** A child session keeps the file as JSON, and Postgres refuses these in it. */
+const storableText = z
+  .string()
+  .min(1)
+  .refine((text) => text.isWellFormed() && !text.includes("\0"), {
+    message: "has a character that can't be stored",
+  });
+
+const globSchema = storableText.max(500);
 
 /** The only paths it may change, and the only commands it may run. */
 export const agentLimitsSchema = z.strictObject({
@@ -32,13 +40,13 @@ export type AgentLimits = z.infer<typeof agentLimitsSchema>;
  */
 export const agentDefinitionSchema = z.strictObject({
   name: z.string().regex(DEFINITION_NAME),
-  description: z.string().min(1).max(MAX_DESCRIPTION_CHARS),
+  description: storableText.max(MAX_DESCRIPTION_CHARS),
   use: z.enum(agentUses),
   tools: z.array(toolNameSchema).min(1).max(toolNames.length),
   /** Null for the user's. */
   model: availableCodingModelIdSchema.nullable(),
   limits: agentLimitsSchema,
-  prompt: z.string().min(1).max(MAX_PROMPT_CHARS),
+  prompt: storableText.max(MAX_PROMPT_CHARS),
 });
 export type AgentDefinition = z.infer<typeof agentDefinitionSchema>;
 

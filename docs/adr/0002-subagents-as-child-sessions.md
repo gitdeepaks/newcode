@@ -4,7 +4,7 @@
 
 The agent can hand a piece of work to a **Subagent** with the `task` tool. The Subagent works in a **Session** of its own, a **Child Session**, through the same `/chat` route, with its tools running in the CLI like any other (ADR-0001). Only its final text goes back to the parent. We chose this so that a search through forty files costs the parent a short summary and not forty files of context, while the server keeps deciding what an agent may use and what it costs.
 
-There are two, built in:
+There are two, built in (those from the user's and the project's files are in ADR-0020):
 
 | | `explore` | `general` |
 | --- | --- | --- |

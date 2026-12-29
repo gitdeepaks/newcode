@@ -115,6 +115,7 @@ export {
   type SubagentTraits,
   startableSubagentSchema,
   subagentTraits,
+  toModelText,
   whyNotStartable,
 } from "./subagents/subagent";
 export { withoutShownFiles } from "./tools/assert-seen";

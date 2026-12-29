@@ -258,6 +258,8 @@ describe("a subagent from a file", () => {
     ["has a prompt that is too long", { prompt: "x".repeat(12_001) }, 400],
     ["has a tool there isn't", { tools: ["sudo"] }, 400],
     ["asks for a permission", { allow: ["*"] }, 400],
+    ["has the name of newcode's own", { name: "general" }, 400],
+    ["can't be stored", { limits: { edit: ["docs/\0**"] } }, 400],
   ])("one that %s isn't started", async (_name, fields, status) => {
     expect((await start({ agent: reviewer(fields) })).status).toBe(status);
     expect(await children()).toBe(0);

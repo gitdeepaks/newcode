@@ -15,6 +15,7 @@ import {
   type SubagentTraits,
   subagentSchema,
   subagentTraits,
+  toModelText,
   whyNotStartable,
 } from "newcode-ai";
 import { lockTurn } from "./billing";
@@ -133,7 +134,7 @@ export async function createChildSession({
   const traits = subagentTraits(agent);
   const whyNot = whyNotStartable(traits, { mode });
   if (whyNot !== null) {
-    return refused(whyNot);
+    return refused(toModelText(whyNot));
   }
   return prisma.$transaction(async (db) => {
     const latestPrompt = await db.message.findFirst({

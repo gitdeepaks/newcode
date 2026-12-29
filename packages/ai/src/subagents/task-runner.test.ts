@@ -401,7 +401,7 @@ describe("from an Agent File", () => {
   test("it isn't started from where it could do more than its parent", async () => {
     const reader = custom({ tools: ["read_file", "task"] }).definition;
     await expect(runTask("fixer", done, reader, [custom()])).rejects.toThrow(
-      /^Not run\. .*has no write_file, bash, so it can't start fixer/,
+      /^Not run\. .*has no write_file, bash, so it can't start fixer.*Use explore to search/,
     );
     mode = "plan";
     await expect(runTask("fixer", done, null, [custom()])).rejects.toThrow(

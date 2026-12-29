@@ -9,6 +9,7 @@ import { type AgentChoice, choiceOf, isMain } from "../lib/agent-choice";
 import { agentFiles } from "../lib/definition-files";
 import { useTheme } from "../lib/theme";
 import { TRUST_MARKS } from "../lib/trusted-files";
+import { asCustom } from "../lib/turn-agent";
 import { describeProblem } from "../lib/watched-files";
 import {
   SearchListDialog,
@@ -46,7 +47,7 @@ export function AgentsDialog({
     })),
     ...items.map((agent) => {
       const { definition, source, trust, path, notes } = agent;
-      const model = agentModel({ kind: "custom", source, definition }, modelId);
+      const model = agentModel(asCustom(agent), modelId);
       return {
         id: `file ${definition.name}`,
         group: source === "user" ? "Yours" : "This project's",

@@ -74,6 +74,13 @@ function describeCommand({ template, agent }: LoadedCommand): string[] {
   ];
 }
 
+/** Whose model it uses, or is compared with, by what it is for. */
+const WHOSE_MODEL = {
+  main: "yours",
+  subagent: "that of the agent that starts it",
+  all: "yours, or that of the agent that starts it",
+} as const;
+
 /** As newcode reads it: of two fields with one name, only the last counts. */
 function describeAgent({ definition, notes }: LoadedAgent): string[] {
   const { tools, model, limits, use } = definition;
@@ -84,7 +91,7 @@ function describeAgent({ definition, notes }: LoadedAgent): string[] {
   return [
     "As newcode understands it:",
     `Tools: ${tools.join(", ")}`,
-    `Model: ${model === null ? "yours" : `${getCodingModel(model).label}, if your model is of the same provider and costs no less`}`,
+    `Model: ${model === null ? WHOSE_MODEL[use] : `${getCodingModel(model).label}, if ${WHOSE_MODEL[use]} is of the same provider and costs no less`}`,
     ...notes,
     ...(use === "all" ? [] : [`Use: only as a ${use} agent`]),
     ...(canChange

@@ -240,3 +240,37 @@ test("an agent is shown as newcode understands it, not only as it is written", a
     "A command that it runs can still change other files.",
   );
 });
+
+test.each([
+  ["main", null, "Model: yours"],
+  ["subagent", null, "Model: that of the agent that starts it"],
+  ["all", null, "Model: yours, or that of the agent that starts it"],
+  [
+    "subagent",
+    "gpt-6-luna",
+    "Model: GPT-6 Luna, if that of the agent that starts it is of the same provider and costs no less",
+  ],
+] as const)(
+  "with use: %s and model %p, it says whose model counts",
+  async (use, model, expected) => {
+    const { frame } = await openFile({
+      definition: {
+        name: "okapi",
+        description: "Reviews",
+        use,
+        tools: ["read_file"],
+        model,
+        limits: {},
+        prompt: "Review.",
+      },
+      source: "project",
+      path: ".newcode/agents/okapi.md",
+      text: "Review.\n",
+      digest: "",
+      notes: [],
+    });
+    const shown = frame().replaceAll(/[│┃║]/g, " ").replace(/\s+/g, " ");
+    expect(shown).toContain(`${expected} `);
+    expect(shown).not.toContain(`${expected},`);
+  },
+);

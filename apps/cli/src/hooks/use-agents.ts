@@ -113,14 +113,14 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
    * still the selected one.
    */
   function take({
-    text = "",
+    text,
     named = null,
     earlier = null,
   }: {
-    text?: string;
+    text: string;
     named?: string | null;
     earlier?: TurnAgent | null;
-  } = {}): TurnAgent | Promise<TurnAgent | null> {
+  }): TurnAgent | Promise<TurnAgent | null> {
     const mode = modeRegistry.find(({ name }) => name === named);
     if (mode !== undefined) {
       select({ mode: mode.name, name: null });

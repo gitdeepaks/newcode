@@ -61,7 +61,7 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 | **Files hold limits: "only these" (recommended)** | Can't be read or used as a grant | Can't say "ask about this one" |
 
 - `tools` picks from the tools a Mode already has. Left out, it is plan mode's, so a file that only holds a prompt can't change anything.
-- **An agent's limits hold for the Subagents it starts** (added 2026-12-28). It can start `general` only if it has all of `general`'s tools; `explore` only reads and comes with `task`. Otherwise a limited agent could hand the work to one without limits.
+- **An agent's limits hold for the Subagents it starts** (added 2026-12-28). It can start `general`, or a Subagent from a file that is based on build, only if it has all of its tools; `explore` and those based on plan only read, which comes with `task`. Otherwise a limited agent could hand the work to one without limits.
 - An agent has a **base Mode**, worked out from its tools: plan if plan mode has all of them, else build. The database, billing and "the user switched to plan mode" keep working with the two Modes there are. An agent based on build can't be started as a Subagent from plan mode.
 - `permission.edit` lists the only paths it may change, and `permission.bash` the only commands it may run. Anything else is refused, not asked about.
 - **The limits are a second evaluation, and the stricter answer counts.** They never join the user's rules.

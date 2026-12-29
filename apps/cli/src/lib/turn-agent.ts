@@ -34,13 +34,16 @@ export const definitionOf = ({ trusted }: TurnAgent): AgentDefinition | null =>
 export const agentForRequest = ({ file }: TrustedAgent): CustomAgent =>
   asCustom(file);
 
-const asCustom = ({ source, definition }: LoadedAgent): CustomAgent => ({
+export const asCustom = ({ source, definition }: LoadedAgent): CustomAgent => ({
   kind: "custom",
   source,
   definition,
 });
 
-/** Why an agent can't start one of a file as its subagent. Null if it can. */
+/**
+ * Why an agent can't start one of a file as its subagent, for the user. Null
+ * if it can.
+ */
 export function whyNotSubagent(
   file: LoadedAgent,
   main: MainAgent,
@@ -49,15 +52,18 @@ export function whyNotSubagent(
   if (agent !== null && !agent.tools.includes("task")) {
     return `The agent "${agent.name}" has no \`task\` tool, so it can't start subagents.`;
   }
-  return whyNotStartable(subagentTraits(asCustom(file)), {
+  const refusal = whyNotStartable(subagentTraits(asCustom(file)), {
     mode: main.mode,
     agent,
   });
+  return refusal === null ? null : refusal.why;
 }
 
 /**
  * The subagents that a Turn can start. `mentioned` are never left out for the
- * others. Always in the same order, for the provider's prompt cache.
+ * others. The one that works on the Turn is only among them if the user asks
+ * for it: else its model could hand all of the work to a second one. Always in
+ * the same order, for the provider's prompt cache.
  */
 export function subagentsFor(
   main: MainAgent,
@@ -65,7 +71,10 @@ export function subagentsFor(
   mentioned: readonly TrustedAgent[],
 ): TrustedAgent[] {
   const nameOf = ({ file }: TrustedAgent) => file.definition.name;
-  const names = new Set(mentioned.map(nameOf));
+  const names = new Set([
+    ...mentioned.map(nameOf),
+    ...(main.trusted === null ? [] : [nameOf(main.trusted)]),
+  ]);
   return [...mentioned, ...allowed.filter((each) => !names.has(nameOf(each)))]
     .filter(({ file }) => whyNotSubagent(file, main) === null)
     .slice(0, MAX_LISTED_SUBAGENTS)
