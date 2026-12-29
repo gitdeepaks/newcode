@@ -2527,6 +2527,23 @@ const putCommand = (file: string, text: string) =>
 const commandFile = (description: string, template: string) =>
   `---\ndescription: ${description}\n---\n${template}\n`;
 
+/**
+ * Allows exactly these in the user's own config. Without a sandbox (on Linux,
+ * in CI) newcode would ask first: Esc would then answer the question, and a
+ * command that must not start would only wait for a yes.
+ */
+const allowCommands = (...commands: string[]) =>
+  Bun.write(
+    configFile(),
+    JSON.stringify({
+      permissions: commands.map((match) => ({
+        effect: "allow",
+        tool: "bash",
+        match,
+      })),
+    }),
+  );
+
 /** The text of each message of the user's in a request. */
 function userTexts(request: string | undefined): string[] {
   const { messages } = JSON.parse(request ?? "null");
@@ -3255,6 +3272,7 @@ describe("commands in a slash command (ADR-0020)", () => {
       "slow.md",
       commandFile("Slow", "!`sleep 20` !`touch after` Go on."),
     );
+    await allowCommands("sleep 20", "touch after");
     const { output, exitCode, chatRequests } = await runSession({
       prompt: "Go",
       replies: [says("Ready"), says("Still here", "reply 2")],
