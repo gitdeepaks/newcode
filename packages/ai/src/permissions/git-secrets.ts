@@ -1,4 +1,5 @@
 import path from "node:path";
+import { QUIET_GIT } from "../git/read-only-git";
 import { isHiddenFile } from "../sandbox/hidden-files";
 
 /** For the first look at a repository. The later ones only see what is new. */
@@ -108,17 +109,10 @@ const secretsAmong = (names: string) => [
 ];
 
 /**
- * This runs outside the sandbox, in folders that a command names. One of them
- * can be a repository that came with a clone, with settings that start
+ * Only for git commands that read. This runs outside the sandbox, in folders
+ * that a command names, so by no settings of a repository's that start
  * programs.
  */
-const STARTS_NOTHING = [
-  "core.fsmonitor=false",
-  "core.hooksPath=/dev/null",
-  "log.showSignature=false",
-].flatMap((setting) => ["-c", setting]);
-
-/** Only for git commands that read. */
 async function run(
   cwd: string,
   args: string[],
@@ -128,14 +122,9 @@ async function run(
     return { ok: false, output: "" };
   }
   try {
-    const proc = Bun.spawn(["git", ...STARTS_NOTHING, ...args], {
+    const proc = Bun.spawn(["git", ...QUIET_GIT.args, ...args], {
       cwd,
-      env: {
-        ...process.env,
-        GIT_OPTIONAL_LOCKS: "0",
-        // Never the network, in a repository that has only part of its files.
-        GIT_NO_LAZY_FETCH: "1",
-      },
+      env: { ...process.env, ...QUIET_GIT.env },
       stdin: new Blob([input]),
       stdout: "pipe",
       stderr: "ignore",
