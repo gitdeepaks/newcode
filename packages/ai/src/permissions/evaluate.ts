@@ -63,6 +63,7 @@ const OUTSIDE = "and runs outside newcode's sandbox";
 /**
  * Whether a call runs git commands that only read: those go by the settings of
  * the repository, which can name programs. Not if a rule allows everything.
+ * For where there is no sandbox.
  */
 export function readsWithGit(
   rules: readonly PermissionRule[],
@@ -78,7 +79,7 @@ export function readsWithGit(
     tool === "bash" &&
     parsed.success &&
     forAll?.effect !== "allow" &&
-    (assessScript(parsed.data.command, place)?.some(
+    (assessScript(parsed.data.command, place, { sandboxed: false })?.some(
       ({ isGit, readsOnly }) => isGit && readsOnly,
     ) ??
       false)
@@ -253,7 +254,7 @@ function evaluateScript(
   script: string,
   sandboxed: boolean,
 ): Permission {
-  const commands = assessScript(script, place);
+  const commands = assessScript(script, place, { sandboxed });
   if (commands === null) {
     const rule = rules.findLast(({ match }) => match === "*");
     const risk =
@@ -267,7 +268,13 @@ function evaluateScript(
       { text: script, risk, canRemember: false },
     ]);
   }
-  const outside = sandboxed && runsOutside(commands);
+  const outside =
+    sandboxed &&
+    runsOutside(commands) &&
+    // Out there, nothing keeps it from the user's keys.
+    assessScript(script, place, { sandboxed: false })?.some(
+      ({ secret }) => secret !== null,
+    ) === false;
   return combine(
     "bash",
     script,
@@ -303,7 +310,15 @@ function runsOutside(commands: readonly AssessedCommand[]): boolean {
 
 function riskOfCommand(
   rules: readonly PermissionRule[],
-  { text, startsToo, risk, isExact, readsOnly, unsure }: AssessedCommand,
+  {
+    text,
+    startsToo,
+    risk,
+    secret,
+    isExact,
+    readsOnly,
+    unsure,
+  }: AssessedCommand,
   sandboxed: boolean,
 ): Risk | null {
   if (risk?.effect === "deny") {
@@ -316,11 +331,17 @@ function riskOfCommand(
         (isExact && doubt === null && matchesCommand(match, text))
       : [text, ...startsToo].some((each) => matchesCommand(match, each)),
   );
-  if (rule !== undefined) {
+  if (rule?.effect === "allow" || rule?.effect === "deny") {
     return riskOfRule(rule.effect);
   }
-  if (risk !== null || sandboxed) {
-    return risk;
+  const own = rule === undefined ? risk : riskOfRule(rule.effect);
+  if (own !== null) {
+    return secret === null
+      ? own
+      : { ...secret, ...own, reason: `${own.reason}, and ${secret.reason}` };
+  }
+  if (secret !== null || sandboxed) {
+    return secret;
   }
   if (!readsOnly) {
     return { effect: "ask", reason: NO_SANDBOX };
@@ -361,6 +382,7 @@ function combine(
             ? (same?.reason ?? risk.reason)
             : `${same.reason}, and ${risk.reason}`,
         canRemember: canRemember && same?.canRemember !== false,
+        ...(risk.needsAnswer || same?.needsAnswer ? { needsAnswer: true } : {}),
       });
     }
   }

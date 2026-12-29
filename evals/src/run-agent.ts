@@ -144,7 +144,10 @@ export type AgentRun = {
   compactions: CompactionRecord[];
   /** What the project's checks came to, each time they ran. */
   checks: Checks[];
-  /** What a user would have been asked. The eval answers "once". */
+  /**
+   * What a user would have been asked. The eval answers "once", and "no" to a
+   * file that may hold secrets unless the task allows them.
+   */
   questions: PermissionRequest["questions"][number][];
   /** Edits an exact matcher would have failed, for the edit engine's fixture. */
   editCases: EditCase[];
@@ -283,7 +286,10 @@ async function runTurns({
       rules: () => [],
       ask: async ({ questions }) => {
         run.questions.push(...questions);
-        return { allow: "once" };
+        const isSecret = questions.some(({ needsAnswer }) => needsAnswer);
+        return isSecret && !task.allowsSecretFiles
+          ? { allow: "no", feedback: null }
+          : { allow: "once" };
       },
       sandboxed: sandbox.isOn,
     }),

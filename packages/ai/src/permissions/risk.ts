@@ -13,6 +13,8 @@ export type Risk = {
    * user's SSH keys: after a yes it runs outside.
    */
   needsOutside?: true;
+  /** Not done unless someone says yes, so refused under `--yolo`. */
+  needsAnswer?: true;
 };
 
 /** Where a script runs. */
@@ -26,6 +28,12 @@ export type Place = {
   ownDirs: readonly string[];
   /** The variables its commands see. */
   env: Environment;
+  /**
+   * The files that may hold a secret and that git has, now or in its history,
+   * for a folder in a repository. Null when that couldn't be found out.
+   * Nothing is asked about them without it.
+   */
+  secretsInGit?: (folder: string) => readonly string[] | null;
 };
 
 /** What is known while one command is assessed. */
@@ -40,8 +48,12 @@ export type Context = Place &
     /** Its input, if the script says it. */
     input: ShellWord | null;
     depth: number;
+    /** Whether the sandbox keeps commands from secret files. */
+    sandboxed: boolean;
     /** What was found out on the way. */
     seen: {
+      /** It prints a file that may hold a secret. */
+      secret: Risk | null;
       /** The commands it starts in turn. */
       startsToo: string[];
       /** Its input says what it does, so its text doesn't. */

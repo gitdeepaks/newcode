@@ -15,6 +15,7 @@ import {
   type PermissionQuestion,
   readsWithGit,
 } from "./evaluate";
+import { createGitSecrets } from "./git-secrets";
 import { createSearchFilter } from "./reading";
 import { allowExactly, type GuardedTool, type PermissionRule } from "./rule";
 import { shellEnv } from "./shell-env";
@@ -65,8 +66,13 @@ const YOLO_STAYS_INSIDE =
 const YOLO_KEEPS_PROGRAMS =
   "Not run. This project's own git settings name a program that the commit would start outside the sandbox, or they can't be read, and newcode was started with --yolo, so nobody can be asked. Don't try to commit another way: tell the user, who can commit themselves or start newcode without --yolo.";
 
-function yoloKeeps(file: string): string {
-  return `Not run. ${file} may hold secrets, and newcode was started with --yolo, so nobody can be asked whether to send it. Don't try to read it another way: go on without it, and tell the user if it is needed.`;
+function yoloKeeps(tool: GuardedTool, question: PermissionQuestion): string {
+  const { text, reason } = question;
+  const narrower =
+    tool === "bash"
+      ? " A command that leaves those files out runs, such as `git diff -- . ':(exclude).env'`."
+      : "";
+  return `Not run. newcode was started with --yolo, so nobody can be asked: \`${text}\` ${reason}. Don't try to read it another way: go on without it, and tell the user if it is needed.${narrower}`;
 }
 
 export function createPermissions({
@@ -127,6 +133,27 @@ export function createPermissions({
     }),
   };
 
+  const findGitSecrets = createGitSecrets();
+  /** Judges a call again once git was asked about the folders it is about. */
+  async function withGitSecrets(
+    evaluate: (secretsInGit: NonNullable<Place["secretsInGit"]>) => Permission,
+  ): Promise<Permission> {
+    const known = new Map<string, string[] | null>();
+    const wanted = new Set<string>();
+    const permission = evaluate((folder) => {
+      wanted.add(folder);
+      return [];
+    });
+    if (wanted.size === 0) {
+      return permission;
+    }
+    // One by one: they are mostly of one repository.
+    for (const folder of wanted) {
+      known.set(folder, await findGitSecrets(folder));
+    }
+    return evaluate((folder) => known.get(folder) ?? null);
+  }
+
   /**
    * The programs that git would start for this call because the project's own
    * settings say so, and that the user hasn't said yes to. Null if that can't
@@ -161,12 +188,14 @@ export function createPermissions({
     searchFilter: () => createSearchFilter(rules(), place, { neverAsks }),
     async check(tool, input, askedBy = null) {
       const env = shellEnv(getPassEnv());
-      const permission = evaluatePermission(
-        rules(),
-        { ...place, env },
-        tool,
-        input,
-        { sandboxed },
+      const permission = await withGitSecrets((secretsInGit) =>
+        evaluatePermission(
+          rules(),
+          { ...place, env, secretsInGit },
+          tool,
+          input,
+          { sandboxed },
+        ),
       );
       if (permission.effect === "deny") {
         throw new PermissionDeniedError(
@@ -186,8 +215,8 @@ export function createPermissions({
       );
       if (neverAsks) {
         const secret = request?.questions.find((each) => each.needsAnswer);
-        if (secret !== undefined) {
-          throw new PermissionDeniedError(yoloKeeps(secret.text));
+        if (request !== null && secret !== undefined) {
+          throw new PermissionDeniedError(yoloKeeps(request.tool, secret));
         }
         if (sandboxed && programs?.length !== 0) {
           throw new PermissionDeniedError(YOLO_KEEPS_PROGRAMS);

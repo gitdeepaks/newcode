@@ -1098,3 +1098,275 @@ describe("reading a file that may hold secrets", () => {
     });
   });
 });
+
+describe("commands that print a file that may hold secrets", () => {
+  let secrets: Place;
+  beforeAll(async () => {
+    const home = path.join(sandbox, "printing");
+    const root = path.join(home, "repo");
+    for (const file of [
+      ".env",
+      ".env.example",
+      "a.ts",
+      "src/a.ts",
+      "certs/dev.pem",
+      "node_modules/pkg/ca.pem",
+      "../.ssh/id_ed25519",
+    ]) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await writeFile(path.join(root, file), "KEY=1\n");
+    }
+    await symlink(path.join(root, ".env"), path.join(root, "notes.txt"));
+    secrets = { root, home, tempDirs: [], ownDirs: [], env: {} };
+  });
+
+  function evaluate(
+    command: string,
+    {
+      sandboxed = false,
+      inGit = [],
+      rules = [],
+    }: {
+      sandboxed?: boolean;
+      /** Secret files that git has, from the root. */
+      inGit?: string[];
+      rules?: PermissionRule[];
+    } = {},
+  ) {
+    const place: Place = {
+      ...secrets,
+      secretsInGit: () => inGit.map((file) => path.join(secrets.root, file)),
+    };
+    return evaluatePermission(rules, place, "bash", { command }, { sandboxed });
+  }
+
+  describe("without a sandbox", () => {
+    test.each([
+      ["cat .env", ".env"],
+      ["cat ./src/../.env", ".env"],
+      ["cat notes.txt", ".env"],
+      ["cat -n a.ts .env | head", ".env"],
+      ["cat .e*", ".env"],
+      ["cat certs/*", "certs/dev.pem"],
+      ["cat .{env,x}", ".env"],
+      ["cat < .env", ".env"],
+      ["F=.env; cat $F", ".env"],
+      ["cd certs && cat dev.pem", "certs/dev.pem"],
+      ["head -c 100 ~/.ssh/id_ed25519", "../.ssh/id_ed25519"],
+      ["grep KEY .env", ".env"],
+      ["grep -f .env a.ts", ".env"],
+      ["grep -r KEY .", ".env"],
+      ["grep -rn KEY", ".env"],
+      ["grep -r KEY certs", "certs/dev.pem"],
+      ["grep -r --include='*.pem' KEY .", "certs/dev.pem"],
+      ["rg KEY", "certs/dev.pem"],
+      ["rg --hidden KEY", ".env"],
+      ["rg -uu KEY", ".env"],
+      ["diff .env .env.example", ".env"],
+      ["diff -r certs src", "certs/dev.pem"],
+      ["sed -n 1p .env", ".env"],
+      ["base64 .env", ".env"],
+      ["bash -c 'cat .env'", ".env"],
+      ["git diff --no-index /dev/null .env", ".env"],
+    ])("%s is asked about, and names %s", (command, file) => {
+      const permission = evaluate(command);
+      expect(permission).toMatchObject({ effect: "ask", tool: "bash" });
+      const questions = permission.effect === "ask" ? permission.questions : [];
+      const secret = questions.find(({ needsAnswer }) => needsAnswer);
+      expect(secret?.reason).toContain(`${file}`);
+      expect(secret?.reason).toContain("sent to the model provider");
+    });
+
+    test.each([
+      "cat a.ts .env.example",
+      "ls -la .env certs",
+      "test -f .env && echo yes",
+      "wc -l .env",
+      "find . -name .env",
+      "grep .env a.ts",
+      "grep -r KEY src",
+      "grep -r --include='*.ts' KEY .",
+      "grep -r --exclude='.env*' --exclude-dir=certs KEY .",
+      "rg KEY src",
+      "rg -g '*.ts' KEY",
+      "cat src/*",
+      "cat .env.missing",
+      "git status; git log --oneline",
+    ])("%s still runs", (command) => {
+      expect(evaluate(command)).toEqual({ effect: "allow" });
+    });
+
+    test("a folder is only left out of a search by its name below that search", async () => {
+      const root = path.join(sandbox, "printing/build/app");
+      await mkdir(path.join(root, "config/build"), { recursive: true });
+      await writeFile(path.join(root, "config/.env"), "KEY=1\n");
+      const look = (command: string) =>
+        evaluatePermission(
+          [],
+          { ...secrets, root },
+          "bash",
+          { command },
+          { sandboxed: false },
+        );
+      for (const command of [
+        "grep -r KEY . --exclude-dir=build",
+        "grep -r KEY . --exclude-dir={node_modules,dist,build}",
+      ]) {
+        expect(look(command)).toMatchObject({
+          effect: "ask",
+          questions: [{ reason: expect.stringContaining("config/.env") }],
+        });
+      }
+      expect(look("grep -r KEY . --exclude-dir=config")).toEqual({
+        effect: "allow",
+      });
+    });
+
+    test("one that prints nothing is asked about, but doesn't need an answer", () => {
+      // It was asked about before, and `--yolo` still runs it.
+      expect(evaluate("cp .env.example .env")).toMatchObject({
+        effect: "ask",
+        questions: [{ reason: expect.not.stringContaining("provider") }],
+      });
+    });
+
+    test("a rule of the user's decides", () => {
+      const rules = [allowExactly("bash", "cat .env")];
+      expect(evaluate("cat .env", { rules }).effect).toBe("allow");
+      // What is read isn't in the text of this one.
+      expect(
+        evaluate("cat < .env", { rules: [allowExactly("bash", "cat")] }).effect,
+      ).toBe("ask");
+      expect(
+        evaluate("cat .env", {
+          rules: [{ effect: "deny", tool: "bash", match: "cat .env" }],
+        }).effect,
+      ).toBe("deny");
+    });
+  });
+
+  test("in the sandbox, which stops them, they aren't asked about", () => {
+    expect(evaluate("cat .env", { sandboxed: true })).toEqual({
+      effect: "allow",
+    });
+    expect(evaluate("grep -r KEY .", { sandboxed: true })).toEqual({
+      effect: "allow",
+    });
+  });
+
+  test("a push doesn't take one out of the sandbox with it", () => {
+    expect(
+      evaluate("git push && git status", { sandboxed: true }),
+    ).toMatchObject({ outside: true });
+    expect(
+      evaluate("git push && cat .env", { sandboxed: true }),
+    ).not.toHaveProperty("outside");
+  });
+
+  describe("from git's history, with or without a sandbox", () => {
+    test.each([
+      "git show HEAD:.env",
+      "git show HEAD:./src/../.env",
+      "git show",
+      "git show HEAD~3",
+      "git log -p",
+      "git log --patch -3",
+      "git log -L1,5:a.ts",
+      "git log -p -- .",
+      "git log -p -- '.e*'",
+      "git log -U5",
+      "git diff",
+      "git diff main...HEAD",
+      "git diff --stat -p",
+      "git -C src log -p",
+      "git grep KEY",
+      "git grep KEY HEAD~2",
+      "git grep -ne KEY .env src",
+      // A folder, and what only looks like `commit:file`.
+      "git diff main~1:certs main:certs",
+      "git grep KEY HEAD:certs",
+      "git grep KEY HEAD:certs -- dev.pem",
+      "git archive HEAD:certs",
+      "git show HEAD:./src/../certs",
+      "git show HEAD^{tree}:certs",
+      "git show ':/add env'",
+      "git show 'HEAD^{/add: env}'",
+      "git show 'HEAD@{2030-01-01 10:00:00}'",
+      "git show HEAD:a.ts HEAD",
+      "git cat-file -p HEAD:.env",
+      "git cat-file -p 1a2b3c",
+      "git stash show -p",
+      "git blame .env",
+      "git format-patch -1",
+      "git archive HEAD",
+      "git diff -- . ':(exclude)certs'",
+      "echo HEAD:.env | xargs git show",
+    ])("%s is asked about", (command) => {
+      for (const sandboxed of [true, false]) {
+        const permission = evaluate(command, {
+          sandboxed,
+          inGit: [".env", "certs/dev.pem"],
+        });
+        const questions =
+          permission.effect === "ask" ? permission.questions : [];
+        const secret = questions.find(({ needsAnswer }) => needsAnswer);
+        expect([command, secret?.reason]).toEqual([
+          command,
+          expect.stringMatching(/\.env|certs\/dev\.pem/),
+        ]);
+      }
+    });
+
+    test.each([
+      "git status",
+      "git log --oneline -5",
+      "git log --stat",
+      "git log -S KEY --oneline",
+      "git show --stat HEAD",
+      "git show --name-only HEAD",
+      "git diff --name-status",
+      "git diff --quiet",
+      "git show HEAD:a.ts",
+      "git show HEAD:src/gone.ts",
+      "git show HEAD:src",
+      "git diff HEAD~1:src HEAD:src",
+      "git diff HEAD:a.ts a.ts",
+      "git grep -ne KEY src",
+      "git diff src/a.ts",
+      "git log -p -- src",
+      "git log -p -- src/gone.ts",
+      "git diff -- '*.ts'",
+      "git diff -- . ':(exclude).env'",
+      "git diff -- . ':!.env'",
+      "git grep -l KEY",
+      "git grep KEY -- src",
+      "git blame src/a.ts",
+      "git cat-file -t HEAD",
+      "git stash show",
+      "git diff --cached --check src",
+    ])("%s runs", (command) => {
+      expect(evaluate(command, { sandboxed: true, inGit: [".env"] })).toEqual({
+        effect: "allow",
+      });
+    });
+
+    test("nothing is asked where git has none", () => {
+      expect(evaluate("git log -p; git show; git diff")).toEqual({
+        effect: "allow",
+      });
+    });
+
+    test("where the history couldn't be searched, it asks and says so", () => {
+      const permission = evaluatePermission(
+        [],
+        { ...secrets, secretsInGit: () => null },
+        "bash",
+        { command: "git log -p" },
+      );
+      expect(permission).toMatchObject({
+        effect: "ask",
+        questions: [{ reason: expect.stringContaining("too long") }],
+      });
+    });
+  });
+});

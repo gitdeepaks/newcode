@@ -168,7 +168,11 @@ describe("runAgent", () => {
     });
   }
 
-  function runIn(workDir: string, runsChecks = true) {
+  function runIn(
+    workDir: string,
+    runsChecks = true,
+    { allowsSecretFiles = false } = {},
+  ) {
     return runAgent({
       task: {
         id: "task",
@@ -182,6 +186,7 @@ describe("runAgent", () => {
         testTimeoutMs: 10_000,
         solutionDeletes: [],
         remote: false,
+        allowsSecretFiles,
         solutionCommands: [],
         dir: workDir,
         fixtureDir: workDir,
@@ -232,6 +237,33 @@ describe("runAgent", () => {
       });
     } finally {
       await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a file that may hold secrets is read only in a task that allows it", async () => {
+    const usage = { input: 10, output: 5 };
+    for (const allowsSecretFiles of [false, true]) {
+      const workDir = await writeTree({ ".env": "KEY=1\n" });
+      scriptReplies([
+        streamedReply(
+          {
+            tool: "read_file",
+            toolCallId: "call_1",
+            input: { path: ".env" },
+          },
+          usage,
+        ),
+        streamedReply({ text: "Done." }, usage),
+      ]);
+      try {
+        const run = await runIn(workDir, true, { allowsSecretFiles });
+        expect(run.questions).toMatchObject([{ text: ".env" }]);
+        expect(JSON.stringify(run.toolCalls).includes("user said no")).toBe(
+          !allowsSecretFiles,
+        );
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
     }
   });
 

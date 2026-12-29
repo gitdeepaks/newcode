@@ -36,6 +36,7 @@ import {
   UNKNOWN,
   worst,
 } from "./risk";
+import { assessPrintedFiles, assessPrintedInput } from "./secret-commands";
 import { type Earlier, fillIn, isSet, withoutPrefix } from "./variables";
 
 export { assessChangedFile, type Place, type Risk } from "./risk";
@@ -51,6 +52,8 @@ export type AssessedCommand = {
   /** The commands it starts in turn: `rm x` for `env A=1 rm x`. */
   startsToo: string[];
   risk: Risk | null;
+  /** Prints a file that may hold a secret, which the sandbox doesn't stop. */
+  secret: Risk | null;
   /**
    * Whether its text says all of what it does, so that the same text later
    * means the same. Not so with a variable, code in its input, or a folder
@@ -84,9 +87,11 @@ const MAX_EXACT_CHARS = 500;
 export function assessScript(
   script: string,
   place: Place,
+  { sandboxed }: { sandboxed: boolean },
 ): AssessedCommand[] | null {
   const context: Context = {
     ...place,
+    sandboxed,
     folders: [place.root],
     everywhere: [place.root],
     earlier: [],
@@ -106,6 +111,7 @@ export function assessScript(
 
 const nothingSeen = (): Context["seen"] => ({
   startsToo: [],
+  secret: null,
   isOpen: false,
   goesTo: null,
 });
@@ -270,6 +276,8 @@ function assessAll(
           ? ask(SHOWS_VARIABLES)
           : null,
       ]);
+      // Not in the text of the command, so nor is what a rule could allow.
+      const secretInput = printedInput(command, here);
       if (seen.goesTo !== null) {
         whereabouts.move(command, seen.goesTo, here);
       }
@@ -284,7 +292,9 @@ function assessAll(
           text,
           startsToo: seen.startsToo,
           risk,
+          secret: seen.secret ?? secretInput,
           isExact:
+            secretInput === null &&
             isInRoot &&
             !command.isFed &&
             !seen.isOpen &&
@@ -325,6 +335,22 @@ function assessAll(
   };
 }
 
+/** A secret file that a command gets with `<`. */
+function printedInput(
+  { readsFrom }: ShellCommand,
+  context: Context,
+): Risk | null {
+  if (context.sandboxed || readsFrom.length === 0) {
+    return null;
+  }
+  const variants = fillIn(readsFrom, context);
+  return variants === null
+    ? ask(TOO_COMPLEX)
+    : worst(variants.map((files) => assessPrintedInput(files, context)));
+}
+
+const TOO_COMPLEX = "is too complex for newcode to read";
+
 function forEachVariant(
   words: Args,
   context: Context,
@@ -334,9 +360,7 @@ function forEachVariant(
   if (variants === null && /^(?:echo|printf)$/.test(words[0]?.text ?? "")) {
     return null;
   }
-  return variants === null
-    ? ask("is too complex for newcode to read")
-    : worst(variants.map(assess));
+  return variants === null ? ask(TOO_COMPLEX) : worst(variants.map(assess));
 }
 
 const SHOWS_VARIABLES = "shows the variables of other programs";
@@ -546,6 +570,9 @@ function assessCommand(words: Args, context: Context): Risk | null {
     [name, ...shown].join(" "),
     [printWord(first), ...shown].join(" "),
   );
+  if (!context.sandboxed) {
+    context.seen.secret ??= assessPrintedFiles(name, args, context);
+  }
   const risk = worst([
     args.some((word) => showsVariables(word, context))
       ? ask(SHOWS_VARIABLES)
@@ -665,10 +692,11 @@ function assessNested(
     depth: context.depth + 1,
   });
   if (assessed === null) {
-    return ask("is too complex for newcode to read");
+    return ask(TOO_COMPLEX);
   }
   const { seen } = context;
-  for (const { text, startsToo, isExact } of assessed.commands) {
+  for (const { text, startsToo, isExact, secret } of assessed.commands) {
+    seen.secret ??= secret;
     seen.startsToo.push(text, ...startsToo);
     seen.isOpen ||= !isExact;
   }
