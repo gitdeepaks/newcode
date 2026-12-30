@@ -390,6 +390,32 @@ test("a step's tool calls run one at a time, in order", async () => {
   );
 }, 30_000);
 
+test("the third same call of a turn tells the model so, and a new turn counts again", async () => {
+  await Bun.write(join(workspace, "a.ts"), "one");
+  const read = (id: string) => toolCall(id, "read_file", { path: "a.ts" });
+  const { exitCode, chatRequests } = await runSession({
+    prompt: "Go",
+    replies: [
+      calls(read("r1")),
+      calls(read("r2")),
+      calls(read("r3")),
+      says("Stopped looping"),
+      [{ type: "start", messageId: "second" }, ...calls(read("r4")).slice(1)],
+      says("Read once more", "second"),
+    ],
+    steps: [
+      { until: "Stopped looping", input: "Again" },
+      { until: "Read once more" },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  const warned = Object.entries(toolOutputsById(chatRequests))
+    .filter(([, output]) => JSON.stringify(output).includes("repeatWarning"))
+    .map(([id]) => id);
+  expect(warned).toEqual(["r3"]);
+}, 30_000);
+
 test("/undo puts the turn's files back, says what it can't, and tells the model", async () => {
   await Bun.write(join(workspace, "kept.ts"), "original\n");
   await Bun.write(join(workspace, "gone.ts"), "gone\n");

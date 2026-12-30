@@ -23,6 +23,7 @@ import {
   scriptedChat,
   text,
 } from "../testing/fake-chat";
+import { createRepeatedCalls } from "../tools/repeated-calls";
 import { createGuardedRunTool } from "../tools/run-tool";
 import { createTaskRunner } from "./task-runner";
 
@@ -80,6 +81,10 @@ const parentTool = () =>
     ...shared(),
     mode: "build",
     reads: createFileReads(),
+    repeatedCalls: createRepeatedCalls({
+      workspaceRoot: workspace,
+      checkpoints,
+    }),
   });
 
 /** Runs one subagent, and gives the results its tools had. */
@@ -135,6 +140,30 @@ test("general can send a refused edit again, with the file it was shown", async 
 
   expect(results[0]).toContain("1\tone");
   expect(results[1]).toMatchObject({ replacements: 1 });
+});
+
+test("a subagent counts its own repeated calls, and its parent doesn't", async () => {
+  const input = { path: "a.ts" };
+  const parent = parentTool();
+  const isWarned = (output: unknown) =>
+    JSON.stringify(output).includes("this same call was made 3 times");
+  await parent("read_file", input);
+  await parent("read_file", input);
+  const { results } = await runTask("explore", [
+    replies([call("r1", "read_file", input)]),
+    replies([call("r2", "read_file", input)]),
+    replies([call("r3", "read_file", input)]),
+    replies(text("Done")),
+  ]);
+  const next = await runTask("explore", [
+    replies([call("r4", "read_file", input)]),
+    replies(text("Done")),
+  ]);
+
+  expect(results.map(isWarned)).toEqual([false, false, true]);
+  // One that starts later starts from zero, and the parent goes on from two.
+  expect(next.results.map(isWarned)).toEqual([false]);
+  expect(isWarned(await parent("read_file", input))).toBe(true);
 });
 
 test("one /undo takes back what the parent and general changed, and /redo puts it back", async () => {

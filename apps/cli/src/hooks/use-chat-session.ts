@@ -14,6 +14,7 @@ import {
   createCallSchedule,
   createGuardedRunTool,
   createOnToolCall,
+  createRepeatedCalls,
   discoverProjectContext,
   type TurnEnd,
   validateCodingAgentMessages,
@@ -148,6 +149,11 @@ export function useChatSession({
     sessionId,
     checkpoints,
   );
+  // For the whole Session, as `schedule` below.
+  const repeatedCalls = useMemo(
+    () => createRepeatedCalls({ workspaceRoot, checkpoints }),
+    [checkpoints],
+  );
   const permissions = usePermissions(sessionId);
   const askUser = useAskUser();
   // One for the Session: `onToolCall` is made again for each call.
@@ -211,6 +217,7 @@ export function useChatSession({
     createOnToolCall<CodingAgentUIMessage>({
       ...toolOptions,
       ...limitsOf(turnRef.current.agent),
+      repeatedCalls,
       schedule,
       watchCall: runningTools.watch,
       getAddToolOutput: () => {
@@ -458,6 +465,8 @@ export function useChatSession({
               runTool: createGuardedRunTool({
                 ...toolOptions,
                 ...limitsOf(agent),
+                // The user's commands: the agent made none of them.
+                repeatedCalls: null,
               }),
               signal,
               onCommand: setRunningCommand,

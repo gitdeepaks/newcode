@@ -325,6 +325,7 @@ function realTools(answer: PermissionAnswer = { allow: "once" }) {
     mode: "build",
     sandbox,
     reads: createFileReads(),
+    repeatedCalls: null,
     checkpoints,
     permissions: createPermissions({
       workspaceRoot: workspace,

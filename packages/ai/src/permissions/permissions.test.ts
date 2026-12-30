@@ -61,6 +61,7 @@ function setUp(
     mode,
     sandbox,
     reads: createFileReads(),
+    repeatedCalls: null,
     permissions,
     checkpoints: {
       async record(_tool, _input, runTool) {

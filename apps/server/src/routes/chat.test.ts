@@ -288,6 +288,21 @@ test("the model gets the file of a refused edit, and it isn't stored", async () 
   expect(JSON.stringify(parts)).not.toContain("the user's text");
 });
 
+test("the model reads the CLI's warning about a repeated call, after the result", async () => {
+  replies = [readsFile(1, 100, 10), says(100, 10)];
+  const replyId = await readReply(await chat([user("u1")]));
+  const { parts, ...reply } = replyWithToolResults(replyId, 1);
+  const warned = parts.map((part) =>
+    "output" in part
+      ? { ...part, output: { ...part.output, repeatWarning: "Third time." } }
+      : part,
+  );
+
+  await readReply(await chat([user("u1"), { ...reply, parts: warned }]));
+
+  expect(lastRequest.messages).toContain("x\\n\\nThird time.");
+});
+
 test("a turn that fails before the model answers costs nothing", async () => {
   replies = [refusedRequest];
 

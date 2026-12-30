@@ -139,6 +139,7 @@ function setUp(
     mode: "build",
     sandbox,
     reads: createFileReads(),
+    repeatedCalls: null,
     permissions,
     checkpoints: { record: (_tool, _input, runTool) => runTool() },
   });
