@@ -15,6 +15,7 @@ newcode is young. Read [Limits](#limits) before you rely on it.
 - **Type errors at once.** An edit to TypeScript or JavaScript comes back to the agent with the file's type errors.
 - **Asks before it destroys.** Commands that delete, discard or reach outside the project need your yes. On macOS they also run in a sandbox.
 - **Subagents for wide searches.** The agent can send helpers to search the project, up to three at once. Only their reports come back, so the conversation stays small.
+- **Your own agents and slash commands.** A Markdown file becomes an agent, a subagent or a command. A project can bring them too, and newcode asks you before it uses one.
 - **Live output.** You see commands as they run, can stop them with Esc, and can leave a dev server running in the background.
 - **Costs you can see.** Context, tokens and credits are on screen, and `/budget` caps a session.
 
@@ -38,7 +39,7 @@ It goes into `~/.newcode`, with the `newcode` command in `~/.local/bin`. If your
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 ```
 
-**To upgrade, run the install command again.** newcode doesn't tell you about new versions yet, so compare `newcode --version` with the [releases](https://github.com/gitdeepaks/newcode/releases). `v0.5.0` fixes a security problem in `v0.2.0` to `v0.4.0`.
+**To upgrade, run the install command again.** newcode doesn't tell you about new versions yet, so compare `newcode --version` with the [releases](https://github.com/gitdeepaks/newcode/releases). `v0.5.0` fixes a security problem in `v0.2.0` to `v0.4.0`, and `v0.7.4` is a security release for all versions before it.
 
 To install a specific release:
 
