@@ -2,6 +2,8 @@ import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { useMemo, useState } from "react";
 import type { FileMentionOption } from "../components/file-mention-popover";
+import { agentFiles } from "../lib/definition-files";
+import { TRUST_MARKS } from "../lib/trusted-files";
 import { workspaceRoot } from "../lib/workspace-root";
 
 type MentionMatch = {
@@ -21,7 +23,12 @@ const maxMentionOptions = 2_000;
 export function useFileMentionMenu() {
   const [prompt, setPrompt] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const allOptions = useMemo(() => getWorkspaceFileOptions(), []);
+  const { items } = agentFiles.use();
+  const files = useMemo(() => getWorkspaceFileOptions(), []);
+  const allOptions = useMemo(
+    () => [...subagentOptions(items), ...files],
+    [items, files],
+  );
   const match = getActiveMentionMatch(prompt);
   const options = match ? filterOptions(allOptions, match.query) : [];
   const isOpen = options.length > 0;
@@ -80,6 +87,19 @@ export function useFileMentionMenu() {
     setActiveIndex,
     updatePrompt,
   };
+}
+
+/** Whom the user can have started, before the files. */
+function subagentOptions(
+  files: ReturnType<typeof agentFiles.use>["items"],
+): FileMentionOption[] {
+  return files
+    .filter(({ definition }) => definition.use !== "main")
+    .map(({ definition, trust }) => ({
+      path: definition.name,
+      type: "agent" as const,
+      description: `${TRUST_MARKS[trust]}${definition.description}`,
+    }));
 }
 
 function getWorkspaceFileOptions() {

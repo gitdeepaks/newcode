@@ -3,8 +3,11 @@ import { useLayoutEffect, useRef } from "react";
 import { useTheme } from "../lib/theme";
 
 export type FileMentionOption = {
+  /** Goes into the prompt, after the @. */
   path: string;
-  type: "file" | "directory";
+  type: "agent" | "file" | "directory";
+  /** Shown after it. */
+  description?: string;
 };
 
 type FileMentionPopoverProps = {
@@ -91,7 +94,7 @@ export function FileMentionPopover({
 
           return (
             <box
-              key={option.path}
+              key={`${option.type} ${option.path}`}
               id={getOptionRowId(index)}
               flexDirection="row"
               backgroundColor={active ? activeBackground : popoverBackground}
@@ -103,8 +106,13 @@ export function FileMentionPopover({
               onMouseDown={() => onOptionSelect(index)}
               paddingX={1}
             >
-              <text>
+              <text wrapMode="none" height={1}>
                 <span fg={textColor}>{option.path}</span>
+                {option.description === undefined ? null : (
+                  <span fg={active ? activeText : theme.textMuted}>
+                    {`  ${option.description}`}
+                  </span>
+                )}
               </text>
             </box>
           );

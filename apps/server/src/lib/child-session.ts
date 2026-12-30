@@ -6,15 +6,17 @@ import {
   UsageKind,
 } from "@newcode/db";
 import {
+  agentSchema,
   type CodingModelId,
   codingModelIdSchema,
-  getSubagentConfig,
   type Mode,
   SUBAGENT_LIMITS,
-  type SubagentName,
-  subagentModelId,
+  type Subagent,
+  type SubagentTraits,
   subagentSchema,
-  subagentsIn,
+  subagentTraits,
+  toModelText,
+  whyNotStartable,
 } from "newcode-ai";
 import { lockTurn } from "./billing";
 import { lockIfLive, ownSession } from "./live-session";
@@ -22,8 +24,8 @@ import { toDbMode } from "./mode-mapping";
 
 /** What a stored child session is: settled when it was created. */
 export type ChildSession = {
-  agent: SubagentName;
-  mode: Mode;
+  agent: Subagent;
+  traits: SubagentTraits;
   modelId: CodingModelId;
   /** Whose credits and budget it uses. */
   parent: Session;
@@ -46,29 +48,47 @@ export function childOf(
   if (parent === null || parentTurnId === null) {
     throw new Error(`child session ${session.id} has no parent turn`);
   }
-  const agent = subagentSchema.parse(name);
+  const agent = storedSubagent(session);
+  if (agent === null) {
+    throw new Error(`child session ${session.id} has an unknown subagent`);
+  }
   return {
     agent,
-    mode: getSubagentConfig(agent).mode,
+    traits: subagentTraits(agent),
     modelId: codingModelIdSchema.parse(agentModel),
     parent,
     turnId: parentTurnId,
   };
 }
 
+/**
+ * The subagent that a session was made for, as it was then. Null if this
+ * server doesn't know it, such as one that needs a tool from a later version.
+ */
+function storedSubagent({
+  agent,
+  agentDefinition,
+}: Pick<Session, "agent" | "agentDefinition">): Subagent | null {
+  const parsed =
+    agentDefinition === null
+      ? subagentSchema.safeParse(agent)
+      : agentSchema.safeParse(agentDefinition);
+  return parsed.success ? parsed.data : null;
+}
+
 /** Whether it is a subagent's that this server can't run, only show. */
-export const isUnknownSubagent = ({ agent }: Session): boolean =>
-  agent !== null && !subagentSchema.safeParse(agent).success;
+export const isUnknownSubagent = (session: Session): boolean =>
+  session.agent !== null && storedSubagent(session) === null;
 
 /** How many more requests a child may make, by what is on record. */
 export async function childRequestsLeft(
   sessionId: string,
-  agent: SubagentName,
+  { maxRequests }: SubagentTraits,
 ): Promise<number> {
   const made = await prisma.usageRecord.count({
     where: { sessionId, kind: UsageKind.reply },
   });
-  return getSubagentConfig(agent).maxRequests - made;
+  return maxRequests - made;
 }
 
 export type ChildSessionResult =
@@ -99,7 +119,7 @@ export async function createChildSession({
   userId: string;
   /** The parent's turn that starts it, and pays for it. */
   turnId: string;
-  agent: SubagentName;
+  agent: Subagent;
   /** The parent's, as of the reply that asked for the subagent. */
   mode: Mode;
   modelId: CodingModelId;
@@ -111,10 +131,10 @@ export async function createChildSession({
   if (parent === null) {
     return NOT_FOUND;
   }
-  if (!subagentsIn(mode).includes(agent)) {
-    return refused(
-      `${agent} isn't available in ${mode} mode. Use ${subagentsIn(mode).join(" or ")}.`,
-    );
+  const traits = subagentTraits(agent);
+  const whyNot = whyNotStartable(traits, { mode });
+  if (whyNot !== null) {
+    return refused(toModelText(whyNot));
   }
   return prisma.$transaction(async (db) => {
     const latestPrompt = await db.message.findFirst({
@@ -148,8 +168,9 @@ export async function createChildSession({
         userId,
         parentId,
         parentTurnId: turnId,
-        agent,
-        agentModel: subagentModelId(agent, modelId),
+        agent: traits.name,
+        agentModel: traits.modelFor(modelId),
+        ...(traits.custom === null ? {} : { agentDefinition: traits.custom }),
       },
       select: { id: true },
     });

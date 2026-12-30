@@ -1,5 +1,5 @@
 import { getToolName, isToolUIPart } from "ai";
-import { storedTaskInput, taskOutput } from "newcode-ai";
+import { taskInput, taskOutput } from "newcode-ai";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { createElement } from "react";
 import { useNavigate } from "react-router";
@@ -84,7 +84,7 @@ function subagentsOf(messages: readonly CodingAgentUIMessage[]) {
     .filter(isToolUIPart)
     .filter((part) => getToolName(part) === "task")
     .flatMap((part) => {
-      const input = storedTaskInput.safeParse(part.input);
+      const input = taskInput.safeParse(part.input);
       const output = taskOutput.safeParse(part.output);
       return input.success && output.success
         ? [

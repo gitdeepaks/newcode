@@ -2,7 +2,10 @@ import type { ChatTransport, UIMessage } from "ai";
 import type { Checkpoints } from "../checkpoints/checkpoints";
 import { canChangeFiles } from "../checkpoints/tool-files";
 import { listFiles } from "../checkpoints/undo-note";
-import type { AgentDefinition } from "../definitions/agent-definition";
+import type {
+  AgentDefinition,
+  CustomAgent,
+} from "../definitions/agent-definition";
 import { createFileReads } from "../edits/file-reads";
 import { type CodingModelId, getCodingModel } from "../models";
 import { getModeConfig, type Mode } from "../modes";
@@ -11,13 +14,14 @@ import { createBackgroundCommands } from "../tools/background-commands";
 import { createGuardedRunTool, STOPPED_BEFORE_RUN } from "../tools/run-tool";
 import type { TaskInput } from "../tools/specs";
 import type { RunTask } from "../tools/task";
-import {
-  getSubagentConfig,
-  type SubagentName,
-  subagentModelId,
-  subagentTools,
-} from "./registry";
+import { subagentSchema } from "./registry";
 import { runSubagent } from "./run-subagent";
+import {
+  type Subagent,
+  subagentTraits,
+  toModelText,
+  whyNotStartable,
+} from "./subagent";
 
 /** What a running subagent shows of itself. */
 export type SubagentProgress = {
@@ -51,10 +55,12 @@ export function createTaskRunner({
     modelId: CodingModelId;
     /** From a file: what it may not do, its subagents may not either. */
     agent?: AgentDefinition | null;
+    /** Those from files that it may start, as they are for this Turn. */
+    subagents?: readonly CustomAgent[];
   };
   /** Makes the child session on the server. Throws with why it couldn't. */
   startSession: (
-    child: { agent: SubagentName; mode: Mode; modelId: CodingModelId },
+    child: { agent: Subagent; mode: Mode; modelId: CodingModelId },
     signal: AbortSignal | undefined,
   ) => Promise<string>;
   transportTo: (sessionId: string) => ChatTransport<UIMessage>;
@@ -64,10 +70,17 @@ export function createTaskRunner({
   ) => void;
 }): RunTask {
   return async function runTask(task, { signal, toolCallId }) {
-    const { agent, prompt } = task;
-    const { mode, modelId, agent: parentAgent = null } = getParent();
-    if (parentAgent !== null) {
-      refuseWider(parentAgent, agent);
+    const {
+      mode,
+      modelId,
+      agent: parentAgent = null,
+      subagents = [],
+    } = getParent();
+    const agent = findSubagent(task.agent, subagents);
+    const traits = subagentTraits(agent);
+    const whyNot = whyNotStartable(traits, { mode, agent: parentAgent });
+    if (whyNot !== null) {
+      throw new Error(`Not run. ${toModelText(whyNot)}`);
     }
     const sessionId = await startSession(
       { agent, mode, modelId },
@@ -76,23 +89,22 @@ export function createTaskRunner({
       throw signal?.aborted === true ? new Error(STOPPED_BEFORE_RUN) : error;
     });
     const background = createBackgroundCommands();
-    const tools = subagentTools(
-      agent,
-      getCodingModel(subagentModelId(agent, modelId)),
-    );
+    const tools = traits.toolsFor(getCodingModel(traits.modelFor(modelId)));
     const changesSince = tools.some(canChangeFiles)
       ? checkpoints.watchChanges()
       : null;
     const reads = createFileReads();
     const runTool = createGuardedRunTool({
       ...toolOptions,
-      mode: getSubagentConfig(agent).mode,
+      mode: traits.mode,
       tools,
-      askedBy: agent,
-      permissions: withLimits(
+      askedBy: traits.name,
+      permissions: [parentAgent, traits.custom?.definition ?? null].reduce(
+        (within, definition) =>
+          definition === null
+            ? within
+            : withLimits(within, definition.limits, toolOptions.workspaceRoot),
         permissions,
-        parentAgent === null ? {} : parentAgent.limits,
-        toolOptions.workspaceRoot,
       ),
       checkpoints,
       reads,
@@ -100,9 +112,9 @@ export function createTaskRunner({
     });
     try {
       const output = await runSubagent({
-        agent,
+        agent: traits.name,
         sessionId,
-        prompt,
+        prompt: task.prompt,
         signal,
         transport: transportTo(sessionId),
         onRequest: reads.startRequest,
@@ -124,22 +136,18 @@ export function createTaskRunner({
   };
 }
 
-/**
- * An Agent File can only narrow (ADR-0020), so its agent can't have done by
- * `general` what it has no tool for. Reading, which is all that `explore`
- * does, comes with `task`.
- */
-function refuseWider({ name, tools }: AgentDefinition, agent: SubagentName) {
-  if (getSubagentConfig(agent).mode === "plan") {
-    return;
-  }
-  // Without apply_patch: it does no more than the other file tools together.
-  const missing = subagentTools(agent).filter((tool) => !tools.includes(tool));
-  if (missing.length > 0) {
+/** By the name the model gave, among those it was told of. */
+function findSubagent(name: string, custom: readonly CustomAgent[]): Subagent {
+  const own = subagentSchema.safeParse(name);
+  const found = own.success
+    ? own.data
+    : custom.find(({ definition }) => definition.name === name);
+  if (found === undefined) {
     throw new Error(
-      `Not run. The agent "${name}" has no ${missing.join(", ")}, so it can't start ${agent}, which has. Use explore to search, and do the rest yourself or tell the user what is needed.`,
+      `Not run. There is no subagent "${name}" for this turn. Do the work yourself, or use one that task lists.`,
     );
   }
+  return found;
 }
 
 /** The user may have switched to plan mode since the subagent started. */

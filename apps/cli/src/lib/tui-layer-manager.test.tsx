@@ -29,7 +29,7 @@ function Screen() {
         modelId: "claude-haiku-5-5",
         modelNote: null,
       }}
-      takeAgent={() => ({ mode: "build", trusted: null })}
+      takeAgent={() => ({ mode: "build", trusted: null, subagents: [] })}
       onRunCommand={async () => null}
       onSubmitPrompt={() =>
         openDialog({

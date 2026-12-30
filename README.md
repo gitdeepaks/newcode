@@ -81,9 +81,9 @@ newcode
 
 | Key | What it does |
 | --- | --- |
-| Tab | Switch between Build and Plan mode. |
+| Tab | Choose who works with you: Build, Plan, then your own agents and the project's. |
 | Esc | Stop the reply, the running command or the checks. When nothing runs, go back to the home screen. |
-| `@` | Mention a file. |
+| `@` | Mention a file, or a subagent of yours or the project's to have it started. |
 | Shift+Enter | Start a new line. |
 | Ctrl+O | Show long diffs in full. |
 | Ctrl+C | Clear the prompt. When it is empty, quit. |
@@ -97,7 +97,7 @@ newcode
 
 The server gives the agent only the tools of the selected mode.
 
-Tab steps through the modes and then your own agents. `/agents` lists them all.
+Tab steps through the modes, then your own agents and the project's. `/agents` lists them all.
 
 ### Your Own Agents
 
@@ -121,7 +121,7 @@ Press Tab until the status line says `reviewer`, and write to it. Only `descript
 | `model` | The model it uses. | The one you selected. |
 | `permission.edit` | The only paths that its file tools may change, such as `["docs/**"]`. | No extra limit. |
 | `permission.bash` | The only commands it may run, such as `["git log *"]`. | No extra limit. |
-| `use` | `main`, `subagent` or `all`. newcode can't start one of yours as a subagent yet. | `all`. |
+| `use` | `main`, `subagent` or `all`. A subagent is started by another agent: see [Subagents](#subagents). | `all`. |
 
 - **A file can only take away.** newcode still asks where it would ask in Build, and its sandbox and checks work as before. Subagents have the limits of the agent that starts them.
 - **`permission.edit` doesn't hold for `bash`.** A command can change files too. Leave `bash` out of an agent that must not.
@@ -214,6 +214,8 @@ A subagent works on one piece of the task in a session of its own, and only its 
 | --- | --- |
 | `explore` | Searches and reads, and can't change anything. Up to three run at the same time, on the cheapest model of your provider. |
 | `general` | Does a separate piece of work, edits included, on the model you picked. It runs alone, and only in Build mode. |
+
+Your own agent files, and a project's, can be subagents too, unless they say `use: main`. Write `@reviewer` in a message to have one started; the `@` menu lists them before the files. It has the tools and limits of its file, and runs alone. It can't change files or run commands that the agent which starts it can't, so from Plan only those that read are started. The agent can also choose one by itself, by its description. It knows only of your own and of those you said yes to, 20 at most.
 
 Each one has a card that shows what it is doing. When the turn is over, `/subagents` opens its session to read. Esc stops the subagents along with the turn.
 

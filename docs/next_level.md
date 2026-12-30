@@ -336,7 +336,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    4. ✅ `feat/read-lines-and-grep-limit`: line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5). Merged in PR #71 (`caa2bfa`), released in `v0.7.1`. One wide `grep` went from about 22,700 tokens to 3,900, and Haiku passed 14 of 14 eval tasks for $0.05.
    5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
    6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
-   7. Day 12: PRs 1 to 5 of `docs/day-12-design.md`. The workflow agents, PRs 6 to 8, are in Day 13.
+   7. Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4` and PRs 2 to 4 in `v0.8.0`; PR 5 is open, not merged (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -810,10 +810,19 @@ The first question before the prompt was reworded, without subagents: about 30,2
 
 ### Day 12: Custom agents and commands
 
-> **Status: designed 2026-12-27, being built.** The decisions are in `docs/adr/0020-agents-and-commands-from-markdown-files.md` and the interfaces, attacks and PRs in `docs/day-12-design.md`; both win over this section. What changed from the first plan:
+> **Status: PR 1 is released in `v0.7.4` and PRs 2 to 4 in `v0.8.0`; PR 5 (#94) is not merged** (2026-12-29). PR 1 is #85, the two fixes are #89 and #90, and PRs 2 to 4 are #91 to #93. The acceptance below passes on the real screen against a scripted server; the part in Tab also with a real model. What remains, in this order (details in `docs/handoffs/day-12.md`):
+>
+> 1. ✅ Railway's PR environments, which use production's database (issue #86), are off.
+> 2. ✅ The two fixes and PRs 2 to 4 are merged.
+> 3. ✅ The manual check with a real terminal and a cheap model, then `v0.8.0`.
+> 4. ✅ `v0.8.0` opens a session with an unknown subagent.
+> 5. A restore point in Neon, `prisma migrate status`, `db:deploy`, then merge PR 5.
+> 6. Once PR 5's server is live: the manual check again, then the release with PR 5.
+>
+> The decisions are in `docs/adr/0020-agents-and-commands-from-markdown-files.md` and the interfaces, attacks and PRs in `docs/day-12-design.md`; both win over this section. What changed from the first plan:
 >
 > - Day 12 is PRs 1 to 5 of the design. The workflow agents (PRs 6 to 8) moved to Day 13.
-> - The verify gate was already built, by ADR-0015. Only a test that a custom agent's turn is checked too is missing; it comes with PR 4.
+> - The verify gate was already built, by ADR-0015. PR 4 adds the test that a custom agent's turn is checked too.
 > - A file can only narrow what newcode may do, and a project's file needs the user's yes first.
 > - The field for where an agent runs is `use: main|subagent|all`, because a Mode is build or plan here.
 
@@ -826,7 +835,7 @@ The first question before the prompt was reworded, without subagents: about 30,2
 3. The output of a command in them, `` !`bash` ``, through the permission checks and the sandbox (PR 3).
 4. Main agents from `agents/*.md` in the same two folders, in Tab (PR 4). **This release has to be out before PR 5 is merged**: older CLIs can't open a session with a custom subagent.
 5. Subagents from the same files, as `@reviewer` (PR 5).
-6. ✅ **Verify gate** ("done means green"): built 2026-12-13 as ADR-0015 says, apart from the test above.
+6. ✅ **Verify gate** ("done means green"): built 2026-12-13 as ADR-0015 says; the test above came with PR 4.
 
 **Seams and tests:** `loadCommands`, `loadAgents` (valid, invalid and clashing files); `renderCommand(command, args, context)`; the real CLI screen against a scripted server.
 

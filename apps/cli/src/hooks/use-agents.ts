@@ -7,16 +7,33 @@ import {
   type Mode,
   modeRegistry,
 } from "newcode-ai";
-import { allowFile, type LoadedAgent } from "newcode-ai/client";
+import {
+  allowFile,
+  type LoadedAgent,
+  type TrustedAgent,
+  trustedOnly,
+} from "newcode-ai/client";
 import { createElement, useEffect, useRef, useState } from "react";
 import { AgentsDialog } from "../components/agents-dialog";
 import { useDialog } from "../components/dialog";
 import { toast } from "../components/toast";
 import { type AgentChoice, choiceOf, isMain } from "../lib/agent-choice";
 import { agentFiles } from "../lib/definition-files";
+import { mentionedNames } from "../lib/mentions";
 import { trustedDigests, trustFile } from "../lib/trusted-files";
-import { definitionOf, type TurnAgent } from "../lib/turn-agent";
-import { nobodyToAsk, whyMissing } from "../lib/watched-files";
+import {
+  definitionOf,
+  type MainAgent,
+  subagentsFor,
+  type TurnAgent,
+  whyNotSubagent,
+} from "../lib/turn-agent";
+import {
+  type Files,
+  isMissingFile,
+  nobodyToAsk,
+  whyMissing,
+} from "../lib/watched-files";
 import { useTrustQuestion } from "./use-trust-question";
 
 /** A file is gone for a moment while git or an editor writes it again. */
@@ -86,38 +103,91 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
   }, [isMissing]);
 
   /**
-   * Who the next message is for, once the user has said yes to its file. Null
-   * if they didn't or the file can't be used; then nothing may be sent. For a
-   * Mode there is nothing to wait for.
+   * Who the next message is for, once the user has said yes to its file, and
+   * to that of each subagent that `text` names with an @. Null if they didn't
+   * or a file can't be used; then nothing may be sent. For a Mode and a text
+   * without an @ there is nothing to wait for.
    *
    * `named` is selected first, as a slash command can ask for an agent.
-   * `earlier` is one that was taken already, and counts if it is still the
-   * selected one.
+   * `earlier` is one that was taken already for this text, and counts if it is
+   * still the selected one.
    */
   function take({
+    text,
     named = null,
     earlier = null,
   }: {
+    text: string;
     named?: string | null;
     earlier?: TurnAgent | null;
-  } = {}): TurnAgent | Promise<TurnAgent | null> {
+  }): TurnAgent | Promise<TurnAgent | null> {
     const mode = modeRegistry.find(({ name }) => name === named);
     if (mode !== undefined) {
       select({ mode: mode.name, name: null });
     }
     const current = choiceRef.current;
     const name = mode === undefined ? (named ?? current.name) : null;
-    if (name === null) {
-      return { mode: current.mode, trusted: null };
-    }
-    if (earlier !== null && definitionOf(earlier)?.name === name) {
+    if (
+      earlier !== null &&
+      (definitionOf(earlier)?.name ?? null) === name &&
+      (name !== null || earlier.mode === current.mode)
+    ) {
       return earlier;
     }
-    return takeFile(name);
+    const mentions = mentionedNames(text);
+    const files = agentFiles.current();
+    return name === null && mentions.length === 0 && files.isRead
+      ? withSubagents({ mode: current.mode, trusted: null }, files.items, [])
+      : takeFiles({ mode: current.mode, name }, mentions);
   }
 
-  async function takeFile(name: string): Promise<TurnAgent | null> {
+  /**
+   * All from one read: what the user is asked about is what is used. `mode` and
+   * `name` are as they were at the Enter: the user can press Tab meanwhile.
+   */
+  async function takeFiles(
+    { mode, name }: AgentChoice,
+    mentions: readonly string[],
+  ): Promise<TurnAgent | null> {
     const files = await agentFiles.refresh();
+    const main =
+      name === null ? { mode, trusted: null } : await takeMain(name, files);
+    if (main === null) {
+      return null;
+    }
+    const mentioned: TrustedAgent[] = [];
+    for (const mention of mentions) {
+      const agent = files.items.find(isNamed(mention));
+      if (agent === undefined && !isMissingFile(mention, files)) {
+        // Just a word with an @, or one of newcode's own.
+        continue;
+      }
+      const trusted =
+        agent === undefined
+          ? refuse(mention, whyMissing(mention, files))
+          : await takeSubagent(agent, main);
+      if (trusted === null) {
+        return null;
+      }
+      mentioned.push(trusted);
+    }
+    return withSubagents(main, files.items, mentioned);
+  }
+
+  async function takeSubagent(agent: LoadedAgent, main: MainAgent) {
+    const why = whyNotSubagent(agent, main);
+    return why === null ? allow(agent) : refuse(agent.definition.name, why);
+  }
+
+  function refuse(name: string, why: string): null {
+    toast.error(`@${name} can't be started`, {
+      description: why,
+      duration: 9000,
+    });
+    return null;
+  }
+
+  async function takeMain(name: string, files: Files<LoadedAgent>) {
     const agent = files.items.find(isNamed(name));
     if (agent === undefined) {
       const why = whyMissing(name, files);
@@ -133,18 +203,29 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
     }
     if (!isMain(agent)) {
       toast.error(`${name} is only a subagent`, {
-        description: `${agent.path} says "use: subagent", so you can't work with it yourself.`,
+        description: `${agent.path} says "use: subagent", so you can't work with it yourself. Write @${name} in a message to have it started.`,
         duration: 9000,
       });
       return null;
     }
+    const trusted = await allow(agent);
+    if (trusted === null) {
+      return null;
+    }
+    const mode = baseModeOf(agent.definition.tools);
+    select({ mode, name });
+    return { mode, trusted };
+  }
+
+  /** Asks about a file where it has to. Null: it can't be used. */
+  async function allow(agent: LoadedAgent): Promise<TrustedAgent | null> {
     const allowed = await allowFile<LoadedAgent>(agent, {
       digests: trustedDigests(agent.path),
       ask,
     });
     if (!allowed.ok) {
       if (allowed.reason === "nobody_to_ask") {
-        toast.error(`The agent ${name} can't be used`, {
+        toast.error(`The agent ${agent.definition.name} can't be used`, {
           description: nobodyToAsk(agent.path),
           duration: 9000,
         });
@@ -155,9 +236,7 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
       trustFile(agent, allowed.answer);
       void agentFiles.refresh();
     }
-    const mode = baseModeOf(agent.definition.tools);
-    select({ mode, name });
-    return { mode, trusted: allowed.trusted };
+    return allowed.trusted;
   }
 
   /** On Tab: the Modes, then the agents that aren't only subagents. */
@@ -180,6 +259,7 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
       title: "Agents",
       content: createElement(AgentsDialog, {
         active: choiceRef.current,
+        modelId: usersModelId,
         onSelect: (next: AgentChoice) => {
           closeDialog();
           select(next);
@@ -197,6 +277,16 @@ export function useAgents(initial: AgentChoice, usersModelId: CodingModelId) {
     take,
   };
 }
+
+/** With the files that the user has said yes to already, unasked. */
+const withSubagents = (
+  main: MainAgent,
+  files: readonly LoadedAgent[],
+  mentioned: readonly TrustedAgent[],
+): TurnAgent => ({
+  ...main,
+  subagents: subagentsFor(main, trustedOnly(files, trustedDigests), mentioned),
+});
 
 const isNamed =
   (name: string | null) =>

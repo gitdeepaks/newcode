@@ -102,15 +102,22 @@ export {
   MIN_REPLY_TOKENS,
 } from "./reply-limit";
 export {
-  getSubagentConfig,
   SUBAGENT_LIMITS,
   type SubagentName,
-  subagentModelId,
   subagentNames,
   subagentSchema,
-  subagentsIn,
-  subagentTools,
 } from "./subagents/registry";
+export {
+  type ListedSubagent,
+  listedSubagentsSchema,
+  MAX_LISTED_SUBAGENTS,
+  type Subagent,
+  type SubagentTraits,
+  startableSubagentSchema,
+  subagentTraits,
+  toModelText,
+  whyNotStartable,
+} from "./subagents/subagent";
 export { withoutShownFiles } from "./tools/assert-seen";
 export {
   allCodingTools,

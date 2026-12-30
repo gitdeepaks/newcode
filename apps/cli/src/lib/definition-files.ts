@@ -1,5 +1,6 @@
 import { loadAgents, loadCommands } from "newcode-ai/client";
 import { getConfigRoot } from "./config-paths";
+import { rememberAgents } from "./known-agents";
 import { builtInNames } from "./prompt-commands";
 import { createWatchedFiles } from "./watched-files";
 import { workspaceRoot } from "./workspace-root";
@@ -27,6 +28,7 @@ export const agentFiles = createWatchedFiles({
       userDir: getConfigRoot(),
       workspaceRoot,
     });
+    rememberAgents(agents.map(({ definition }) => definition.name));
     return { items: agents, ...rest };
   },
   nameOf: ({ definition }) => definition.name,

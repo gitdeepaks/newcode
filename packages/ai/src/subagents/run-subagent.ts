@@ -12,7 +12,7 @@ import { type ChatError, parseChatError } from "../chat-error";
 import { messageMetadataSchema } from "../message-metadata";
 import type { ToolCallWatch } from "../tools/definition";
 import type { TaskOutcome, TaskOutput } from "../tools/specs";
-import { SUBAGENT_LIMITS, type SubagentName } from "./registry";
+import { SUBAGENT_LIMITS } from "./registry";
 
 type Ending = { outcome: TaskOutcome; reason?: string };
 
@@ -33,7 +33,8 @@ export async function runSubagent({
   onRequest,
   onProgress = () => {},
 }: {
-  agent: SubagentName;
+  /** Its name. */
+  agent: string;
   /** The child session. */
   sessionId: string;
   prompt: string;

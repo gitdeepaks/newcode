@@ -134,11 +134,12 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   async function runCommand(run: CommandRun) {
     // From the home screen, another agent can have been selected since.
-    const agent = await agents.take({ earlier: run.agent });
+    const agent = await agents.take({ text: run.typed, earlier: run.agent });
     if (agent === null) {
       return {
         isStopped: false,
-        message: "It has no agent to run it. Select one with Tab.",
+        message:
+          "The selected agent, or one that you named, can't be used for it.",
       };
     }
     suggestions.expect();
@@ -172,7 +173,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   async function submitFromRoute(prompt: string) {
     const earlier = pendingAgent.take(routeState.agentTicket);
-    const taken = agents.take({ earlier });
+    const taken = agents.take({ text: prompt, earlier });
     // At once where it can be: until then the user can type here.
     const agent = taken instanceof Promise ? await taken : taken;
     if (agent === null) {

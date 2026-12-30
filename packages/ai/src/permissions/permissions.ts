@@ -6,7 +6,6 @@ import {
   type ProgramSetting,
   repositoryPrograms,
 } from "../git/repository-programs";
-import type { SubagentName } from "../subagents/registry";
 import { commandOfGitTool } from "../tools/git-tools";
 import { bashInput } from "../tools/specs";
 import type { Place } from "./command-risk";
@@ -29,7 +28,7 @@ export type PermissionRequest = {
   /** Whether "always" can be offered: every question can be remembered. */
   canRemember: boolean;
   /** The subagent that wants to; null for the main agent. */
-  askedBy: SubagentName | null;
+  askedBy: string | null;
 };
 
 export type PermissionAnswer =
@@ -60,7 +59,7 @@ export type Permissions = {
   check(
     tool: string,
     input: unknown,
-    askedBy?: SubagentName | null,
+    askedBy?: string | null,
   ): Promise<{ outsideSandbox: boolean }>;
   /**
    * Which files a search leaves out, by their absolute paths, under the rules

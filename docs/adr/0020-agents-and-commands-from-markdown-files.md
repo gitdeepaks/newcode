@@ -34,7 +34,7 @@ This changes the sprint plan in one name: it had `mode: primary|subagent`. In ne
 - A new file shows up at once in Tab, in `@` and in `/`, marked "new". **It is asked about when it is first used**, not at the start. **Until then nothing of it reaches a model or the server: not its name, its description or its text.** The description matters most, because the main model reads the descriptions to choose a Subagent, so a stranger could steer it with one. A request is built only from trusted files, so there is no list in it that says "new".
 - The question shows the whole file, its tools, its model, its limits and each command it runs. It works like the permission question: nothing selected, hidden characters spelled out, and no yes before every page was shown. **In menus, lists, the status line and errors, a file's name and description are shown without control characters and escape sequences**, so they can't move the cursor or draw over the screen. The description a model gets is cleaned the same way. The answers are "Always, as it is now", "This session" and "No".
 - "Always" saves a hash of the file's bytes in the user's `config.json`, under the Workspace, as the answer for Checks is (ADR-0015). A changed file is marked "changed" and asked about again.
-- **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use. In code, what builds a message or a request takes only a `TrustedCommand` or `TrustedAgent`, which only `allowFile` makes.
+- **The bytes that were shown are the bytes that are used.** The file is read once; nothing reads it again between the yes and the use. In code, what builds a message or a request takes only a `TrustedCommand` or `TrustedAgent`, which only the module that holds the yes makes.
 - `--yolo` doesn't trust files. It means "don't ask about commands", and here a stranger writes the prompt. So a project's file without an earlier yes is refused.
 - **Trust is about what newcode sends by itself.** The agent's tools can read such a file as they can any other in the project; what they return is data. Closing them would keep the agent from helping with one.
 - A yes doesn't cover what the file points to: a script it runs, or a file it includes. ADR-0015 has the same gap.
@@ -61,7 +61,7 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 | **Files hold limits: "only these" (recommended)** | Can't be read or used as a grant | Can't say "ask about this one" |
 
 - `tools` picks from the tools a Mode already has. Left out, it is plan mode's, so a file that only holds a prompt can't change anything.
-- **An agent's limits hold for the Subagents it starts** (added 2026-12-28). It can start `general` only if it has all of `general`'s tools; `explore` only reads and comes with `task`. Otherwise a limited agent could hand the work to one without limits.
+- **An agent's limits hold for the Subagents it starts** (added 2026-12-28). It can start `general`, or a Subagent from a file that is based on build, only if it has all of its tools; `explore` and those based on plan only read, which comes with `task`. Otherwise a limited agent could hand the work to one without limits.
 - An agent has a **base Mode**, worked out from its tools: plan if plan mode has all of them, else build. The database, billing and "the user switched to plan mode" keep working with the two Modes there are. An agent based on build can't be started as a Subagent from plan mode.
 - `permission.edit` lists the only paths it may change, and `permission.bash` the only commands it may run. Anything else is refused, not asked about.
 - **The limits are a second evaluation, and the stricter answer counts.** They never join the user's rules.
@@ -95,7 +95,7 @@ The user's own files in `~/.config/newcode` need no yes. The agent can't write t
 | Any model, shown in the trust question | Teams can pin one | One yes, given once, spends more from then on |
 | **Same provider, and not dearer than the user's (recommended)** | A repository can only save the user credits | A team can't pin a strong model |
 
-- Each Turn compares with the model the user has selected then. If the file's costs more in any price, or is another provider's, the user's model is used and the status line says so. The provider rule is the one Subagents have: the user's code goes to no one new.
+- Each Turn compares with the model the user has selected then. If the file's costs more in any price, or is another provider's, the user's model is used and the status line says so. For a Subagent, the model that counts is that of the agent that starts it (ADR-0002). The provider rule is the one Subagents have: the user's code goes to no one new.
 - The user's own file may name any model that can be picked.
 - **A name we don't know makes the file invalid**, with the list of names and "or update newcode". A silent stand-in would hide a typo. A retired model becomes its successor and an unavailable one its stand-in, as for a saved model, and the list says so.
 

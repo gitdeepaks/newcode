@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { subagentSchema } from "../subagents/registry";
 import {
   APPLY_PATCH_DESCRIPTION,
   describeAnswer,
@@ -603,8 +602,13 @@ export type QuestionOutput = z.infer<typeof questionOutput>;
 
 // task -----------------------------------------------------------------------
 
+/**
+ * Any name for the agent: a stored call can name one that a newer newcode or
+ * a file had, which mustn't keep the Session from opening. What a model may
+ * name is in the tool it is given (`taskTool`).
+ */
 export const taskInput = z.object({
-  agent: subagentSchema,
+  agent: z.string(),
   description: z
     .string()
     .min(1)
@@ -617,12 +621,6 @@ export const taskInput = z.object({
     ),
 });
 
-/**
- * A call as it is in a stored conversation: the subagent can be one that a
- * newer newcode or a file had, which mustn't keep the Session from opening.
- */
-export const storedTaskInput = taskInput.extend({ agent: z.string() });
-
 /** How a subagent ended, as newcode saw it: never read from its text. */
 export const taskOutcomeSchema = z.enum([
   "completed",
@@ -634,7 +632,7 @@ export const taskOutcomeSchema = z.enum([
 ]);
 
 export const taskOutput = z.object({
-  /** Any name, as in {@link storedTaskInput}. */
+  /** Any name, as in {@link taskInput}. */
   agent: z.string(),
   outcome: taskOutcomeSchema,
   /** What went wrong, for `failed`. */

@@ -13,7 +13,7 @@ A **Session** made from a copy of another's **Messages**, up to the reply to one
 _Avoid_: branch, clone, duplicate, child session
 
 **Subagent**:
-An agent that the agent hands a piece of work to, with a prompt of its own and fewer **Tools**: `explore` only reads, `general` can also change the **Workspace**. It sees the **Project Context** but not the conversation, and only its final text and how it ended come back.
+An agent that the agent hands a piece of work to, with a prompt of its own and fewer **Tools**: `explore` only reads, `general` can also change the **Workspace**, and the user can add others with an **Agent File**. It sees the **Project Context** but not the conversation, and only its final text and how it ended come back.
 _Avoid_: worker, background agent, task (that is the **Tool**)
 
 **Child Session**:

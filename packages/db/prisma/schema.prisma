@@ -37,6 +37,9 @@ model Session {
   agent        String?
   agentModel   String?
   parentTurnId String?
+  /// The Agent File it was made from, whole, if it isn't one of newcode's own
+  /// subagents. Set once, with the three above.
+  agentDefinition Json?
 
   messages Message[]
   events   SessionEvent[]

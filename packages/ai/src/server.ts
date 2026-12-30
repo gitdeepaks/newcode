@@ -39,11 +39,12 @@ import {
   MIN_CONTINUED_REPLY_TOKENS,
 } from "./reply-limit";
 import {
-  getSubagentConfig,
-  type SubagentName,
-  subagentTools,
-} from "./subagents/registry";
+  type ListedSubagent,
+  type Subagent,
+  subagentTraits,
+} from "./subagents/subagent";
 import { pickCodingTools, type storedCodingTools } from "./tools/registry";
+import { taskTool } from "./tools/task-tool";
 import { addUsage, NO_USAGE, type TokenUsage, toTokenUsage } from "./usage";
 
 export { checksMessage } from "./checks/note";
@@ -125,7 +126,9 @@ export type CodingAgentOptions = {
    * instructions and how long a reply can get. In its last request it has no
    * tools left to call, and must write its report.
    */
-  subagent?: { name: SubagentName; isLastRequest: boolean } | null;
+  subagent?: { agent: Subagent; isLastRequest: boolean } | null;
+  /** Those from files that the model may start with `task`. */
+  subagents?: readonly ListedSubagent[];
   /**
    * The agent from a file to be, instead of one of the modes: it decides the
    * tools and the instructions. `mode` is its Base Mode.
@@ -146,8 +149,14 @@ export function createCodingAgent(
   options: CodingAgentOptions = {},
 ) {
   const modelConfig = getCodingModel(modelId);
-  const { subagent = null, agent = null, runsSubagents = false } = options;
+  const {
+    subagent = null,
+    agent = null,
+    runsSubagents = false,
+    subagents = [],
+  } = options;
   const isLastRequest = subagent?.isLastRequest === true;
+  const traits = subagent === null ? null : subagentTraits(subagent.agent);
 
   const instructions = getSystemInstructions({
     mode,
@@ -155,19 +164,22 @@ export function createCodingAgent(
     projectContext: options.projectContext ?? null,
     runsChecks: options.runsChecks ?? false,
     runsSubagents,
-    subagent: subagent === null ? null : subagent.name,
+    subagent: subagent === null ? null : subagent.agent,
     agent,
   });
-  const tools =
+  const mainTools =
     agent === null
       ? toolsFor(mode, modelConfig, { runsSubagents })
       : agentTools(agent.definition, modelConfig, { runsSubagents });
+  const tools = pickCodingTools(
+    traits === null ? mainTools : traits.toolsFor(modelConfig),
+  );
   const { promptCache } = modelConfig.capabilities;
   const maxOutputTokens =
     options.maxOutputTokens ??
-    (subagent === null
+    (traits === null
       ? modelConfig.limits.maxOutputTokens
-      : getSubagentConfig(subagent.name).maxReplyTokens);
+      : traits.maxReplyTokens);
   const { spendLimit } = options;
 
   /** What the next call may write, given what the ones before it used. */
@@ -229,9 +241,10 @@ export function createCodingAgent(
       };
     },
     // Still declared for the last request: the history has calls of them.
-    tools: pickCodingTools(
-      subagent === null ? tools : subagentTools(subagent.name, modelConfig),
-    ),
+    tools:
+      tools.task === undefined
+        ? tools
+        : { ...tools, task: taskTool(subagents) },
     ...(isLastRequest ? { toolChoice: "none" } : {}),
     // The loop goes on by itself only after a tool call with invalid input.
     // One cut off by the output limit is that too, with OpenAI: trying again

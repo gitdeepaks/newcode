@@ -47,6 +47,7 @@ export {
   type TrustAnswer,
   type TrustedAgent,
   type TrustedCommand,
+  trustedOnly,
   trustOf,
 } from "./definitions/trust";
 export {

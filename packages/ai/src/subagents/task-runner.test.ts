@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { isToolUIPart, type UIMessage } from "ai";
 import { type Checkpoints, openCheckpoints } from "../checkpoints/checkpoints";
-import type { AgentDefinition } from "../definitions/agent-definition";
+import type {
+  AgentDefinition,
+  CustomAgent,
+} from "../definitions/agent-definition";
 import { createFileReads } from "../edits/file-reads";
 import { getModeConfig, type Mode } from "../modes";
 import {
@@ -21,7 +24,6 @@ import {
   text,
 } from "../testing/fake-chat";
 import { createGuardedRunTool } from "../tools/run-tool";
-import type { SubagentName } from "./registry";
 import { createTaskRunner } from "./task-runner";
 
 // On a real folder, with the parent's real `/undo` record and permissions.
@@ -82,9 +84,10 @@ const parentTool = () =>
 
 /** Runs one subagent, and gives the results its tools had. */
 async function runTask(
-  agent: SubagentName,
+  agent: string,
   script: ChatReply[],
   parentAgent: AgentDefinition | null = null,
+  subagents: CustomAgent[] = [],
 ) {
   const started: unknown[] = [];
   let conversation: readonly UIMessage[] = [];
@@ -94,6 +97,7 @@ async function runTask(
       mode,
       modelId: "claude-sonnet-5-5",
       agent: parentAgent,
+      subagents,
     }),
     startSession: async (child) => {
       started.push(child);
@@ -316,6 +320,130 @@ describe("started by an agent from a file", () => {
       reader,
     );
     expect(output.text).toBe("Found it");
+  });
+});
+
+describe("from an Agent File", () => {
+  const custom = (fields: Partial<AgentDefinition> = {}): CustomAgent => ({
+    kind: "custom",
+    source: "user",
+    definition: {
+      name: "fixer",
+      description: "Fixes",
+      use: "all",
+      tools: ["read_file", "write_file", "bash", "git_push", "task"],
+      model: null,
+      limits: {},
+      prompt: "Fix it.",
+      ...fields,
+    },
+  });
+  const done = [replies(text("Done"))];
+
+  test("it has its own tools and limits, and none that are its parent's", async () => {
+    const fixer = custom({ limits: { edit: ["docs/**"] } });
+    const { output, results, started } = await runTask(
+      "fixer",
+      [
+        replies([
+          call("c1", "write_file", { path: "docs/x.md", content: "x" }),
+          call("c2", "write_file", { path: "src/x.ts", content: "x" }),
+          call("c3", "grep", { pattern: "one" }),
+          call("c4", "git_push", {}),
+          call("c5", "task", {
+            agent: "explore",
+            description: "d",
+            prompt: "p",
+          }),
+        ]),
+        ...done,
+      ],
+      null,
+      [fixer],
+    );
+    expect(output).toMatchObject({ agent: "fixer", text: "Done" });
+    expect(output.files?.paths).toEqual(["docs/x.md"]);
+    // The server gets the whole of it, once.
+    expect(started).toEqual([
+      { agent: fixer, mode: "build", modelId: "claude-sonnet-5-5" },
+    ]);
+    expect(results[1]).toStartWith("Not run. This agent's file lets it");
+    for (const result of results.slice(2)) {
+      expect(result).toContain("is not available to this agent");
+    }
+    expect(await exists("src/x.ts")).toBe(false);
+  });
+
+  test("the limits of the agent that starts it hold too", async () => {
+    const { results } = await runTask(
+      "fixer",
+      [
+        replies([
+          call("c1", "write_file", { path: "docs/a.md", content: "x" }),
+          call("c2", "write_file", { path: "docs/adr/b.md", content: "x" }),
+          call("c3", "write_file", { path: "src/c.md", content: "x" }),
+        ]),
+        ...done,
+      ],
+      {
+        ...custom().definition,
+        name: "writer",
+        limits: { edit: ["docs/adr/**", "src/**"] },
+      },
+      [custom({ limits: { edit: ["docs/**"] } })],
+    );
+    expect(results[0]).toStartWith("Not run.");
+    expect(results[1]).toMatchObject({ created: true });
+    expect(results[2]).toStartWith("Not run.");
+  });
+
+  // Attack 10, and what the parent has no tools for.
+  test("it isn't started from where it could do more than its parent", async () => {
+    const reader = custom({ tools: ["read_file", "task"] }).definition;
+    await expect(runTask("fixer", done, reader, [custom()])).rejects.toThrow(
+      /^Not run\. .*has no write_file, bash, so it can't start fixer.*Use explore to search/,
+    );
+    mode = "plan";
+    await expect(runTask("fixer", done, null, [custom()])).rejects.toThrow(
+      "Not run. fixer isn't available in plan mode.",
+    );
+    mode = "build";
+    // Only some models have apply_patch, but it writes all the same.
+    const patcher = custom({ tools: ["read_file", "apply_patch"] });
+    for (const tools of [
+      ["read_file", "bash", "task"],
+      ["read_file", "edit_file", "task"],
+    ] as const) {
+      const parent = { ...reader, tools: [...tools] };
+      await expect(runTask("fixer", done, parent, [patcher])).rejects.toThrow(
+        /has no apply_patch, so it can't start fixer/,
+      );
+    }
+    const writes = custom({
+      tools: ["write_file", "edit_file", "delete_file", "task"],
+    }).definition;
+    const allowed = await runTask("fixer", [replies(text("Done"))], writes, [
+      custom({ tools: ["write_file", "apply_patch"] }),
+    ]);
+    expect(allowed.output.text).toBe("Done");
+    mode = "plan";
+    const looks = custom({ name: "looker", tools: ["read_file"] });
+    const { output } = await runTask("looker", done, reader, [looks]);
+    expect(output.text).toBe("Done");
+  });
+
+  test.each([
+    ["a name nobody listed", "stranger", custom()],
+    ["one that is only a main agent", "fixer", custom({ use: "main" })],
+    [
+      "one left without tools",
+      "fixer",
+      custom({ tools: ["task", "question"] }),
+    ],
+  ])("%s isn't started", async (_name, name, listed) => {
+    await expect(runTask(name, done, null, [listed])).rejects.toThrow(
+      /^Not run\./,
+    );
   });
 });
 

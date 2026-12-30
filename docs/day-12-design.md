@@ -182,6 +182,23 @@ A command that ends with an exit code other than 0 is no error: `grep` and `diff
 - A custom Subagent runs alone and has `general`'s limits, or `explore`'s if its base Mode is plan. It never gets `task`, `question`, `todo_write`, `git_commit` or `git_push`.
 - `createTestGate({ runTests })` gives `check(tool, input)`, called before permissions, and the runner for `run_tests`.
 
+**Built in PR 5**, where it says more than the above:
+
+- **`subagentTraits` (`subagents/subagent.ts`) makes a custom Subagent like one of newcode's own.** The server and the CLI ask it for the tools, the model, the limits and the Modes it can be started from.
+- **`trustedOnly(files, digestsAt)` is back**, for the list in `task`: the files that already have a yes, without a question.
+- **A Subagent's model is compared with that of the agent that starts it**, as ADR-0002 has it for `general`. So a project's file never raises the price of a Turn. `/agents` says when a file doesn't get the model it names.
+- **The list is from the last look, at most a second old.** Waiting for a new read would hold up each message. Only a text with a yes is in it, so a change in that second counts one message later. An `@name` and a selected agent are read again.
+- **`@explore` and `@general` aren't in the `@` menu**, and a file with a name of newcode's own doesn't get in their way.
+- **A deleted Session loses its saved agent too**, like its Messages.
+- **The server of PR 4 drops `subagents` without a word**, so the CLI is released after PR 5's server is live.
+- **The chat body has `subagents`**, a name and a description each, and nothing else of the files. The whole file goes to the server once, when the Child Session is made.
+- **An agent from a file starts no Subagent with a tool that it lacks itself** (ADR-0020 §2). Two exceptions: a Subagent based on plan, which only reads, and `apply_patch` for an agent that has `write_file`, `edit_file` and `delete_file`. Both agents' limits hold.
+- **An agent isn't told of itself as a Subagent**, or its model could hand all of the work to a second one. It works if the user writes its `@name`.
+- **A yes from before PR 5 counts for this too.** It is for the same text, and the release notes say what is new.
+- **`@name` in a message asks about the file first**, and also counts in what is typed after a slash command. If the file can't be used, or can't be started by the selected agent, nothing is sent and the text stays. An `@name` in the text of a Command File asks nothing: it works if the user said yes to that agent before.
+- **More than 20:** those that the message names, then the others by the order they are listed in.
+- **A Session whose saved agent the server can't read** opens to read only, like one with an unknown Subagent.
+
 ## 4. What a hostile repository could try
 
 | # | Attack | What stops it | Test |

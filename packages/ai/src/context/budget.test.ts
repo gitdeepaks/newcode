@@ -118,4 +118,18 @@ describe("billableContextTokens", () => {
       expect(extra).toBeLessThan(1_850);
     }
   });
+
+  test("counts the subagents that `task` lists", () => {
+    const subagents = Array.from({ length: 20 }, (_, index) => ({
+      name: `agent-${index}`,
+      description: "x".repeat(200),
+    }));
+    const history = { contextTokens: 10_000, reportedTokens: 10_000 };
+    const extra =
+      billableContextTokens({ ...history, subagents }, SONNET) -
+      billableContextTokens(history, SONNET);
+    // 4,000 characters of descriptions, at up to 1.7 / 4 tokens each.
+    expect(extra).toBeGreaterThanOrEqual(1_700);
+    expect(extra).toBeLessThan(2_300);
+  });
 });

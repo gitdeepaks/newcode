@@ -6,7 +6,7 @@ import {
   checksSchema,
   isEmptyMessage,
   modeSchema,
-  subagentSchema,
+  startableSubagentSchema,
   withCallsAnswered,
 } from "newcode-ai";
 import { z } from "zod";
@@ -45,7 +45,8 @@ const forkRequestSchema = z.object({
   upToMessageId: z.string().min(1).optional(),
 });
 const subagentRequestSchema = z.object({
-  agent: subagentSchema,
+  /** A name of newcode's own, or a whole Agent File. */
+  agent: startableSubagentSchema,
   /** The parent's turn: the id of the user message that started it. */
   turnId: z.string().min(1),
   mode: modeSchema,

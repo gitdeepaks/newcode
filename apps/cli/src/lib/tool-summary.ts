@@ -31,15 +31,15 @@ import {
   questionOutput,
   readFileInput,
   readFileOutput,
-  storedTaskInput,
-  subagentSchema,
   type TaskOutcome,
+  taskInput,
   taskOutput,
   todoWriteOutput,
   withoutShownFiles,
   writeFileInput,
   writeFileOutput,
 } from "newcode-ai";
+import { isKnownAgent } from "./known-agents";
 import { oneLine } from "./one-line";
 
 type ToolSummaryState = "input-available" | "output-available" | "output-error";
@@ -175,7 +175,7 @@ function formatToolAction(name: string, input: unknown) {
         : "asking you";
     }
     case "task": {
-      const parsed = storedTaskInput.safeParse(input);
+      const parsed = taskInput.safeParse(input);
       return parsed.success
         ? `${subagentLabel(parsed.data.agent)}: ${truncateCommand(oneLine(parsed.data.description))}`
         : "starting a subagent";
@@ -342,9 +342,7 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
 
 /** A stored call can name one that a newer newcode or a file had. */
 export const subagentLabel = (agent: string): string =>
-  subagentSchema.safeParse(agent).success
-    ? agent
-    : `unknown subagent "${oneLine(agent, 40)}"`;
+  isKnownAgent(agent) ? agent : `unknown subagent "${oneLine(agent, 40)}"`;
 
 /** How a subagent ended, for the user. */
 function describeOutcome(outcome: TaskOutcome, reason: string | undefined) {

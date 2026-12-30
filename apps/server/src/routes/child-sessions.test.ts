@@ -191,6 +191,100 @@ describe("starting a subagent", () => {
   });
 });
 
+describe("a subagent from a file", () => {
+  const reviewer = (fields: object = {}, source = "user") => ({
+    kind: "custom",
+    source,
+    definition: {
+      name: "reviewer",
+      description: "Finds bugs",
+      use: "all",
+      tools: ["read_file", "grep"],
+      model: null,
+      limits: {},
+      prompt: "Look for races.",
+      ...fields,
+    },
+  });
+  const stored = (id: string) =>
+    prisma.session.findUniqueOrThrow({ where: { id } });
+
+  test("its file is kept with its session, and goes when that is deleted", async () => {
+    const id = await startedId({ agent: reviewer(), mode: "plan" });
+    expect(await stored(id)).toMatchObject({
+      agent: "reviewer",
+      agentModel: "claude-opus-5-5",
+      agentDefinition: reviewer(),
+      parentTurnId: "u1",
+    });
+    expect((await stored(await startedId())).agentDefinition).toBeNull();
+    expect(
+      await (await request(`/sessions/${id}/messages`, "GET")).json(),
+    ).toMatchObject({ subagent: { agent: "reviewer", parentId: "parent" } });
+
+    await request("/sessions/parent", "DELETE");
+    expect((await stored(id)).agentDefinition).toBeNull();
+  });
+
+  test("a project's can't name a dearer model or another provider's", async () => {
+    const cheap = { modelId: "claude-haiku-5-5" };
+    for (const model of ["claude-opus-5-5", "gpt-6-luna"]) {
+      const theirs = reviewer({ model }, "project");
+      const id = await startedId({ agent: theirs, ...cheap });
+      expect((await stored(id)).agentModel).toBe("claude-haiku-5-5");
+    }
+    const own = await startedId({
+      agent: reviewer({ model: "claude-opus-5-5" }),
+      ...cheap,
+    });
+    expect((await stored(own)).agentModel).toBe("claude-opus-5-5");
+  });
+
+  // Attack 10: only the server sees which tools an agent really has.
+  test("one that can change things isn't started from plan", async () => {
+    const fixer = reviewer({ name: "fixer", tools: ["edit_file"] });
+    expect(
+      await refusalOf(await start({ agent: fixer, mode: "plan" })),
+    ).toEqual({
+      status: 409,
+      message: "fixer isn't available in plan mode. Use explore.",
+    });
+    expect((await start({ agent: fixer })).status).toBe(201);
+  });
+
+  test.each([
+    ["is only a main agent", { use: "main" }, 409],
+    ["has no tool a subagent may have", { tools: ["task", "git_push"] }, 409],
+    ["has a prompt that is too long", { prompt: "x".repeat(12_001) }, 400],
+    ["has a tool there isn't", { tools: ["sudo"] }, 400],
+    ["asks for a permission", { allow: ["*"] }, 400],
+    ["has the name of newcode's own", { name: "general" }, 400],
+    ["can't be stored", { limits: { edit: ["docs/\0**"] } }, 400],
+  ])("one that %s isn't started", async (_name, fields, status) => {
+    expect((await start({ agent: reviewer(fields) })).status).toBe(status);
+    expect(await children()).toBe(0);
+  });
+
+  test("one whose file this server can't read any more opens to read only", async () => {
+    const id = await startedId({ agent: reviewer() });
+    await prisma.session.update({
+      where: { id },
+      data: { agentDefinition: reviewer({ tools: ["retired_tool"] }) },
+    });
+    expect((await request(`/sessions/${id}/messages`, "GET")).status).toBe(200);
+    const refused = await request(`/chat/${id}`, "POST", {
+      body: {
+        messages: [
+          { id: "m1", role: "user", parts: [{ type: "text", text: "Go" }] },
+        ],
+        mode: "build",
+        modelId: "claude-haiku-5-5",
+      },
+    });
+    expect(refused.status).toBe(409);
+  });
+});
+
 describe("a child session", () => {
   test("isn't listed, and is opened to read, with who it is", async () => {
     const child = await startedId();

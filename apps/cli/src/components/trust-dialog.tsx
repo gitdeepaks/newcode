@@ -74,6 +74,13 @@ function describeCommand({ template, agent }: LoadedCommand): string[] {
   ];
 }
 
+/** Whose model it uses, or is compared with, by what it is for. */
+const WHOSE_MODEL = {
+  main: "yours",
+  subagent: "that of the agent that starts it",
+  all: "yours, or that of the agent that starts it",
+} as const;
+
 /** As newcode reads it: of two fields with one name, only the last counts. */
 function describeAgent({ definition, notes }: LoadedAgent): string[] {
   const { tools, model, limits, use } = definition;
@@ -84,7 +91,7 @@ function describeAgent({ definition, notes }: LoadedAgent): string[] {
   return [
     "As newcode understands it:",
     `Tools: ${tools.join(", ")}`,
-    `Model: ${model === null ? "yours" : `${getCodingModel(model).label}, if your model is of the same provider and costs no less`}`,
+    `Model: ${model === null ? WHOSE_MODEL[use] : `${getCodingModel(model).label}, if ${WHOSE_MODEL[use]} is of the same provider and costs no less`}`,
     ...notes,
     ...(use === "all" ? [] : [`Use: only as a ${use} agent`]),
     ...(canChange
@@ -233,7 +240,7 @@ export function TrustDialog({
         )}
         <text fg={theme.warn} wrapMode="word" flexShrink={0}>
           {"definition" in file
-            ? "This file came with the project. Its text would tell the agent how to work, in each Turn that you select it for."
+            ? "This file came with the project. Its text would tell an agent how to work, when you select it or another agent starts it."
             : "This file came with the project. Its text would be sent as your message, with what is then in each @file it names."}
         </text>
         <box flexDirection="column" flexShrink={0}>
