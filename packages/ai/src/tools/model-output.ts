@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { nameFiles } from "../checkpoints/undo-note";
 import { numberLines } from "../edits/line-numbers";
 import { getSubagentConfig, subagentSchema } from "../subagents/registry";
@@ -44,6 +45,13 @@ Example:
 *** End Patch
 
 Paths are relative to the workspace root, never absolute. Read a file before updating, moving or deleting it in this session: a file you haven't read, or that changed since, is refused. Small differences in whitespace and indentation are tolerated. Nothing is changed unless every section applies.`;
+
+const warned = z.object({ repeatWarning: z.string() });
+
+/** What `createRepeatedCalls` added to a tool's output, if it did. */
+export function repeatWarningOf(output: unknown): string | null {
+  return warned.safeParse(output).data?.repeatWarning ?? null;
+}
 
 export function describeRead(output: ReadFileOutput): string {
   const { content, totalLines, truncated, startLine, lineCut } = output;

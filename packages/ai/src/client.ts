@@ -90,6 +90,7 @@ export { bash } from "./tools/bash";
 export type { ToolCallWatch } from "./tools/definition";
 export { applyPatch, editFile, multiEdit } from "./tools/edit-tools";
 export type { AskUser } from "./tools/question";
+export { createRepeatedCalls } from "./tools/repeated-calls";
 export {
   createGuardedRunTool,
   createRunTool,

@@ -10,6 +10,7 @@ import type { ToolCallWatch, ToolOutput } from "./definition";
 import { withDiagnostics } from "./diagnostics-tool";
 import type { AskUser } from "./question";
 import { getCodingToolHandlersForMode } from "./registry";
+import type { RepeatedCalls } from "./repeated-calls";
 import { isToolName, type ToolName, type toolSpecs } from "./specs";
 import type { RunTask } from "./task";
 
@@ -121,18 +122,24 @@ export function createRunTool({
 
 /**
  * Runs the agent's tool calls: asks for permission, records what the tool
- * changes for `/undo`, then looks for type errors in it. The only way to run
- * one for the agent, so that none goes around these. A command leaves the
- * sandbox only where the permissions say so.
+ * changes for `/undo`, looks for type errors in it, and tells the model when it
+ * repeats itself. The only way to run one for the agent, so that none goes
+ * around these. A command leaves the sandbox only where the permissions say so.
  */
 export function createGuardedRunTool({
   checkpoints,
   permissions,
+  repeatedCalls,
   askedBy = null,
   ...rest
 }: Omit<Parameters<typeof createRunTool>[0], "searchFilter"> & {
   checkpoints: Pick<Checkpoints, "record">;
   permissions: Permissions;
+  /**
+   * Counts the calls of one agent, over all of its Turn's requests. Null for
+   * commands that aren't an agent's, such as those in a slash command.
+   */
+  repeatedCalls: RepeatedCalls | null;
   /** The subagent the calls are from, for the user to see who asks. */
   askedBy?: string | null;
 }): (name: string, input: unknown, watch?: ToolCallWatch) => Promise<unknown> {
@@ -148,7 +155,11 @@ export function createGuardedRunTool({
     options.mode,
   ).allowedTools.filter((tool) => tools === undefined || tools.includes(tool));
 
-  return async function runGuarded(name, input, watch = {}) {
+  async function runGuarded(
+    name: string,
+    input: unknown,
+    watch: ToolCallWatch,
+  ): Promise<unknown> {
     // A tool this mode lacks is refused by itself; there is nothing to ask.
     // Before recording: what the user saves while deciding is theirs.
     const { outsideSandbox } = allowedTools.includes(name)
@@ -174,5 +185,12 @@ export function createGuardedRunTool({
       input,
       output,
     );
+  }
+
+  return async function runCounted(name, input, watch = {}) {
+    const run = () => runGuarded(name, input, watch);
+    return repeatedCalls === null
+      ? run()
+      : repeatedCalls.watch(name, input, run);
   };
 }

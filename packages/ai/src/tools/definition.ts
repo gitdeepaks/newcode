@@ -4,6 +4,7 @@ import type { Diagnostics } from "../diagnostics/diagnostics";
 import type { FileReads } from "../edits/file-reads";
 import type { Sandbox } from "../sandbox/sandbox";
 import type { BackgroundCommands } from "./background-commands";
+import { repeatWarningOf } from "./model-output";
 import type { AskUser } from "./question";
 import type { RunTask } from "./task";
 
@@ -133,9 +134,16 @@ export function modelOutputFor(
   output: unknown,
 ): { type: "text"; value: string } | { type: "json"; value: Json } {
   const parsed = spec.outputSchema.safeParse(output);
-  return spec.toModelOutput !== undefined && parsed.success
-    ? { type: "text", value: spec.toModelOutput(parsed.data) }
-    : jsonOutput(output);
+  if (spec.toModelOutput === undefined || !parsed.success) {
+    // With the warning, if there is one: it is a field like the others.
+    return jsonOutput(output);
+  }
+  const text = spec.toModelOutput(parsed.data);
+  const warning = repeatWarningOf(output);
+  return {
+    type: "text",
+    value: warning === null ? text : `${text}\n\n${warning}`,
+  };
 }
 
 export function jsonOutput(output: unknown): { type: "json"; value: Json } {

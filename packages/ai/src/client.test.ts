@@ -1024,6 +1024,7 @@ describe("the calls of one step", () => {
       mode: "build",
       sandbox: { isOn: false, reason: "tests" },
       reads,
+      repeatedCalls: null,
       schedule: createCallSchedule(),
       checkpoints: { record: (_tool, _input, run) => run() },
       permissions: {

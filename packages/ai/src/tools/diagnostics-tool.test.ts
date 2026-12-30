@@ -29,6 +29,7 @@ function guarded(check: () => DiagnosticsResult | Promise<DiagnosticsResult>) {
     mode: "build",
     sandbox: { isOn: false, reason: "tests" },
     reads: createFileReads(),
+    repeatedCalls: null,
     checkpoints: {
       async record(name, _input, run) {
         const output = await run();

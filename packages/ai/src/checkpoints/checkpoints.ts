@@ -1064,6 +1064,21 @@ export function openCheckpoints({
     },
 
     /**
+     * How many changes to files are known in the current Turn, without waiting:
+     * what a tool that still runs changes isn't in it yet. Leaves out commands
+     * that nothing could record, so it can't say that nothing changed.
+     */
+    knownChanges(): { turnId: string; count: number } {
+      const { id: turnId } = currentTurn();
+      const { calls, uncovered, unrecorded } = recordedOf(turnId);
+      const named = unrecorded.filter(({ files }) => files.length > 0);
+      return {
+        turnId,
+        count: calls.length + uncovered.length + named.length,
+      };
+    },
+
+    /**
      * Follows the current Turn from here on. The function it gives says which
      * files changed since, once the tools are done. Not by whom: the user may
      * have saved one while a tool ran.

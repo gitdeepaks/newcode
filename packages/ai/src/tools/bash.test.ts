@@ -87,6 +87,7 @@ describe("output while a command runs", () => {
       mode: "build",
       sandbox,
       reads: createFileReads(),
+      repeatedCalls: null,
       checkpoints: { record: (_name, _input, run) => run() },
       permissions: createPermissions({
         workspaceRoot: workspace,

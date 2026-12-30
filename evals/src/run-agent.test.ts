@@ -154,9 +154,13 @@ describe("runAgent", () => {
     }
   });
 
-  /** Answers each model call with the next reply. */
-  function scriptReplies(replies: Response[]) {
-    async function fakeFetch() {
+  /** Answers each model call with the next reply, and keeps what it sent. */
+  function scriptReplies(replies: Response[], requests: string[] = []) {
+    async function fakeFetch(
+      _input: Parameters<typeof fetch>[0],
+      init?: Parameters<typeof fetch>[1],
+    ) {
+      requests.push(String(init?.body));
       const reply = replies.shift();
       if (reply === undefined) {
         throw new Error("the test scripted no reply for this call");
@@ -235,6 +239,39 @@ describe("runAgent", () => {
           { sentBack: false, runs: [{ outcome: "passed" }] },
         ],
       });
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  });
+
+  test("the third same call tells the model so, as in the CLI", async () => {
+    const workDir = await writeTree({ "a.ts": "one" });
+    const usage = { input: 10, output: 5 };
+    const requests: string[] = [];
+    scriptReplies(
+      [
+        ...[1, 2, 3].map((index) =>
+          streamedReply(
+            {
+              tool: "read_file",
+              toolCallId: `call_${index}`,
+              input: { path: "a.ts" },
+            },
+            usage,
+          ),
+        ),
+        streamedReply({ text: "Done." }, usage),
+      ],
+      requests,
+    );
+
+    try {
+      const run = await runIn(workDir, false);
+
+      expect(run.finalText).toBe("Done.");
+      expect(
+        requests.map((request) => request.includes("this same call was made")),
+      ).toEqual([false, false, false, true]);
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }

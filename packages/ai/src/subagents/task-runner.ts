@@ -11,6 +11,7 @@ import { type CodingModelId, getCodingModel } from "../models";
 import { getModeConfig, type Mode } from "../modes";
 import { withLimits } from "../permissions/limits";
 import { createBackgroundCommands } from "../tools/background-commands";
+import { createRepeatedCalls } from "../tools/repeated-calls";
 import { createGuardedRunTool, STOPPED_BEFORE_RUN } from "../tools/run-tool";
 import type { TaskInput } from "../tools/specs";
 import type { RunTask } from "../tools/task";
@@ -33,7 +34,8 @@ export type SubagentProgress = {
 /**
  * Runs `task` calls: makes the child session, then works in it with the
  * parent's own permission check, sandbox and `/undo` record (ADR-0002). What
- * a subagent has read and what it leaves running are its own, and end with it.
+ * a subagent has read, how often it made a call and what it leaves running are
+ * its own, and end with it.
  */
 export function createTaskRunner({
   getParent,
@@ -48,7 +50,7 @@ export function createTaskRunner({
   "workspaceRoot" | "sandbox" | "permissions" | "diagnostics" | "getPassEnv"
 > & {
   /** The parent's, so its turn has what its subagents changed. */
-  checkpoints: Pick<Checkpoints, "record" | "watchChanges">;
+  checkpoints: Pick<Checkpoints, "record" | "watchChanges" | "knownChanges">;
   /** Read again for each call: the user can change either meanwhile. */
   getParent: () => {
     mode: Mode;
@@ -108,6 +110,10 @@ export function createTaskRunner({
       ),
       checkpoints,
       reads,
+      repeatedCalls: createRepeatedCalls({
+        workspaceRoot: toolOptions.workspaceRoot,
+        checkpoints,
+      }),
       background,
     });
     try {
