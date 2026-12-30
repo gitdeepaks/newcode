@@ -1,17 +1,18 @@
 # Day 12 handoff: agents and slash commands from Markdown files
 
-Written 2026-12-28 and updated 2026-12-29, on `feat/subagents-from-files`. Every
-claim was true then: check the branches, the PRs, Railway and the database before acting on it. What
-was decided is in `docs/adr/0020-agents-and-commands-from-markdown-files.md`; the
-interfaces, the attacks and what differs from the plan ("Built in PR …") are in
+Written 2026-12-28, last updated 2026-12-30. Every claim was true then: check the
+branches, the PRs, Railway and the database before acting on it. What was decided
+is in `docs/adr/0020-agents-and-commands-from-markdown-files.md`; the interfaces,
+the attacks and what differs from the plan ("Built in PR …") are in
 `docs/day-12-design.md`. Neither is repeated here.
 
 ## State
 
-PR 1 (#85) and the first secrets PR (#87) are merged and released in `v0.7.4`
-(2026-12-29), with a fix for git and the project's settings (#88). **The two
-fixes and PRs 2 to 4 are merged, live on the server and released in `v0.8.0`**
-(2026-12-29, notes in #95). PR 5 is an open draft.
+**All five PRs are merged and live on the server.** PR 1 (#85) and the first
+secrets PR (#87) are released in `v0.7.4` (2026-12-29), with a fix for git and the
+project's settings (#88). The two fixes and PRs 2 to 4 are in `v0.8.0`
+(2026-12-29, notes in #95). **PR 5 is merged as `f290d37` (2026-12-30) and waits
+for the release `v0.9.0`**: its notes are in `docs/releases/v0.9.0.md`.
 
 | | Branch | PR | Tests |
 | --- | --- | --- | --- |
@@ -20,7 +21,7 @@ fixes and PRs 2 to 4 are merged, live on the server and released in `v0.8.0`**
 | PR 2 | `feat/project-command-files` | #91 | 2371 |
 | PR 3 | `feat/command-output` | #92 | 2399 |
 | PR 4 | `feat/main-agents-from-files` | #93 | 2589 |
-| PR 5 | `feat/subagents-from-files` | #94, a draft until its migration may run | 2647 |
+| PR 5 | `feat/subagents-from-files` | #94 | 2647 |
 
 Both fixes are merged into PR 2's branch, which starts from the first one.
 
@@ -42,26 +43,27 @@ for those; the manual check below was with one.
    "reviewer"` as done, and that Session with its report, to read only. `v0.7.4`
    shows an empty chat for the same Session, which stays at "opening…". A release
    has production's address built in, so `SERVER_URL` doesn't change it.
-5. **Next**, for PR 5, with the user's yes: a restore point in Neon,
-   `bunx prisma migrate status` in `packages/db` (only
-   `20261228120000_session_agent_definition` may be missing), `bun run
-   db:deploy`, `migrate status` again, then the merge. After the deploy, **create and open a Session**: listing them works
-   even without the column, while everything else fails. The CLI's release comes
-   last, once that server is live: PR 4's server drops the list of Subagents
-   without a word.
+5. ✅ PR 5's migration ran on production on 2026-12-30, after a snapshot in Neon.
+   Before it, only `20261228120000_session_agent_definition` was pending and the
+   schema had no other difference; after it, none. `v0.8.0`'s server still created
+   and opened Sessions. Then #94 was merged and deployed, and the new server
+   creates, opens, lists and deletes Sessions.
+6. **Next**, with the user's yes: merge the PR with the notes, then start the
+   release workflow for `v0.9.0`, as for `v0.8.0`. Install the published version
+   and open a Session in which `@reviewer` ran: its name has to be there, not
+   "unknown subagent".
 
 **Before each of the two releases, the manual check below.**
 
-**The root `.env` points to production.** The migration hasn't run there.
+**The root `.env` points to production.** Run nothing with it that you wouldn't
+run there.
 
-**The migration** adds one column to `Session`, `agentDefinition`, which may be
-empty, and changes no row. In the rehearsal it took 5 ms, and `v0.8.0`'s server
-read, wrote and created Sessions with the column there. PR 5's server without it
-fails with `P2022`, so the migration comes first. It waits for transactions that
-are open on `Session`, and others wait behind it. To undo it, bring back the old
-server first, then drop the column and delete the migration's row in
-`_prisma_migrations`. Only the saved definitions of Subagents from files are
-lost: their Sessions can then only be read.
+**To undo PR 5**, bring back the old server first. The column can stay, since the
+old server ignores it. If it has to go: drop `agentDefinition` from `Session` and
+delete the migration's row in `_prisma_migrations`. The saved definitions of
+Subagents from files are lost then, and their Sessions can only be read. The
+other way round fails: PR 5's server without the column gets `P2022` for all but
+the list of Sessions, so **a check that only lists them proves nothing.**
 
 ## Manual check before each release
 
@@ -99,6 +101,19 @@ with file and line, and changed nothing. It was all as written here. Worth
 knowing: `/new` typed before the line under the reply shows its duration is lost,
 and a session opened from `/sessions` starts in Build, as in `v0.7.4`.
 
+**Done for PR 5's release on 2026-12-30**, all six steps, with a packaged build of
+`master` at `f290d37` in tmux on macOS, against production. GPT-6 Luna, 3 credits
+in two Sessions. The model started `@reviewer` both times it was asked. Its report
+came back, `/subagents` opened its Session, the second Session asked nothing, and
+after the yes was taken back the next message asked again. It found both bugs that
+were put in the project, and changed nothing. The published `v0.8.0` opens the
+same Session from production and says `unknown subagent "reviewer"`. What differed:
+
+- Esc before Enter, with nothing running, leaves the Session, and the text that
+  was typed is gone. That is what Esc does, but easy to do by mistake after `@`.
+- A Session with a Subagent in it can show empty lines under the last reply, with
+  a scrollbar. `v0.8.0` shows the same.
+
 Write down the model, the credits and what differed. If the model doesn't start
 `@reviewer`, try it three times and note how often it did: the prompt only asks
 for it (ADR-0020).
@@ -128,12 +143,11 @@ for it (ADR-0020).
 
 ## Not tested
 
-- A real model with any of this: whether it starts `@reviewer` when it is asked
-  to, and whether a description is enough for it to choose one. `bun run eval`
-  costs money, so ask first.
-- Subagents from files in a real terminal, outside of tmux and on Linux.
-- The migration on a copy of production's data. It was rehearsed on a throwaway
-  Postgres 17 with 200,000 made-up Sessions, see below.
+- Whether a model starts a Subagent from a file by itself, by its description, and
+  how other models than GPT-6 Luna do. `bun run eval` costs money, so ask first.
+- One with tools that change files or run commands, with a real model.
+- A real terminal without tmux, and Linux.
+- `@reviewer` with the published `v0.9.0`, which isn't out yet.
 
 ## Decided on 2026-12-29
 
@@ -147,6 +161,7 @@ for it (ADR-0020).
    gets no note about a switch, instead of a wrong one.
 2. The numbers (12,000 characters, 50 files, 20 Subagents, one look a second)
    are still estimates.
+3. The empty lines under the last reply, see the manual check.
 
 ## Suggested skills
 

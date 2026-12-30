@@ -264,7 +264,7 @@ What a user on `v0.7.4` or older sees, tried with `v0.7.3` on 2026-12-27 with a 
 
 Not today: positional arguments (`$1`), folders inside `agents/`, reading `.claude/` or `.opencode/` files, custom Subagents in parallel, limits that ask.
 
-PR 5's migration adds one nullable column. Run it as for `v0.7.0`: a restore point in Neon, then `prisma migrate status`, then `db:deploy`, then the merge.
+PR 5's migration adds one nullable column. Run on 2026-12-30 as for `v0.7.0`: a restore point in Neon, then `prisma migrate status`, then `db:deploy`, then the merge.
 
 ## 6. To settle before building
 
