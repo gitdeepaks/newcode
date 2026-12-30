@@ -8,11 +8,11 @@ the attacks and what differs from the plan ("Built in PR …") are in
 
 ## State
 
-**All five PRs are merged and live on the server.** PR 1 (#85) and the first
-secrets PR (#87) are released in `v0.7.4` (2026-12-29), with a fix for git and the
+**Day 12 is done: all five PRs are merged, live on the server and released.**
+PR 1 (#85) and the first secrets PR (#87) are released in `v0.7.4` (2026-12-29), with a fix for git and the
 project's settings (#88). The two fixes and PRs 2 to 4 are in `v0.8.0`
-(2026-12-29, notes in #95). **PR 5 is merged as `f290d37` (2026-12-30) and waits
-for the release `v0.9.0`**: its notes are in `docs/releases/v0.9.0.md`.
+(2026-12-29, notes in #95). PR 5 is merged as `f290d37` and released in `v0.9.0`
+(2026-12-30, notes in #96).
 
 | | Branch | PR | Tests |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ Day 12's acceptance test passes on the real screen against a scripted server:
 yes" in `apps/cli/src/screens/chat-screen.test.ts`. No real model was called
 for those; the manual check below was with one.
 
-## What has to happen, in this order
+## What was done, in this order
 
 1. ✅ Railway's PR environments, which would use production's database and keys
    (issue #86), are off since 2026-12-29. Opening a PR makes none.
@@ -48,10 +48,13 @@ for those; the manual check below was with one.
    schema had no other difference; after it, none. `v0.8.0`'s server still created
    and opened Sessions. Then #94 was merged and deployed, and the new server
    creates, opens, lists and deletes Sessions.
-6. **Next**, with the user's yes: merge the PR with the notes, then start the
-   release workflow for `v0.9.0`, as for `v0.8.0`. Install the published version
-   and open a Session in which `@reviewer` ran: its name has to be there, not
-   "unknown subagent".
+6. ✅ `v0.9.0` is published from `8f1733b`, with the same inputs as `v0.8.0`. Its
+   tag, notes and four files are right. Installed with the README's command, it
+   shows its version, answers a message (GPT-6 Luna, 1 credit) and opens a Session
+   in which `@reviewer` ran, with that name, and the Subagent's own Session.
+   **The name is only known where newcode has read the agent's file since it
+   started.** The same Session opened from a folder without `reviewer.md` says
+   `unknown subagent "reviewer"`, also in `v0.9.0`.
 
 **Before each of the two releases, the manual check below.**
 
@@ -147,7 +150,10 @@ for it (ADR-0020).
   how other models than GPT-6 Luna do. `bun run eval` costs money, so ask first.
 - One with tools that change files or run commands, with a real model.
 - A real terminal without tmux, and Linux.
-- `@reviewer` with the published `v0.9.0`, which isn't out yet.
+- `@reviewer` started by the published `v0.9.0`. The build that did it was made
+  from the same code, and the published one only opened its Session.
+- The macOS archive for Intel and the one for Linux, beyond `--version`, which the
+  release workflow runs for each.
 
 ## Decided on 2026-12-29
 
@@ -161,7 +167,10 @@ for it (ADR-0020).
    gets no note about a switch, instead of a wrong one.
 2. The numbers (12,000 characters, 50 files, 20 Subagents, one look a second)
    are still estimates.
-3. The empty lines under the last reply, see the manual check.
+3. The empty lines under the last reply, and Esc losing typed text: items 23 and
+   24 of the backlog in `docs/next_level.md`.
+4. "unknown subagent" for a Session that is opened outside its project, see above.
+   The server has the name, so the card could do without the word.
 
 ## Suggested skills
 

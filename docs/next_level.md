@@ -336,12 +336,12 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    4. ✅ `feat/read-lines-and-grep-limit`: line numbers in `read_file` and a smaller limit for `grep` (`day-11.md`, open items 4 and 5). Merged in PR #71 (`caa2bfa`), released in `v0.7.1`. One wide `grep` went from about 22,700 tokens to 3,900, and Haiku passed 14 of 14 eval tasks for $0.05.
    5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
    6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
-   7. Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4` and PRs 2 to 4 in `v0.8.0`; PR 5 is merged and live on the server, and comes to users with `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
+   7. ✅ Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 in `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
    - a Windows test;
-   - internal items: credit reservation, the low-balance warning and `GIT_DIR` detection (`day-05.md`, backlog 2, 3 and 5); removing `db:push`, and `~` on the context meter's estimate (`day-04.md`, backlog 2 and 3); a session is created by its first message, not by opening a chat, so the session list doesn't have to hide empty ones (2026-12-15); a reopened session is scrolled too far, with up to half a screen of blank rows under the last reply, also on `master` before Day 10 (2026-12-22).
+   - internal items: credit reservation, the low-balance warning and `GIT_DIR` detection (`day-05.md`, backlog 2, 3 and 5); removing `db:push`, and `~` on the context meter's estimate (`day-04.md`, backlog 2 and 3); a session is created by its first message, not by opening a chat, so the session list doesn't have to hide empty ones (2026-12-15). The blank rows under the last reply are in §7, item 23.
 
 **Skill map by day** (on top of the daily ritual in §4.1 D)
 
@@ -810,7 +810,7 @@ The first question before the prompt was reworded, without subagents: about 30,2
 
 ### Day 12: Custom agents and commands
 
-> **Status: PR 1 is released in `v0.7.4` and PRs 2 to 4 in `v0.8.0`; PR 5 (#94) is merged and live on the server, and waits for `v0.9.0`** (2026-12-30). PR 1 is #85, the two fixes are #89 and #90, and PRs 2 to 4 are #91 to #93. The acceptance below passes on the real screen against a scripted server; the parts in Tab and with `@reviewer` also with a real model. What remains, in this order (details in `docs/handoffs/day-12.md`):
+> **Status: complete (2026-12-30).** PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 (#94) in `v0.9.0`. PR 1 is #85, the two fixes are #89 and #90, and PRs 2 to 4 are #91 to #93. The acceptance below passes on the real screen against a scripted server; the parts in Tab and with `@reviewer` also with a real model. What was done, in this order (details in `docs/handoffs/day-12.md`):
 >
 > 1. ✅ Railway's PR environments, which use production's database (issue #86), are off.
 > 2. ✅ The two fixes and PRs 2 to 4 are merged.
@@ -818,7 +818,7 @@ The first question before the prompt was reworded, without subagents: about 30,2
 > 4. ✅ `v0.8.0` opens a session with an unknown subagent.
 > 5. ✅ A restore point in Neon, `prisma migrate status`, `db:deploy`, then PR 5 merged.
 > 6. ✅ PR 5's server is live, and the manual check passed again.
-> 7. The release `v0.9.0`, with the owner's yes.
+> 7. ✅ `v0.9.0` is released, installed and checked.
 >
 > The decisions are in `docs/adr/0020-agents-and-commands-from-markdown-files.md` and the interfaces, attacks and PRs in `docs/day-12-design.md`; both win over this section. What changed from the first plan:
 >
@@ -995,6 +995,8 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 20. **A flaky permissions test on macOS.** `bypasses.test.ts`, "rm is found wherever bash would run it", case `echo 'rm y' | source -- /dev/stdin`, fails at times and stops a commit in the pre-commit hook (seen once, 2026-12-19). macOS's bash 3.2 reads nothing from `source /dev/stdin` while the pipe is still empty: 0 of 30 runs worked when it was written late, 30 of 30 when it was filled first. The permission check itself is right. Make the case wait until the pipe is filled, and keep the check on the command as it is.
 21. **Tell users when a newer version exists, and flag security releases** (added 2026-12-19). Nothing in the CLI does, so a fix reaches only those who read the release notes: `v0.2.0` to `v0.4.0` send files that a repository links to, and their users aren't told that `v0.5.0` fixes it. At the start, without delaying it, look up the latest release; if it is newer, say so with the install command, and say it more strongly if a release since the user's own fixed a security problem. The CLI knows its own version since `feat/cli-version-and-awake`: the release build embeds the tag. Decide how a release is marked as a security fix, and how to turn the lookup off. Versions already out can't be reached this way. `newcode upgrade` (Day 15, item 2) then does the upgrade; `/upgrade` is taken by the credit checkout.
 22. **Take text in the prompt while a reply is running** (added 2026-12-25). Today the prompt is off until the reply ends, and keys typed then are lost. It should take text all the time, and Enter should wait until the reply ends. Smaller than item 7, which also sends the message during the turn or queues it.
+23. **Empty lines under the last reply** (seen 2026-12-22, and again 2026-12-30 with a subagent's card in the session, in `v0.8.0` and `v0.9.0`). A reopened session is scrolled too far, with up to half a screen of blank rows and a scrollbar, while its start is cut off.
+24. **Esc loses typed text** (added 2026-12-30). With nothing running, Esc goes back to the home screen, and what was typed in the prompt is gone. It is easy to press after an `@`. Keep the text, or let the first Esc only clear or close what is open.
 
 ---
 
