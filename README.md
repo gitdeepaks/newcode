@@ -82,7 +82,7 @@ newcode
 | Key | What it does |
 | --- | --- |
 | Tab | Choose who works with you: Build, Plan, then your own agents and the project's. |
-| Esc | Stop the reply, the running command or the checks. When nothing runs, go back to the home screen. |
+| Esc | Stop the reply, the running command or the checks. When nothing runs, close the `@` or `/` menu; without one, go back to the home screen. With text in the prompt, it stays where it is. |
 | `@` | Mention a file, or a subagent of yours or the project's to have it started. |
 | Shift+Enter | Start a new line. |
 | Ctrl+O | Show long diffs in full. |

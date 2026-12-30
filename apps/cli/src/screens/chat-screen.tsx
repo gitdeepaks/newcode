@@ -257,8 +257,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           session.stopTurn();
         } else if (compacting) {
           session.cancelCompact();
-        } else {
+        } else if (isReadOnly) {
           goBack();
+        } else {
+          // The prompt's: only it knows whether leaving would lose text.
+          return false;
         }
         return true;
       }
@@ -373,6 +376,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
               suggestions.suggestion === "" ? undefined : suggestions.accept
             }
             onCommand={handleChatCommand}
+            onLeave={goBack}
           />
         )}
       </ChatFooter>
