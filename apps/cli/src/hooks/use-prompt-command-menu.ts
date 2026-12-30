@@ -15,7 +15,7 @@ export function usePromptCommandMenu() {
   const files = commandFiles.use();
   const query = prompt.trim();
   const commands =
-    isCommandName(query) && !isClosed ? getPromptMenuItems(query, files) : [];
+    isTypingName(query) && !isClosed ? getPromptMenuItems(query, files) : [];
   const isOpen = commands.length > 0;
   // The list can get shorter while it is open: files come and go.
   const activeIndex = Math.max(0, Math.min(selectedIndex, commands.length - 1));
@@ -50,7 +50,7 @@ export function usePromptCommandMenu() {
     }
     setPrompt(value);
     setActiveIndex(0);
-    if (!isCommandName(value.trim())) {
+    if (!isTypingName(value.trim())) {
       setIsClosed(false);
     }
   };
@@ -98,7 +98,7 @@ export function usePromptCommandMenu() {
   };
 }
 
-/** Whether only a command's name was typed yet, or its start. */
-function isCommandName(query: string): boolean {
+/** Whether what was typed is a command's name so far, without arguments. */
+function isTypingName(query: string): boolean {
   return query.startsWith("/") && !/\s/.test(query);
 }

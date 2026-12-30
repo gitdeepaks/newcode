@@ -57,7 +57,10 @@ type PromptTextAreaProps = {
   takeUnsent?: () => string | null;
   /** Enter with nothing typed. Does nothing unless this is given. */
   onSubmitEmpty?: () => void;
-  /** Esc with nothing typed. Text would be lost, so then it only says so. */
+  /**
+   * Esc with nothing typed. Text would be lost, so with some it isn't called,
+   * and the user is told how to leave.
+   */
   onLeave?: () => void;
   onPromptChange?: (prompt: string) => void;
   onAcceptPlaceholder?: ((prompt: string) => void) | undefined;
@@ -115,11 +118,7 @@ export function PromptTextArea({
   const handleKey: TuiLayerKeyHandler = (key) => {
     // Also while it is disabled, such as during an `/undo`.
     if (key.name === "escape") {
-      return (
-        fileMentionMenu.handleKey(key) ||
-        commandMenu.handleKey(key) ||
-        leaveOrSayHow()
-      );
+      return handleMenuKey(key) || leaveOrSayHow();
     }
 
     if (disabled) {
@@ -145,11 +144,7 @@ export function PromptTextArea({
       return true;
     }
 
-    if (fileMentionMenu.handleKey(key)) {
-      return true;
-    }
-
-    if (commandMenu.handleKey(key)) {
+    if (handleMenuKey(key)) {
       return true;
     }
 
@@ -165,6 +160,10 @@ export function PromptTextArea({
     return false;
   };
 
+  function handleMenuKey(key: { name: string }): boolean {
+    return fileMentionMenu.handleKey(key) || commandMenu.handleKey(key);
+  }
+
   function leaveOrSayHow(): boolean {
     if (onLeave === undefined) {
       return false;
@@ -174,6 +173,7 @@ export function PromptTextArea({
     if (text === undefined || text.trim() === "") {
       onLeave();
     } else if (!disabled) {
+      // While it is disabled, Ctrl+C quits newcode, and Enter does nothing.
       toast.info("Your text is still in the prompt", {
         id: "text-kept",
         description: "To leave, clear it with Ctrl+C and press Esc again.",

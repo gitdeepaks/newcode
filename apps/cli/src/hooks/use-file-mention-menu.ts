@@ -7,6 +7,8 @@ import { TRUST_MARKS } from "../lib/trusted-files";
 import { workspaceRoot } from "../lib/workspace-root";
 
 type MentionMatch = {
+  /** Which `@` of the prompt it is: that stays when text before it changes. */
+  ordinal: number;
   start: number;
   query: string;
 };
@@ -23,8 +25,8 @@ const maxMentionOptions = 2_000;
 export function useFileMentionMenu() {
   const [prompt, setPrompt] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  /** Where the mention starts that Esc closed the menu for. */
-  const [closedAt, setClosedAt] = useState<number | null>(null);
+  /** The mention, by its ordinal, that Esc closed the menu for. */
+  const [closedFor, setClosedFor] = useState<number | null>(null);
   const { items } = agentFiles.use();
   const files = useMemo(() => getWorkspaceFileOptions(), []);
   const allOptions = useMemo(
@@ -33,7 +35,7 @@ export function useFileMentionMenu() {
   );
   const match = getActiveMentionMatch(prompt);
   const options =
-    match && match.start !== closedAt
+    match && match.ordinal !== closedFor
       ? filterOptions(allOptions, match.query)
       : [];
   const isOpen = options.length > 0;
@@ -44,7 +46,7 @@ export function useFileMentionMenu() {
     }
 
     if (key.name === "escape") {
-      setClosedAt(match?.start ?? null);
+      setClosedFor(match?.ordinal ?? null);
       return true;
     }
 
@@ -64,14 +66,14 @@ export function useFileMentionMenu() {
   const updatePrompt = (value: string) => {
     setPrompt(value);
     setActiveIndex(0);
-    const start = getActiveMentionMatch(value)?.start;
-    setClosedAt((current) => (current === start ? current : null));
+    const ordinal = getActiveMentionMatch(value)?.ordinal;
+    setClosedFor((current) => (current === ordinal ? current : null));
   };
 
   const clearPrompt = () => {
     setPrompt("");
     setActiveIndex(0);
-    setClosedAt(null);
+    setClosedFor(null);
   };
 
   const insertOptionAtIndex = (index: number) => {
@@ -188,7 +190,7 @@ function getActiveMentionMatch(prompt: string): MentionMatch | undefined {
     return undefined;
   }
 
-  return { start: mentionStart, query };
+  return { ordinal: prompt.split("@").length - 1, start: mentionStart, query };
 }
 
 function canStartMention(prompt: string, index: number) {

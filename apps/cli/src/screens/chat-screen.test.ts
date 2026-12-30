@@ -1490,8 +1490,6 @@ test.each([
   30_000,
 );
 
-const KEYS = "abcdefghijklmnopqrstuvwxyz0123456789".repeat(2);
-
 describe("Esc with nothing running", () => {
   test("keeps what was typed, and leaves once the prompt is empty", async () => {
     const { exitCode, chatRequests } = await runSession({
@@ -1525,6 +1523,10 @@ describe("Esc with nothing running", () => {
         { until: "login.ts", keys: ["escape"] },
         // Closed for this mention, also when it goes on, so Enter sends it.
         { until: "Look @log", gone: "login.ts", typeAhead: "i" },
+        { until: "Look @logi", gone: "login.ts", keys: Array(9).fill("left") },
+        { until: "Look @logi", typeAhead: "a" },
+        { until: "Laook @logi", gone: "login.ts", keys: ["delete"] },
+        { until: "Look @logi", keys: Array(9).fill("right") },
         { until: "Look @logi", gone: "login.ts", typeAhead: "n @log" },
         // The next one has its own menu.
         { until: "login.ts", keys: ["escape"] },
@@ -1555,6 +1557,8 @@ describe("Esc with nothing running", () => {
     expect(chatRequests).toHaveLength(1);
   }, 30_000);
 });
+
+const KEYS = "abcdefghijklmnopqrstuvwxyz0123456789".repeat(2);
 
 test("no key is lost while the home screen gives way to an empty chat", async () => {
   const { exitCode, chatRequests } = await runSession({
