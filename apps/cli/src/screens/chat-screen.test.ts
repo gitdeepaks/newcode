@@ -135,6 +135,7 @@ type Step = {
     | "enter"
     | "escape"
     | "delete"
+    | "ctrl+c"
     | "ctrl+o"
     | "ctrl+d"
     | "hold ctrl+d"
@@ -1488,6 +1489,74 @@ test.each([
   },
   30_000,
 );
+
+describe("Esc with nothing running", () => {
+  test("keeps what was typed, and leaves once the prompt is empty", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [],
+      steps: [
+        { until: "Send a message", gone: "opening…", typeAhead: "Fix the lo" },
+        { until: "Fix the lo", keys: ["escape"] },
+        // It says how to leave, since nothing else seems to happen.
+        { until: "clear it with Ctrl+C", typeAhead: "gin" },
+        { until: "Fix the login", keys: ["ctrl+c"] },
+        { until: "Send a message", gone: "Fix the login", keys: ["escape"] },
+        { until: "Press Enter to open chat" },
+      ],
+    });
+
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toEqual([]);
+  }, 30_000);
+
+  test("first closes an open @ or / menu, and the text stays as it is", async () => {
+    await Bun.write(join(workspace, "login.ts"), "export {};\n");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("Looked")],
+      steps: [
+        { until: "Send a message", gone: "opening…", typeAhead: "/mod" },
+        { until: "Change active model", keys: ["escape"] },
+        { until: "/mod", gone: "Change active model", keys: ["ctrl+c"] },
+        { until: "Send a message", typeAhead: "Look @log" },
+        { until: "login.ts", keys: ["escape"] },
+        // Closed for this mention, also when it goes on, so Enter sends it.
+        { until: "Look @log", gone: "login.ts", typeAhead: "i" },
+        { until: "Look @logi", gone: "login.ts", keys: Array(9).fill("left") },
+        { until: "Look @logi", typeAhead: "a" },
+        { until: "Laook @logi", gone: "login.ts", keys: ["delete"] },
+        { until: "Look @logi", keys: Array(9).fill("right") },
+        { until: "Look @logi", gone: "login.ts", typeAhead: "n @log" },
+        // The next one has its own menu.
+        { until: "login.ts", keys: ["escape"] },
+        { until: "Look @login @log", gone: "login.ts", keys: ["enter"] },
+        { until: "Looked" },
+      ],
+    });
+
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+    expect(chatRequests[0]).toContain('"Look @login @log"');
+  }, 30_000);
+
+  test("closes a menu on the home screen too, which it doesn't leave", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: null,
+      replies: [says("Hello back")],
+      steps: [
+        { until: "Press Enter to open chat", typeAhead: "/mod" },
+        { until: "Change active model", keys: ["escape", "escape"] },
+        { until: "/mod", gone: "Change active model", keys: ["ctrl+c"] },
+        { until: "Press Enter to open chat", input: "Hello" },
+        { until: "Hello back" },
+      ],
+    });
+
+    expect(exitCode).toBe(0);
+    expect(chatRequests).toHaveLength(1);
+  }, 30_000);
+});
 
 const KEYS = "abcdefghijklmnopqrstuvwxyz0123456789".repeat(2);
 
