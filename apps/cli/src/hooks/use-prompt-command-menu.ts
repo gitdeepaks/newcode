@@ -10,10 +10,12 @@ import {
 export function usePromptCommandMenu() {
   const [prompt, setPrompt] = useState("");
   const [selectedIndex, setActiveIndex] = useState(0);
+  /** Esc closed it for the name that is being typed. */
+  const [isClosed, setIsClosed] = useState(false);
   const files = commandFiles.use();
   const query = prompt.trim();
-  const canShowSuggestions = query.startsWith("/") && !/\s/.test(query);
-  const commands = canShowSuggestions ? getPromptMenuItems(query, files) : [];
+  const commands =
+    isCommandName(query) && !isClosed ? getPromptMenuItems(query, files) : [];
   const isOpen = commands.length > 0;
   // The list can get shorter while it is open: files come and go.
   const activeIndex = Math.max(0, Math.min(selectedIndex, commands.length - 1));
@@ -21,6 +23,11 @@ export function usePromptCommandMenu() {
   const handleKey = (key: { name: string }) => {
     if (!isOpen) {
       return false;
+    }
+
+    if (key.name === "escape") {
+      setIsClosed(true);
+      return true;
     }
 
     if (key.name === "up") {
@@ -43,10 +50,14 @@ export function usePromptCommandMenu() {
     }
     setPrompt(value);
     setActiveIndex(0);
+    if (!isCommandName(value.trim())) {
+      setIsClosed(false);
+    }
   };
 
   const clearPrompt = () => {
     setPrompt("");
+    setIsClosed(false);
   };
 
   /** What Enter runs: the menu's line, or what was typed. Null: a message. */
@@ -85,4 +96,9 @@ export function usePromptCommandMenu() {
     setActiveIndex,
     updatePrompt,
   };
+}
+
+/** Whether only a command's name was typed yet, or its start. */
+function isCommandName(query: string): boolean {
+  return query.startsWith("/") && !/\s/.test(query);
 }

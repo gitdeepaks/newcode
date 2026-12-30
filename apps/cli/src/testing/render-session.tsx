@@ -31,6 +31,7 @@ const keySchema = z.enum([
   "escape",
   "delete",
   "tab",
+  "ctrl+c",
   "ctrl+o",
   "ctrl+d",
   "hold ctrl+d",
@@ -63,7 +64,12 @@ if (prompt !== null) {
     state: { prompt, mode: "build" },
   });
 }
-const screen = await testRender(<App />, { width: 100, height: 40 });
+const screen = await testRender(<App />, {
+  width: 100,
+  height: 40,
+  // As in `index.tsx`: the app decides what Ctrl+C does.
+  exitOnCtrlC: false,
+});
 
 /**
  * Without a sandbox (on Linux, in CI), newcode asks before any command that
@@ -162,6 +168,8 @@ function sendKey(key: Exclude<z.infer<typeof keySchema>, "hold ctrl+d">) {
       return screen.mockInput.pressBackspace();
     case "tab":
       return screen.mockInput.pressTab();
+    case "ctrl+c":
+      return screen.mockInput.pressCtrlC();
     case "ctrl+o":
       return screen.mockInput.pressKey("o", { ctrl: true });
     case "ctrl+d":

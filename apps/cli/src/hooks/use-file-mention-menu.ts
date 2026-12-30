@@ -23,6 +23,8 @@ const maxMentionOptions = 2_000;
 export function useFileMentionMenu() {
   const [prompt, setPrompt] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  /** Where the mention starts that Esc closed the menu for. */
+  const [closedAt, setClosedAt] = useState<number | null>(null);
   const { items } = agentFiles.use();
   const files = useMemo(() => getWorkspaceFileOptions(), []);
   const allOptions = useMemo(
@@ -30,12 +32,20 @@ export function useFileMentionMenu() {
     [items, files],
   );
   const match = getActiveMentionMatch(prompt);
-  const options = match ? filterOptions(allOptions, match.query) : [];
+  const options =
+    match && match.start !== closedAt
+      ? filterOptions(allOptions, match.query)
+      : [];
   const isOpen = options.length > 0;
 
   const handleKey = (key: { name: string }) => {
     if (!isOpen) {
       return false;
+    }
+
+    if (key.name === "escape") {
+      setClosedAt(match?.start ?? null);
+      return true;
     }
 
     if (key.name === "up") {
@@ -54,11 +64,14 @@ export function useFileMentionMenu() {
   const updatePrompt = (value: string) => {
     setPrompt(value);
     setActiveIndex(0);
+    const start = getActiveMentionMatch(value)?.start;
+    setClosedAt((current) => (current === start ? current : null));
   };
 
   const clearPrompt = () => {
     setPrompt("");
     setActiveIndex(0);
+    setClosedAt(null);
   };
 
   const insertOptionAtIndex = (index: number) => {
