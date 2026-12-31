@@ -1003,11 +1003,11 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 
 Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which has the steps and causes (added 2026-12-31). Its order for the PRs: sign-in (25, 26, 29), file tools (27, 28, 31), memory (30), texts and billing (32, 33).
 
-25. **Medium: sign in without a browser** (bug 6). Over SSH, `/login` shows no address, and a second try says that port 8976 is in use. Keep the address on screen, and let a second `/login` start over.
-26. **Medium: an expired login right after the start** (bug 7). A message sent at once is refused, and the same refresh token is used twice. One renewal that all wait for, and another text when the sign-in server can't be reached.
+25. **Fixed 2026-12-31**: `/login` keeps its address on screen, copies it with ctrl+y, and takes the address that a browser on another computer ended on. **Medium: sign in without a browser** (bug 6). Over SSH, `/login` shows no address, and a second try says that port 8976 is in use. Keep the address on screen, and let a second `/login` start over.
+26. **Fixed 2026-12-31**, also between two windows (`apps/cli/src/lib/auth/auth.ts`). **Medium: an expired login right after the start** (bug 7). A message sent at once is refused, and the same refresh token is used twice. One renewal that all wait for, and another text when the sign-in server can't be reached.
 27. **Medium: one unreadable file makes every `grep` fail** (bug 8). Give the hits, and say what was skipped.
 28. **Medium: editing a file that isn't UTF-8 destroys its other characters** (bug 9). Refuse, and say why.
-29. **Medium: a login that can't be saved** (bug 10) shows a debug console every 5 seconds. Write `auth.json` only when it changed, and say once that it can't be saved.
+29. **Fixed 2026-12-31**. **Medium: a login that can't be saved** (bug 10) shows a debug console every 5 seconds. Write `auth.json` only when it changed, and say once that it can't be saved.
 30. **Medium: memory grows by about 2.5 MB a turn** (bug 11). The cause isn't known: take a heap snapshot first.
 31. **Low: `read_file` on a named pipe hangs**, and Esc doesn't stop it (bug 12). Refuse what isn't a regular file.
 32. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.

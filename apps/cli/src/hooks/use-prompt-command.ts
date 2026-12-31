@@ -7,16 +7,20 @@ import { useDialog } from "../components/dialog";
 import { ModelDialog } from "../components/model-dialog";
 import { PermissionsDialog } from "../components/permissions-dialog";
 import { SessionDialog } from "../components/session-dialog";
+import { SignInDialog } from "../components/sign-in-dialog";
 import { ThemeListDialog } from "../components/theme-list-dialog";
 import { toast } from "../components/toast";
 import { UsageDialog } from "../components/usage-dialog";
-import { authConfigService } from "../lib/auth/auth-config";
-import { loginWithBrowser, logoutAuthSession } from "../lib/auth/oauth";
+import { logoutAuthSession, startSignIn } from "../lib/auth/oauth";
+import { auth } from "../lib/auth/user-auth";
 import { client } from "../lib/client";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import type { ChatLocationState } from "../routes/state";
 import { useStartSession } from "./use-start-session";
+
+/** Only the newest one about signing in is shown. */
+const SIGN_IN_TOAST = "sign-in";
 
 export function usePromptCommand(sessionId: string | null = null) {
   const navigate = useNavigate();
@@ -27,58 +31,75 @@ export function usePromptCommand(sessionId: string | null = null) {
 
   async function login() {
     try {
-      toast.info("Browser sign-in started", {
-        description:
-          "Complete the Clerk sign-in page in your browser to connect this CLI.",
-        duration: 6000,
+      const attempt = await startSignIn();
+      let isClosed = false;
+      // It would lie over the address.
+      toast.dismiss(SIGN_IN_TOAST);
+      openDialog({
+        title: "Sign in",
+        content: createElement(SignInDialog, {
+          address: attempt.address,
+          onAddress: attempt.finishWith,
+          onClose: () => {
+            isClosed = true;
+            attempt.cancel();
+          },
+        }),
       });
-      const result = await loginWithBrowser();
+      const result = await attempt.result;
+      if (!isClosed) {
+        closeDialog();
+      }
+      if (result.status === "cancelled") {
+        toast.info("Sign-in was cancelled", {
+          id: SIGN_IN_TOAST,
+          description: "No account was connected. Run /login to try again.",
+          duration: 6000,
+        });
+        return;
+      }
 
       switch (result.status) {
         case "success":
-          authConfigService.setSession(result.session);
+          auth.set(result.session);
           toast.success("You are signed in", {
+            id: SIGN_IN_TOAST,
             description: getSignedInDescription(
               result.session.user?.email ?? result.session.user?.name,
             ),
             duration: 6000,
           });
           return;
-        case "cancelled":
-          toast.info("Sign-in was cancelled", {
-            description:
-              "No account was connected because the browser flow was cancelled.",
-            duration: 6000,
-          });
-          return;
         case "timeout":
           toast.warning("Sign-in timed out", {
+            id: SIGN_IN_TOAST,
             description:
-              "The browser did not finish the Clerk callback in time. Run /login to try again.",
+              "The browser did not finish in time. Run /login to try again.",
             duration: 7000,
           });
           return;
         case "error":
           toast.error("Could not complete sign-in", {
-            description: result.authorizeUrl
-              ? `Clerk returned: ${result.error.message}. If the browser did not open, visit: ${result.authorizeUrl}`
-              : `Clerk returned: ${result.error.message}`,
+            id: SIGN_IN_TOAST,
+            description: `The sign-in server says: ${result.error.message}. Run /login to try again.`,
             duration: 9000,
           });
           return;
       }
     } catch (error) {
       toast.error("Could not start sign-in", {
-        description: `The local OAuth setup failed before the browser flow started: ${getErrorMessage(error)}`,
+        id: SIGN_IN_TOAST,
+        description: `${getErrorMessage(error)} Is another newcode signing in?`,
         duration: 9000,
       });
     }
   }
 
   async function logout() {
-    const session = authConfigService.getSession();
+    const session = auth.stored();
+    // First here: the sign-in server can take its time, or not answer.
+    auth.clear();
     const result = await logoutAuthSession(session);
-    authConfigService.clearSession();
 
     if (result.status === "local-only") {
       toast.warning("Signed out on this device", {

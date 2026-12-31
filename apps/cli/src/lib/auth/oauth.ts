@@ -1,155 +1,125 @@
 import * as oauth from "oauth4webapi";
-import open from "open";
-import type { AuthSession } from "./auth-config";
-import { startCallbackServer } from "./callback-server";
+import openInBrowser from "open";
+import { type AuthSession, LoginEndedError } from "./auth";
+import { type OAuthCallbackData, startCallbackServer } from "./callback-server";
 import { getAuthEnv } from "./env";
 
-export type LoginResult =
+/** How long the sign-in server may take for one answer. */
+const TIMEOUT_MS = 15_000;
+
+export type SignInResult =
   | { status: "success"; session: AuthSession }
   | { status: "cancelled" }
   | { status: "timeout" }
-  | { status: "error"; error: Error; authorizeUrl?: string | undefined };
-
-export type AuthSessionResult =
-  | { status: "authenticated"; session: AuthSession }
-  | { status: "signed-out" }
   | { status: "error"; error: Error };
+
+export type SignInAttempt = {
+  /** The page to sign in on, for a browser that newcode can't open. */
+  address: string;
+  result: Promise<SignInResult>;
+  /**
+   * Goes on with the address that a browser on another computer ended on. That
+   * one points to this computer, so the browser can't show it. Returns what is
+   * wrong with it, or null.
+   */
+  finishWith: (address: string) => string | null;
+  cancel: () => void;
+};
 
 export type LogoutResult =
   | { status: "success" }
   | { status: "local-only"; error: Error };
 
-const refreshBufferMs = 60_000;
+let current: SignInAttempt | null = null;
 
-export async function loginWithBrowser(): Promise<LoginResult> {
-  let authorizeUrl: string | undefined;
+/** Starts to sign in. An earlier attempt that isn't finished ends. */
+export async function startSignIn(): Promise<SignInAttempt> {
+  current?.cancel();
+  const env = getAuthEnv();
+  const authorizationServer = buildAuthorizationServer(env.CLERK_FRONTEND_API);
+  const client: oauth.Client = { client_id: env.CLERK_OAUTH_CLIENT_ID };
+  const codeVerifier = oauth.generateRandomCodeVerifier();
+  const codeChallenge = await oauth.calculatePKCECodeChallenge(codeVerifier);
+  const state = oauth.generateRandomState();
+  const nonce = oauth.generateRandomNonce();
+  const callbackServer = startCallbackServer(env.CLERK_OAUTH_REDIRECT_URI);
+  const address = buildAuthorizeUrl({
+    authorizationEndpoint: authorizationServer.authorization_endpoint,
+    clientId: client.client_id,
+    redirectUri: callbackServer.redirectUri,
+    codeChallenge,
+    state,
+    nonce,
+  });
 
-  try {
-    const env = getAuthEnv();
-    const callbackServer = startCallbackServer(env.CLERK_OAUTH_REDIRECT_URI);
+  async function exchange(data: OAuthCallbackData): Promise<AuthSession> {
+    const callbackParameters = oauth.validateAuthResponse(
+      authorizationServer,
+      client,
+      new URLSearchParams({ code: data.code ?? "", state: data.state ?? "" }),
+      state,
+    );
+    const tokenResponse = await oauth.authorizationCodeGrantRequest(
+      authorizationServer,
+      client,
+      oauth.None(),
+      callbackParameters,
+      callbackServer.redirectUri,
+      codeVerifier,
+      { signal: AbortSignal.timeout(TIMEOUT_MS) },
+    );
+    const tokens = await oauth.processAuthorizationCodeResponse(
+      authorizationServer,
+      client,
+      tokenResponse,
+      { expectedNonce: nonce },
+    );
+    return toAuthSession(
+      tokens,
+      await fetchUser(authorizationServer, client, tokens.access_token),
+    );
+  }
 
-    try {
-      const authorizationServer = buildAuthorizationServer(
-        env.CLERK_FRONTEND_API,
-      );
-      const client: oauth.Client = { client_id: env.CLERK_OAUTH_CLIENT_ID };
-
-      const codeVerifier = oauth.generateRandomCodeVerifier();
-      const codeChallenge =
-        await oauth.calculatePKCECodeChallenge(codeVerifier);
-      const state = oauth.generateRandomState();
-      const nonce = oauth.generateRandomNonce();
-
-      authorizeUrl = buildAuthorizeUrl({
-        authorizationEndpoint: authorizationServer.authorization_endpoint,
-        clientId: client.client_id,
-        redirectUri: callbackServer.redirectUri,
-        codeChallenge,
-        state,
-        nonce,
-      });
-
-      await open(authorizeUrl);
-
-      const callback = await callbackServer.waitForCallback();
-
-      if (callback.status === "timeout") {
-        return { status: "timeout" };
-      }
-
-      if (callback.data.error) {
-        if (callback.data.error === "access_denied") {
-          return { status: "cancelled" };
-        }
-
-        return {
-          status: "error",
-          error: new Error(
-            callback.data.errorDescription ?? callback.data.error,
-          ),
-          authorizeUrl,
-        };
-      }
-
-      if (!callback.data.code) {
-        return { status: "cancelled" };
-      }
-
-      const callbackParameters = oauth.validateAuthResponse(
-        authorizationServer,
-        client,
-        new URLSearchParams({
-          code: callback.data.code,
-          state: callback.data.state ?? "",
-        }),
-        state,
-      );
-
-      const tokenResponse = await oauth.authorizationCodeGrantRequest(
-        authorizationServer,
-        client,
-        oauth.None(),
-        callbackParameters,
-        callbackServer.redirectUri,
-        codeVerifier,
-      );
-      const tokens = await oauth.processAuthorizationCodeResponse(
-        authorizationServer,
-        client,
-        tokenResponse,
-        { expectedNonce: nonce },
-      );
-      const userInfoResponse = await oauth.userInfoRequest(
-        authorizationServer,
-        client,
-        tokens.access_token,
-      );
-      const userInfo = await oauth.processUserInfoResponse(
-        authorizationServer,
-        client,
-        oauth.skipSubjectCheck,
-        userInfoResponse,
-      );
-
-      return { status: "success", session: toAuthSession(tokens, userInfo) };
-    } finally {
-      callbackServer.stop();
+  async function finish(): Promise<SignInResult> {
+    const callback = await callbackServer.waitForCallback();
+    if (callback.status !== "success") {
+      return { status: callback.status };
     }
-  } catch (error) {
-    return { status: "error", error: toError(error), authorizeUrl };
+    const { data } = callback;
+    if (data.error !== undefined && data.error !== "access_denied") {
+      return {
+        status: "error",
+        error: new Error(data.errorDescription ?? data.error),
+      };
+    }
+    if (data.error !== undefined || data.code === undefined) {
+      return { status: "cancelled" };
+    }
+    try {
+      return { status: "success", session: await exchange(data) };
+    } catch (error) {
+      return { status: "error", error: toError(error) };
+    }
   }
+
+  const attempt: SignInAttempt = {
+    address,
+    result: finish(),
+    finishWith: callbackServer.finishWith,
+    cancel: callbackServer.stop,
+  };
+  current = attempt;
+  // Over SSH, or without a desktop, there may be no browser. The address is
+  // on the screen, so that is no reason to stop.
+  openInBrowser(address).catch(() => {});
+  return attempt;
 }
 
-export async function getValidAuthSession(
-  session: AuthSession | null,
-): Promise<AuthSessionResult> {
-  if (!session) {
-    return { status: "signed-out" };
+/** A new login for one that runs out. */
+export async function renewLogin(session: AuthSession): Promise<AuthSession> {
+  if (session.refreshToken === undefined) {
+    throw new LoginEndedError();
   }
-
-  if (!shouldRefreshSession(session)) {
-    return { status: "authenticated", session };
-  }
-
-  if (!session.refreshToken) {
-    return { status: "signed-out" };
-  }
-
-  try {
-    const refreshedSession = await refreshAuthSession(session);
-    return { status: "authenticated", session: refreshedSession };
-  } catch (error) {
-    return { status: "error", error: toError(error) };
-  }
-}
-
-export async function refreshAuthSession(
-  session: AuthSession,
-): Promise<AuthSession> {
-  if (!session.refreshToken) {
-    throw new Error("No refresh token is available");
-  }
-
   const env = getAuthEnv();
   const authorizationServer = buildAuthorizationServer(env.CLERK_FRONTEND_API);
   const client: oauth.Client = { client_id: env.CLERK_OAUTH_CLIENT_ID };
@@ -158,25 +128,52 @@ export async function refreshAuthSession(
     client,
     oauth.None(),
     session.refreshToken,
+    { signal: AbortSignal.timeout(TIMEOUT_MS) },
   );
-  const tokens = await oauth.processRefreshTokenResponse(
+  let tokens: oauth.TokenEndpointResponse;
+  try {
+    tokens = await oauth.processRefreshTokenResponse(
+      authorizationServer,
+      client,
+      tokenResponse,
+    );
+  } catch (error) {
+    throw error instanceof oauth.ResponseBodyError &&
+      error.error === "invalid_grant"
+      ? new LoginEndedError()
+      : error;
+  }
+  try {
+    const user = await fetchUser(
+      authorizationServer,
+      client,
+      tokens.access_token,
+    );
+    return toAuthSession(tokens, user, session);
+  } catch {
+    // The old token counts no more, so the new one must not get lost over a
+    // name.
+    return { ...toAuthSession(tokens, null, session), user: session.user };
+  }
+}
+
+async function fetchUser(
+  authorizationServer: oauth.AuthorizationServer,
+  client: oauth.Client,
+  accessToken: string,
+): Promise<oauth.UserInfoResponse> {
+  const response = await oauth.userInfoRequest(
     authorizationServer,
     client,
-    tokenResponse,
+    accessToken,
+    { signal: AbortSignal.timeout(TIMEOUT_MS) },
   );
-  const userInfoResponse = await oauth.userInfoRequest(
-    authorizationServer,
-    client,
-    tokens.access_token,
-  );
-  const userInfo = await oauth.processUserInfoResponse(
+  return oauth.processUserInfoResponse(
     authorizationServer,
     client,
     oauth.skipSubjectCheck,
-    userInfoResponse,
+    response,
   );
-
-  return toAuthSession(tokens, userInfo, session);
 }
 
 export async function logoutAuthSession(
@@ -197,7 +194,10 @@ export async function logoutAuthSession(
       client,
       oauth.None(),
       session.refreshToken,
-      { additionalParameters: { token_type_hint: "refresh_token" } },
+      {
+        additionalParameters: { token_type_hint: "refresh_token" },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
     );
     await oauth.processRevocationResponse(response);
     return { status: "success" };
@@ -244,7 +244,7 @@ function buildAuthorizeUrl(input: {
 
 function toAuthSession(
   tokens: oauth.TokenEndpointResponse,
-  userInfo: oauth.UserInfoResponse,
+  userInfo: oauth.UserInfoResponse | null,
   previousSession?: AuthSession,
 ): AuthSession {
   return {
@@ -256,26 +256,16 @@ function toAuthSession(
       : undefined,
     tokenType: tokens.token_type,
     scope: tokens.scope,
-    user: {
-      sub: userInfo.sub,
-      email: userInfo.email,
-      name: userInfo.name,
-      imageUrl: userInfo.picture,
-    },
+    user:
+      userInfo === null
+        ? undefined
+        : {
+            sub: userInfo.sub,
+            email: userInfo.email,
+            name: userInfo.name,
+            imageUrl: userInfo.picture,
+          },
   };
-}
-
-function shouldRefreshSession(session: AuthSession) {
-  if (!session.expiresAt) {
-    return false;
-  }
-
-  const expiresAt = Date.parse(session.expiresAt);
-  if (Number.isNaN(expiresAt)) {
-    return true;
-  }
-
-  return expiresAt - Date.now() <= refreshBufferMs;
 }
 
 function toError(error: unknown) {

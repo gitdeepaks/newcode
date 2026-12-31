@@ -1,8 +1,7 @@
 import type { AppType } from "@newcode/server/app";
 import { hc } from "hono/client";
 import { z } from "zod";
-import { authConfigService } from "./auth/auth-config";
-import { getValidAuthSession } from "./auth/oauth";
+import { auth } from "./auth/user-auth";
 import { buildServerUrl } from "./build-env";
 
 const serverUrlSchema = z.url().transform((value) => value.replace(/\/+$/, ""));
@@ -14,12 +13,23 @@ export const client = hc<AppType>(BASE_URL, {
   headers: getAuthHeaders,
 });
 
-export async function getAuthHeaders(): Promise<Record<string, string>> {
-  const result = await getValidAuthSession(authConfigService.getSession());
-  if (result.status !== "authenticated") {
-    return {};
+/** The login ran out, and there is nobody to renew it. No sign-out. */
+export class SignInUnreachableError extends Error {
+  override name = "SignInUnreachableError";
+  constructor() {
+    super("the sign-in server can't be reached to renew your login.");
   }
+}
 
-  authConfigService.setSession(result.session);
-  return { Authorization: `Bearer ${result.session.accessToken}` };
+/** Throws `SignInUnreachableError`, so that nothing is sent without a login. */
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const result = await auth.current();
+  switch (result.status) {
+    case "authenticated":
+      return { Authorization: `Bearer ${result.session.accessToken}` };
+    case "signed-out":
+      return {};
+    case "unreachable":
+      throw new SignInUnreachableError();
+  }
 }
