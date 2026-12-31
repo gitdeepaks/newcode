@@ -4,7 +4,7 @@ import {
   DefaultChatTransport,
   isToolUIPart,
 } from "ai";
-import type { CodingModelId, Mode } from "newcode-ai";
+import { BEHIND_HEADER, type CodingModelId, type Mode } from "newcode-ai";
 import {
   createCallSchedule,
   createGuardedRunTool,
@@ -101,6 +101,8 @@ export function useChatSession({
   modelIdRef.current = modelId;
   /** Why the last request failed. */
   const failureRef = useRef<ChatFailure | null>(null);
+  /** Whether the user knows that messages of another window are missing. */
+  const toldBehindRef = useRef(false);
   const announcedCompactionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
   const namedRef = useRef(false);
@@ -151,8 +153,19 @@ export function useChatSession({
       headers: getAuthHeaders,
       fetch: Object.assign(
         (...request: Parameters<typeof fetch>) =>
-          fetchAsAgent(definitionOf(turnRef.current.agent)?.name ?? null, () =>
-            fetch(...request),
+          fetchAsAgent(
+            definitionOf(turnRef.current.agent)?.name ?? null,
+            async () => {
+              const response = await fetch(...request);
+              if (
+                response.headers.get(BEHIND_HEADER) !== null &&
+                !toldBehindRef.current
+              ) {
+                toldBehindRef.current = true;
+                toastBehind();
+              }
+              return response;
+            },
           ),
         { preconnect: fetch.preconnect },
       ),
@@ -634,4 +647,12 @@ export function useChatSession({
     runBudgetCommand,
     undo,
   };
+}
+
+function toastBehind() {
+  toast.warning("Part of this session is missing here", {
+    description:
+      "It has a message that isn't shown, perhaps from another window, and the model doesn't see it either. To go on with all of it, leave with Esc and open the session again with /sessions.",
+    duration: 15_000,
+  });
 }

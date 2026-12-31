@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import {
   AGENT_HEADER,
   type AgentDefinition,
+  BEHIND_HEADER,
   type Checks,
   type CodingModelId,
   type Mode,
@@ -326,6 +327,25 @@ test("a call of a tool that isn't there fails with the reason, not with JSON", a
   expect(failed.errorText).toStartWith(
     "Model tried to call unavailable tool 'sudo'.",
   );
+});
+
+test("a window that misses what another one sent is told so", async () => {
+  replies = [says(100, 10), says(100, 10), says(100, 10), says(100, 10)];
+  const first = await chat([user("m1")]);
+  expect(first.headers.get(BEHIND_HEADER)).toBeNull();
+  const reply = {
+    id: await readReply(first),
+    role: "assistant",
+    parts: [{ type: "text", text: "Done" }],
+  };
+
+  // The other window goes on, and this one doesn't know.
+  const other = await chat([user("m1"), reply, user("m2")]);
+  expect(other.headers.get(BEHIND_HEADER)).toBeNull();
+  await readReply(other);
+  const behind = await chat([user("m1"), reply, user("m3")]);
+  expect(behind.headers.get(BEHIND_HEADER)).toBe("1");
+  await readReply(behind);
 });
 
 test("a turn that fails before the model answers costs nothing", async () => {

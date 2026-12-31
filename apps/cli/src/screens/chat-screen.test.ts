@@ -15,7 +15,7 @@ import {
   createUIMessageStreamResponse,
   type UIMessageChunk,
 } from "ai";
-import { AGENT_HEADER, NO_USAGE } from "newcode-ai";
+import { AGENT_HEADER, BEHIND_HEADER, NO_USAGE } from "newcode-ai";
 import { z } from "zod";
 
 let sandbox: string;
@@ -2437,6 +2437,23 @@ test.each([
   },
   30_000,
 );
+
+test("the user hears that another window went on with the session", async () => {
+  const behind = (text: string, id: string) =>
+    streamChunks(says(text, id), { [BEHIND_HEADER]: "1" });
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "First",
+    replies: [behind("One done", "r1"), behind("Two done", "r2")],
+    steps: [
+      { until: "Part of this session is missing here" },
+      { until: "One done", gone: "Thinking", input: "Second" },
+      { until: "Two done" },
+    ],
+  });
+
+  expect(chatRequests).toHaveLength(2);
+  expect(exitCode).toBe(0);
+}, 30_000);
 
 test("after enter twice and a failed start, the message can be sent again", async () => {
   const { exitCode, startedSessions } = await runSession({
