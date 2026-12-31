@@ -5106,3 +5106,28 @@ test("the prompt grows with a long text, and the end of the chat stays above it"
     expect(screen).toContain(row);
   }
 }, 30_000);
+
+describe("the first minutes with newcode", () => {
+  test("signed out, the home screen says how to sign in", async () => {
+    const { exitCode } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [{ until: "Signed out · /login signs you in", quit: true }],
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("/ and Enter doesn't quit", async () => {
+    const { exitCode } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [
+        { until: "Press Enter to open chat", typeAhead: "/" },
+        { until: "New session", keys: ["enter"] },
+        { until: "Press Enter to open chat", waitMs: 300, input: "/usage" },
+        { until: "Could not load credits usage", quit: true },
+      ],
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+});

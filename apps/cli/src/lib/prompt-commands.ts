@@ -15,10 +15,6 @@ function definePromptCommands<
 
 const promptCommands = definePromptCommands([
   {
-    name: "/exit",
-    description: "Exit the app",
-  },
-  {
     name: "/new",
     description: "New session",
   },
@@ -101,6 +97,11 @@ const promptCommands = definePromptCommands([
   {
     name: "/theme",
     description: "Change active theme",
+  },
+  // Last: Enter picks the first one, and that must not quit.
+  {
+    name: "/exit",
+    description: "Exit the app",
   },
 ]);
 
