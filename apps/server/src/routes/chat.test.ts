@@ -374,6 +374,28 @@ test("a window that stopped a reply before its first word misses nothing", async
   await readReply(next);
 });
 
+test("the start of a reply that was stopped before it reached the window is nothing missed", async () => {
+  const abort = new AbortController();
+  replies = [
+    (init) => unfinishedReply("Some words", init?.signal),
+    says(100, 10),
+  ];
+  const stopped = await chat([user("m1")], { signal: abort.signal });
+  await stopped.body?.getReader().read();
+  await Bun.sleep(50);
+  abort.abort();
+  const isStored = async () =>
+    (await prisma.message.count({ where: { sessionId } })) === 2;
+  while (!(await isStored())) {
+    await Bun.sleep(10);
+  }
+
+  const next = await chat([user("m1"), user("m2")]);
+
+  expect(next.headers.get(BEHIND_HEADER)).toBeNull();
+  await readReply(next);
+});
+
 test("a turn that fails before the model answers costs nothing", async () => {
   replies = [refusedRequest];
 

@@ -54,8 +54,9 @@ const messageIdSchema = z.looseObject({ id: z.string() });
 
 /**
  * Whether this session has a message of the user, or a reply, that isn't in
- * `messages`. They are as the window sent them: a reply that was stopped
- * before its first word is there without parts, and the window misses nothing.
+ * `messages`, which are as the window sent them. The start of a reply that the
+ * user stopped may never have reached the window. It counts only once a model
+ * call of it was finished.
  */
 export async function hasOtherMessages(
   sessionId: string,
@@ -68,8 +69,14 @@ export async function hasOtherMessages(
   const others = await prisma.message.count({
     where: {
       sessionId,
-      role: { in: [MessageRole.user, MessageRole.assistant] },
       id: { notIn: known },
+      OR: [
+        { role: MessageRole.user },
+        {
+          role: MessageRole.assistant,
+          usage: { path: ["outputTokens"], gt: 0 },
+        },
+      ],
     },
   });
   return others > 0;
