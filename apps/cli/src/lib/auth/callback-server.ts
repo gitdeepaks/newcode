@@ -7,11 +7,18 @@ export type OAuthCallbackData = {
 
 export type CallbackServerResult =
   | { status: "success"; data: OAuthCallbackData }
-  | { status: "timeout" };
+  | { status: "timeout" }
+  | { status: "cancelled" };
 
 export type CallbackServer = {
   redirectUri: string;
   waitForCallback: () => Promise<CallbackServerResult>;
+  /**
+   * The same with the address that would have been asked for here. Returns
+   * what is wrong with it, or null.
+   */
+  finishWith: (address: string) => string | null;
+  /** Nobody waits for the browser any more. */
   stop: () => void;
 };
 
@@ -37,8 +44,6 @@ export function startCallbackServer(
 
   let resolveCallback: (result: CallbackServerResult) => void;
   let settled = false;
-  let stopped = false;
-  let delayedStop: Timer | undefined;
 
   const callbackPromise = new Promise<CallbackServerResult>((resolve) => {
     resolveCallback = resolve;
@@ -54,14 +59,8 @@ export function startCallbackServer(
         return new Response("Not found", { status: 404 });
       }
 
-      const data: OAuthCallbackData = {
-        code: optionalSearchParam(url, "code"),
-        state: optionalSearchParam(url, "state"),
-        error: optionalSearchParam(url, "error"),
-        errorDescription: optionalSearchParam(url, "error_description"),
-      };
-
-      settle({ status: "success", data }, { stopDelayMs: 1_000 });
+      const data = readCallback(url);
+      settle({ status: "success", data });
 
       if (data.error === "access_denied") {
         return htmlResponse("Sign-in cancelled", "You can close this window.");
@@ -70,12 +69,12 @@ export function startCallbackServer(
       if (data.error) {
         return htmlResponse(
           "Sign-in failed",
-          "You can return to Newcode.",
+          "You can return to newcode.",
           400,
         );
       }
 
-      return htmlResponse("Signed in", "You can return to Newcode.");
+      return htmlResponse("Signed in", "You can return to newcode.");
     },
   });
 
@@ -83,48 +82,39 @@ export function startCallbackServer(
     settle({ status: "timeout" });
   }, timeoutMs);
 
-  function settle(
-    result: CallbackServerResult,
-    options?: { stopDelayMs?: number },
-  ) {
+  function settle(result: CallbackServerResult) {
     if (settled) {
       return;
     }
-
     settled = true;
     clearTimeout(timeout);
     resolveCallback(result);
-
-    if (options?.stopDelayMs) {
-      delayedStop = setTimeout(stopServer, options.stopDelayMs);
-      return;
-    }
-
-    stopServer();
-  }
-
-  function stopServer() {
-    if (stopped) {
-      return;
-    }
-
-    stopped = true;
-    if (delayedStop) {
-      clearTimeout(delayedStop);
-    }
-    server.stop(true);
+    // Frees the port at once; a page that is on its way still arrives.
+    void server.stop();
   }
 
   return {
     redirectUri,
     waitForCallback: () => callbackPromise,
-    stop() {
-      if (settled) {
-        return;
+    finishWith(address) {
+      const url = URL.parse(address.trim());
+      const data = url === null ? null : readCallback(url);
+      if (data === null || (data.code ?? data.error) === undefined) {
+        return `That isn't it. It starts with ${redirectUri} and has "code=" in it.`;
       }
-
-      stopServer();
+      settle({ status: "success", data });
+      return null;
     },
+    stop: () => settle({ status: "cancelled" }),
+  };
+}
+
+function readCallback(url: URL): OAuthCallbackData {
+  return {
+    code: optionalSearchParam(url, "code"),
+    state: optionalSearchParam(url, "state"),
+    error: optionalSearchParam(url, "error"),
+    errorDescription: optionalSearchParam(url, "error_description"),
   };
 }
 

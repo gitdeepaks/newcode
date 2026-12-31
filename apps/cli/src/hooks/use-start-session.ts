@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router";
 import { toast } from "../components/toast";
-import { client } from "../lib/client";
+import { client, SignInUnreachableError } from "../lib/client";
 import type { ChatLocationState } from "../routes/state";
 
 /**
@@ -27,8 +27,11 @@ export function useStartSession() {
       navigate(`/sessions/${id}`, { state });
       return true;
     } catch (err) {
-      toast.error("Could not reach the server", {
-        description: `No chat session was created because the CLI could not contact the API: ${getErrorMessage(err)}`,
+      toast.error("Could not start a chat session", {
+        description:
+          err instanceof SignInUnreachableError
+            ? `No session was started: ${err.message} Try again.`
+            : `newcode can't reach the server: ${getErrorMessage(err)}`,
         duration: 9000,
       });
       return false;

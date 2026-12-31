@@ -1,3 +1,5 @@
+import { SignInUnreachableError } from "./client";
+
 /** A server that takes this long has stopped answering. */
 const TIMEOUT_MS = 60_000;
 
@@ -18,8 +20,14 @@ export async function load<R extends { status: number }, T>(
     response = await request({
       init: { signal: AbortSignal.timeout(TIMEOUT_MS) },
     });
-  } catch {
-    return { ok: false, reason: "the server can't be reached." };
+  } catch (error) {
+    return {
+      ok: false,
+      reason:
+        error instanceof SignInUnreachableError
+          ? error.message
+          : "the server can't be reached.",
+    };
   }
   try {
     const value = await read(response);
