@@ -224,6 +224,24 @@ describe("the old version stays when the new one is", () => {
   });
 });
 
+test.each([
+  ["Linux", "aarch64", true],
+  ["Linux", "x86_64", false],
+  ["Darwin", "arm64", false],
+])(
+  "%s on %s: says so if there is no newcode for it: %p",
+  async (os, cpu, none) => {
+    await addProgram("uname", `[ "$1" = -m ] && echo ${cpu} || echo ${os}`);
+    const { stderr, exitCode } = await install("1.5.0");
+
+    expect(exitCode).toBe(1);
+    expect(stderr.includes("There is no newcode for Linux on ARM yet")).toBe(
+      none,
+    );
+    expect(stderr.includes("could not be downloaded")).toBe(!none);
+  },
+);
+
 test("a first install that fails leaves nothing", async () => {
   const { stderr, exitCode } = await install(
     "1.5.0",

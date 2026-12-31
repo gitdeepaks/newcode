@@ -28,7 +28,8 @@ export type SignInAttempt = {
 
 export type LogoutResult =
   | { status: "success" }
-  | { status: "local-only"; error: Error };
+  /** Removed here, but the sign-in server didn't confirm the end of it. */
+  | { status: "local-only" };
 
 let current: SignInAttempt | null = null;
 
@@ -201,8 +202,8 @@ export async function logoutAuthSession(
     );
     await oauth.processRevocationResponse(response);
     return { status: "success" };
-  } catch (error) {
-    return { status: "local-only", error: toError(error) };
+  } catch {
+    return { status: "local-only" };
   }
 }
 

@@ -45,6 +45,20 @@ export const signIn: Scenario[] = [
     },
   },
   {
+    name: "signing out without a sign-in server still signs out here",
+    async run(lab) {
+      await lab.setLogin({ ...RAN_OUT, expiresAt: "2099-01-01T00:00:00.000Z" });
+      const window = await lab.newcode();
+      await window.waitFor("Signed in");
+      await lab.signIn.stop();
+      await window.say("/logout");
+      const screen = await window.waitFor("Signed out on this computer");
+      assert.match(screen, /The sign-in server/);
+      assert.doesNotMatch(screen, /url|fetch|socket|token|credentials/i);
+      assert.equal(await lab.exists("home/.config/newcode/auth.json"), false);
+    },
+  },
+  {
     name: "without a browser: the address stays, and the one it ends on signs in",
     async run(lab) {
       await lab.setLogin(null);
