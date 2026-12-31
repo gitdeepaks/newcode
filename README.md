@@ -278,7 +278,9 @@ That covers newcode's own file tools. What a command prints goes to the model as
 
 ### The sandbox
 
-On macOS, the agent's commands and the Checks run in a sandbox that the system enforces, also for the project's own scripts and tests. They can write only to the project, the temporary folders and newcode's cache. They can't read `.env` files, keys, `~/.ssh` or `~/.aws`, can't reach Docker, ssh-agent or `tmux` through their sockets, and can't start or steer other apps. The network is open. Bun is told not to load `.env`; a test that needs a value from it gets it through `passEnv`.
+On macOS, the agent's commands and the Checks run in a sandbox that the system enforces, also for the project's own scripts and tests. They can write only to the project, the temporary folders and newcode's cache. It keeps them from `.env` files, keys, `~/.ssh` and `~/.aws`, from Docker, ssh-agent and `tmux` through their sockets, and from starting or steering other apps. The network is open. Bun is told not to load `.env`; a test that needs a value from it gets it through `passEnv`.
+
+newcode limits what commands can reach, but no limit is perfect: use it only in projects that you trust.
 
 When the sandbox stops something the task needs, the agent asks you to run that command outside it. The agent commits and pushes with tools of their own, `git_commit` and `git_push`, which run git outside the sandbox, so signed commits and SSH remotes work, and run the project's hooks inside it. They never amend or force, and a push is asked about as before. A fetch over SSH has to ask to leave.
 
@@ -286,7 +288,7 @@ It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.confi
 
 - `/permissions` shows what you allowed and takes it back.
 - `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, sending `.env` to the model or changing a command or agent file, and no command leaves the sandbox.
-- Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
+- newcode passes on only common environment variables to commands, such as `PATH` and `HOME`. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins, except that for `read_file` a `deny` always does. `read_file` stands for every tool that shows a file's content, and searches leave out what it denies. newcode never reads permissions from a project's files.
 
