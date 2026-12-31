@@ -315,6 +315,44 @@ test("a turn that fails before the model answers costs nothing", async () => {
   expect(await prisma.turn.count()).toBe(0);
 });
 
+test("a message that the model refused isn't in the history", async () => {
+  const history = async () => {
+    const res = await app.request(`/sessions/${sessionId}/messages`);
+    const { messages } = z
+      .object({
+        messages: z.array(z.object({ payload: z.object({ id: z.string() }) })),
+      })
+      .parse(await res.json());
+    return messages.map(({ payload }) => payload.id);
+  };
+  replies = [says(100, 10), refusedRequest, says(100, 10)];
+
+  const first = await readReply(await chat([user("u1")]));
+  const answered = [
+    user("u1"),
+    { id: first, role: "assistant", parts: [{ type: "text", text: "Done" }] },
+  ];
+  const refused = await chat([...answered, user("u2", "Second")]);
+  expect(refused.status).toBe(500);
+  expect(await history()).toEqual(["u1", first]);
+
+  // The CLI gives the text back to the user, who sends it again.
+  const third = await readReply(
+    await chat([...answered, user("u3", "Second again")]),
+  );
+  expect(await history()).toEqual(["u1", first, "u3", third]);
+});
+
+test("a message stays when the model refuses to go on with its turn", async () => {
+  replies = [readsFile(1, 100, 10), refusedRequest];
+  const replyId = await readReply(await chat([user("u1")]));
+
+  const res = await chat([user("u1"), replyWithToolResults(replyId, 1)]);
+
+  expect(res.status).toBe(500);
+  expect(await prisma.message.count({ where: { id: "u1" } })).toBe(1);
+});
+
 test("stopping a turn charges its finished calls and the one cut off", async () => {
   const abort = new AbortController();
   replies = [
