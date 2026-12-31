@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type ChecksRule,
   type CodingModelId,
@@ -11,6 +11,7 @@ import {
 import { type ProgramSetting, programSettingSchema } from "newcode-ai/client";
 import { z } from "zod";
 import { getConfigRoot } from "./config-paths";
+import { replaceFile } from "./replace-file";
 import { type ThemeName, themeNames } from "./theme-names";
 
 const projectSchema = z.looseObject({
@@ -70,6 +71,11 @@ export type PermissionSettings = {
 export const configPath = join(getConfigRoot(), "config.json");
 
 export const configService = {
+  /** False for a file that isn't JSON: none of it counts, nor is it changed. */
+  isReadable(): boolean {
+    return readRaw() !== null;
+  },
+
   getModelId() {
     return readConfig().modelId;
   },
@@ -203,12 +209,7 @@ function updateConfig(
   if (config === null) {
     throw new Error(`${configPath} isn't valid JSON`);
   }
-  mkdirSync(dirname(configPath), { recursive: true });
-  writeFileSync(
-    configPath,
-    `${JSON.stringify(change(config), null, 2)}\n`,
-    "utf8",
-  );
+  replaceFile(configPath, `${JSON.stringify(change(config), null, 2)}\n`);
 }
 
 function updateProject(
