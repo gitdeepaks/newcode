@@ -6,7 +6,7 @@ import {
 } from "newcode-ai";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
-import { ChatFooter, chatFooterHeight } from "../components/chat/chat-footer";
+import { ChatFooter } from "../components/chat/chat-footer";
 import { ChatTranscript } from "../components/chat/chat-transcript";
 import { OpenSubagentContext } from "../components/chat/subagent-card";
 import { todosToShow } from "../components/chat/todo-panel";
@@ -352,10 +352,6 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       <OpenSubagentContext value={openFromCard}>
         <ChatTranscript
           width={width}
-          height={Math.max(
-            1,
-            height - chatFooterHeight({ todos: shownTodos, notice }),
-          )}
           contentWidth={contentWidth}
           messages={messages}
           agent={session.turnAgent ?? agent}

@@ -6,10 +6,12 @@ import { messageLabels } from "../../lib/message-labels";
 import { useTheme } from "../../lib/theme";
 import { ChatMessage } from "./chat-message";
 
-/** The conversation, kept scrolled to its end as it grows. */
+/**
+ * The conversation, kept scrolled to its end as it grows. It fills what the
+ * rest of the screen leaves.
+ */
 export function ChatTranscript({
   width,
-  height,
   contentWidth,
   messages,
   agent,
@@ -21,7 +23,6 @@ export function ChatTranscript({
   onSelectMessage,
 }: {
   width: number;
-  height: number;
   contentWidth: number;
   messages: readonly CodingAgentUIMessage[];
   /** What a message not labelled yet is labelled with. */
@@ -67,10 +68,17 @@ export function ChatTranscript({
   );
 
   return (
-    <box width={width} height={height} overflow="hidden" flexShrink={0}>
+    <box
+      width={width}
+      flexGrow={1}
+      flexShrink={1}
+      flexBasis={0}
+      minHeight={1}
+      overflow="hidden"
+    >
       <scrollbox
         width={width}
-        height={height}
+        height="100%"
         stickyScroll
         stickyStart="bottom"
         style={scrollboxStyle}
