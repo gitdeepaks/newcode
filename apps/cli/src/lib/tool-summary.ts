@@ -40,6 +40,7 @@ import {
   writeFileInput,
   writeFileOutput,
 } from "newcode-ai";
+import { plainLine } from "newcode-ai/client";
 import { isKnownAgent } from "./known-agents";
 import { oneLine } from "./one-line";
 
@@ -281,8 +282,11 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
     case "git_push": {
       const parsedOutput = gitRunOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
-      const { done, commit } = parsedOutput.data;
-      if (!done) return `${formatToolAction(name, input)}: failed`;
+      const { done, commit, output: text } = parsedOutput.data;
+      if (!done) {
+        const reason = gitFailure(text);
+        return `${formatToolAction(name, input)}: failed${reason === null ? "" : `: ${reason}`}`;
+      }
       return commit === null ? "pushed" : `committed ${commit.slice(0, 7)}`;
     }
     case "bash": {
@@ -393,6 +397,25 @@ function lineCounts({
 function truncateCommand(command: string) {
   if (command.length <= maxCommandLength) return command;
   return `${command.slice(0, maxCommandLength - 3)}...`;
+}
+
+const MAX_REASON_LENGTH = 200;
+
+/**
+ * The line that says why a commit or push failed: the branch that was
+ * rejected, or else what came last, which is where a hook, git and newcode
+ * itself give the reason. Git's hints come after it.
+ */
+function gitFailure(output: string): string | null {
+  const lines = output
+    .split("\n")
+    .map((line) => plainLine(line))
+    .filter((line) => line !== "" && !line.startsWith("hint:"));
+  const reason =
+    lines.find((line) => line.startsWith("! [")) ?? lines.at(-1) ?? null;
+  return reason === null || reason.length <= MAX_REASON_LENGTH
+    ? reason
+    : `${reason.slice(0, MAX_REASON_LENGTH - 1)}…`;
 }
 
 /** Files that may hold secrets, or that the user's rules keep back. */
