@@ -15,6 +15,9 @@ import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog, getDialogColors } from "./dialog";
 
+/** What a long folder and time leave of the title in a narrow window. */
+const MIN_TITLE_WIDTH = 16;
+
 export type SearchListDialogOption<TId extends string = string> = {
   id: TId;
   label: string;
@@ -236,8 +239,13 @@ export function SearchListDialog<TId extends string = string>({
                   >
                     {rowLayout === "title-metadata" ? (
                       <>
-                        <box flexGrow={1}>
-                          <text>
+                        <box
+                          flexGrow={1}
+                          flexShrink={1}
+                          flexBasis={0}
+                          minWidth={MIN_TITLE_WIDTH}
+                        >
+                          <text wrapMode="none">
                             <span fg={textColor}>
                               {selected
                                 ? `• ${option.label}`
@@ -245,15 +253,16 @@ export function SearchListDialog<TId extends string = string>({
                             </span>
                           </text>
                         </box>
-                        <box width={12} justifyContent="flex-end">
-                          <text>
-                            {option.metadata ? (
+                        {/* Cut in the middle: a folder's start and the time stay. */}
+                        {option.metadata ? (
+                          <box flexShrink={1} marginLeft={1}>
+                            <text wrapMode="none" truncate>
                               <span fg={descriptionColor}>
                                 {option.metadata}
                               </span>
-                            ) : null}
-                          </text>
-                        </box>
+                            </text>
+                          </box>
+                        ) : null}
                       </>
                     ) : (
                       <>
