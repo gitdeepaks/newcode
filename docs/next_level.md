@@ -138,7 +138,7 @@ The newcode column was checked against the code on **2026-12-30** (`84a1097`, af
 | Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | **No.** Fixed keys, and a list of slash commands | Backlog                                |
 | Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | **No** | Backlog                                |
 | Desktop / web / mobile pairing        | Yes                                                                                                     | **No** | Backlog (not a priority)               |
-| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,722 tests in 109 files, in CI on every PR | D1 onward                              |
+| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,885 tests in 126 files, in CI on every PR, and 151 scenarios in a real terminal (`bun run lab`) | D1 onward                              |
 
 ### 2.2 opencode's weak spots (from source and the issue tracker)
 
@@ -319,7 +319,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-31 (`v0.9.0`; `v0.9.1` is prepared, not published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. A full test before `v0.9.1` found 14 bugs (`docs/testing/full-test-2026-12-31.md`); 1 to 5 are fixed, and 6 to 14 are items 25 to 33 of the backlog. **Next: publish `v0.9.1`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
+**Status on 2026-12-31 (`v0.9.1` is published; `v0.9.2` is prepared, not published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. All 14 bugs of the full test (`docs/testing/full-test-2026-12-31.md`) are fixed, and those that six more rounds of tests found (`docs/testing/`), except items 35 to 39 of the backlog. **Next: `v0.9.2`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -338,8 +338,9 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
    6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
    7. ✅ Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 in `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
-   8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and prepared for `v0.9.1` (`docs/handoffs/day-12.5.md`).
-   9. ✅ Bugs 1 to 5 of the full test: the prompt (#102, `bc891e6`), the installer (#103, `a49a622`) and opening a session (#104, `c017220`). Prepared for `v0.9.1` (`docs/handoffs/fixes-v0.9.1.md`).
+   8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and released in `v0.9.1` (`docs/handoffs/day-12.5.md`).
+   9. ✅ Bugs 1 to 5 of the full test: the prompt (#102, `bc891e6`), the installer (#103, `a49a622`) and opening a session (#104, `c017220`). Released in `v0.9.1`, with #105 (`docs/handoffs/fixes-v0.9.1.md`).
+   10. ✅ A dependable `v0.9.2`, before Day 13: bugs 6 to 14 and items 22, 23 and 34 of the backlog, a lab that runs the packaged CLI in a real terminal (`lab/README.md`), and six rounds of tests, the last two without a high or medium bug. PRs #108 to #149, prepared for `v0.9.2` (`docs/handoffs/fixes-v0.9.2.md`).
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. Railway's PR previews are off since 2026-12-29, until they have their own database and keys (issue #86). A Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -1013,6 +1014,14 @@ Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which
 32. **Fixed 2026-12-31**. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
 33. **Fixed 2026-12-31**, all of it: tool errors as raw JSON, advice for programmers in network errors, "Openai", a long `/rename`, two lines of a long prompt, names in Hindi from the git tools, `git_commit` with a missing file, the last credit, "Signed out" after a sign-in. Two windows in one session: the user is told that this one misses messages, and nothing is refused. `/sessions` names the folder of a session, from a record on this computer: the server knows no folders, and would need a migration. **Low: smaller things** (bug 14).
 34. **Fixed 2026-12-31**. **Low: `NEWCODE_INSTALL_DIR` that names a folder of something else** (seen 2026-12-31). The installer replaces that folder, as it always did. Refuse unless it is empty or newcode's own.
+
+Items 35 to 39 were seen in the six rounds of tests for `v0.9.2` and left as they are (added 2026-12-31).
+
+35. **Who pays for a reply that the provider breaks off.** It costs the user nothing now, though the provider may bill it. A decision, not a bug.
+36. **`/help`** isn't a command, so it goes to the model as a message and costs credits. Decide whether newcode should have one.
+37. **What others save while a command runs** counts as the agent's, and `/undo` puts it back too (ADR-0014). A command's change of a file's rights, other than whether it can be executed, isn't undone.
+38. **No release for Linux on ARM.** The installer says so.
+39. **Small windows** still give rows to space that the chat could use.
 
 ---
 

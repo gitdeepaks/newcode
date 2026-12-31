@@ -56,7 +56,7 @@ cd my-project
 newcode
 ```
 
-1. Type `/login`. Your browser opens, and you sign in there.
+1. Type `/login`. Your browser opens, and you sign in there. Over SSH, open the address that `/login` shows in any browser, and paste the address that it ended on.
 2. Type `/usage` to see your credits. If you have none, `/upgrade` opens the checkout. See [Credits](#credits).
 
 ### A first example
@@ -84,6 +84,7 @@ newcode
 | --- | --- |
 | Tab | Choose who works with you: Build, Plan, then your own agents and the project's. |
 | Esc | Stop the reply, the running command or the checks. When nothing runs, close the `@` or `/` menu; without one, go back to the home screen. With text in the prompt, it stays where it is. |
+| Enter | Send the message. While a reply runs, it waits for the end of that reply. |
 | `@` | Mention a file, or a subagent of yours or the project's to have it started. |
 | Shift+Enter | Start a new line. |
 | Ctrl+O | Show long diffs in full. |
