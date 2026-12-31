@@ -5,7 +5,8 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "evals"
+    "evals",
+    "lab"
   ],
   "scripts": {
     "dev:server": "bun run --cwd ./apps/server dev",
@@ -14,7 +15,7 @@
     "build:cli": "bun run --cwd ./apps/cli build",
     "check:server": "bun run --cwd ./apps/server check",
     "check:cli": "bun run --cwd ./apps/cli check",
-    "check:packages": "bun run --filter './packages/*' --filter './evals' check",
+    "check:packages": "bun run --filter './packages/*' --filter './evals' --filter './lab' check",
     "check": "bun run check:server && bun run check:cli && bun run check:packages",
     "package:cli-release": "bun run scripts/package-cli-release.ts",
     "db:generate": "bun run --cwd ./packages/db db:generate",
@@ -22,6 +23,7 @@
     "db:deploy": "bun run --cwd ./packages/db db:deploy",
     "db:studio": "bun run --cwd ./packages/db db:studio",
     "eval": "bun run evals/src/run.ts",
+    "lab": "bun --no-env-file lab/src/run.ts",
     "test": "bun test --parallel",
     "lint": "biome check .",
     "format": "biome check --write .",
