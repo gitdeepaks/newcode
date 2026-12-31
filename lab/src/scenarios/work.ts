@@ -14,7 +14,7 @@ const agentFile = (description: string, prompt: string, more = "") =>
   `---\ndescription: ${description}\n${more}---\n${prompt}\n`;
 
 /** One long message after the other, each answered by `big`. */
-async function sayLong(window: Terminal, ...starts: string[]) {
+export async function sayLong(window: Terminal, ...starts: string[]) {
   for (const start of starts) {
     await window.paste(`${start} [[big]] ${"word ".repeat(8_000)}`);
     await window.keys("Enter");
