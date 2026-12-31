@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 import type { AuthVariables } from "../middleware/auth";
 import { createFakePolar } from "../testing/fake-polar";
+import { until } from "../testing/until";
 
 // The real routes and database queries; only the model provider, Polar and
 // sign-in are stood in for.
@@ -523,12 +524,11 @@ test("children of a stopped turn are charged with the user's next turn", async (
   await res.body?.getReader().read();
   await Bun.sleep(50);
   abort.abort();
-  await Bun.sleep(200);
+  const calls = () => prisma.usageRecord.count({ where: { sessionId: child } });
+  await until(async () => (await calls()) === 2);
 
+  expect(await calls()).toBe(2);
   expect(polar.events).toEqual([]);
-  expect(await prisma.usageRecord.count({ where: { sessionId: child } })).toBe(
-    2,
-  );
 
   replies = [says(0)];
   await done(chat("parent", [user("u1"), user("u2")]));

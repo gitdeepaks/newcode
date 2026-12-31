@@ -2604,13 +2604,18 @@ test("a running command shows its last lines, and Esc stops it but keeps its out
   expect(await Bun.file(join(workspace, "late")).exists()).toBe(false);
 }, 30_000);
 
-/** The processes that keep the Mac awake for the app under test. */
+/**
+ * The processes that keep the Mac awake for the app that this test started,
+ * and not for another run of the tests.
+ */
 async function awakeProcesses(): Promise<string[]> {
   const ps = Bun.spawn(["ps", "-axo", "pid=,ppid=,command="]);
   const rows = (await new Response(ps.stdout).text()).split("\n");
   const apps = rows
     .filter((row) => row.includes("render-session.tsx"))
-    .map((row) => row.trim().split(/\s+/)[0]);
+    .map((row) => row.trim().split(/\s+/))
+    .filter(([, parent]) => parent === String(process.pid))
+    .map(([pid]) => pid);
   return rows.flatMap((row) => {
     const [pid, parent, command] = row.trim().split(/\s+/);
     return pid !== undefined &&

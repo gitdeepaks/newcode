@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { applyEdits } from "./edit-engine";
 
+/** Time that this process computed, whatever else keeps the computer busy. */
+const cpuMs = () => process.cpuUsage().user / 1_000;
+
 describe("applyEdits", () => {
   test("replaces an exact match", () => {
     const result = applyEdits("const a = 1;\nconst b = 2;\n", [
@@ -320,7 +323,7 @@ describe("an edit that isn't found in a file with long lines", () => {
   const file = Array.from({ length: 1_000 }, (_, index) => longLine(index));
 
   test("fails in a moment, and still points at the closest line", () => {
-    const started = performance.now();
+    const started = cpuMs();
     const result = applyEdits(file.join("\n"), [
       {
         oldString: longLine(7).replace('"id":7', '"id":"7"'),
@@ -328,7 +331,7 @@ describe("an edit that isn't found in a file with long lines", () => {
       },
     ]);
 
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(cpuMs() - started).toBeLessThan(2_000);
     expect(result).toMatchObject({
       ok: false,
       error: { kind: "not_found", closest: { line: 8 } },
@@ -337,7 +340,7 @@ describe("an edit that isn't found in a file with long lines", () => {
 
   test("a long line between two anchors must be the same", () => {
     const block = ["start();", longLine(1), "end();"];
-    const started = performance.now();
+    const started = cpuMs();
     const result = applyEdits(block.join("\n"), [
       {
         oldString: ["start();", longLine(2), "end();"].join("\n"),
@@ -345,7 +348,7 @@ describe("an edit that isn't found in a file with long lines", () => {
       },
     ]);
 
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(cpuMs() - started).toBeLessThan(1_000);
     expect(result.ok).toBe(false);
   });
 });
