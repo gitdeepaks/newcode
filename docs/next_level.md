@@ -138,7 +138,7 @@ The newcode column was checked against the code on **2026-12-30** (`84a1097`, af
 | Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | **No.** Fixed keys, and a list of slash commands | Backlog                                |
 | Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | **No** | Backlog                                |
 | Desktop / web / mobile pairing        | Yes                                                                                                     | **No** | Backlog (not a priority)               |
-| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,885 tests in 126 files, in CI on every PR, and 151 scenarios in a real terminal (`bun run lab`) | D1 onward                              |
+| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,938 tests in 130 files, in CI on every PR, and 154 scenarios in a real terminal (`bun run lab`) | D1 onward                              |
 
 ### 2.2 opencode's weak spots (from source and the issue tracker)
 
@@ -340,7 +340,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    7. ✅ Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 in `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
    8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and released in `v0.9.1` (`docs/handoffs/day-12.5.md`).
    9. ✅ Bugs 1 to 5 of the full test: the prompt (#102, `bc891e6`), the installer (#103, `a49a622`) and opening a session (#104, `c017220`). Released in `v0.9.1`, with #105 (`docs/handoffs/fixes-v0.9.1.md`).
-   10. ✅ A dependable `v0.9.2`, before Day 13: bugs 6 to 14 and items 22, 23 and 34 of the backlog, a lab that runs the packaged CLI in a real terminal (`lab/README.md`), and six rounds of tests, the last two without a high or medium bug. PRs #108 to #149, prepared for `v0.9.2` (`docs/handoffs/fixes-v0.9.2.md`).
+   10. ✅ A dependable `v0.9.2`, before Day 13: bugs 6 to 14 and items 22, 23 and 34 of the backlog, a lab that runs the packaged CLI in a real terminal (`lab/README.md`), and six rounds of tests, the last two without a high or medium bug. PRs #108 to #155, prepared for `v0.9.2` (`docs/handoffs/fixes-v0.9.2.md`).
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. Railway's PR previews are off since 2026-12-29, until they have their own database and keys (issue #86). A Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;

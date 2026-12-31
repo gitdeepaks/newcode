@@ -5,8 +5,9 @@ Written 2026-12-31. Every claim was true then: check the branches and PRs before
 ## State
 
 - `v0.9.1` is published, installed with the public command and checked.
-- Merged since: #108 to #149. They fix bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, items 22, 23 and 34 of the backlog, and what six rounds of tests found. There is no migration. Each fix has a test that failed before it.
+- Merged since: #108 to #155. They fix bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, items 22, 23 and 34 of the backlog, and what six rounds of tests found. There is no migration. Each fix has a test that failed before it.
 - Rounds 5 and 6 found no high or medium bug. The results of all six are in `docs/testing/`.
+- #151 to #155 fix what the owner found in the prepared build: the address after a payment, the colour behind a dialog, and which account `/usage` shows.
 - `v0.9.2` is prepared, not published: its notes are in `docs/releases/v0.9.2.md`. **It needs the owner's yes.** Day 13 hasn't started.
 
 ## Next
@@ -23,6 +24,7 @@ Written 2026-12-31. Every claim was true then: check the branches and PRs before
 - Esc stops a turn until the prompt shows that it is idle. A scenario that wants to leave a session waits for that first.
 - The in-memory Postgres of the tests mixes up parallel queries. The lab uses a real one.
 - On Linux the lab runs in a container with Bun, tmux, git and Postgres. `LAB_POSTGRES` names the server, without a database.
+- The lab reads colours (`backgrounds()` of a window) and small windows (`width`, `height`): look at both after a change to a dialog. Rows that don't fit are drawn over each other, so leave a `flexShrink={0}` or a list that scrolls.
 - Tests that wait for a time fail under load. Wait for what is meant instead.
 
 ## Suggested skills
