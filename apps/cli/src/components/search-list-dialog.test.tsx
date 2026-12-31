@@ -4,7 +4,10 @@ import { act } from "react";
 import { ThemeProvider } from "../lib/theme";
 import { TuiLayerManagerProvider } from "../lib/tui-layer-manager";
 import { DialogProvider } from "./dialog";
-import { SearchListDialog } from "./search-list-dialog";
+import {
+  SearchListDialog,
+  type SearchListDialogOption,
+} from "./search-list-dialog";
 
 let rendered: Awaited<ReturnType<typeof testRender>> | undefined;
 afterEach(() => {
@@ -15,7 +18,8 @@ afterEach(() => {
 /** The lines of a list as `/sessions` shows it. */
 async function rows(
   width: number,
-  options: { id: string; label: string; metadata: string }[],
+  options: SearchListDialogOption[],
+  rowLayout: "columns" | "title-metadata" = "title-metadata",
 ) {
   rendered = await testRender(
     <ThemeProvider>
@@ -25,7 +29,7 @@ async function rows(
             title="Sessions"
             options={options}
             maxWidth="96%"
-            rowLayout="title-metadata"
+            rowLayout={rowLayout}
           />
         </DialogProvider>
       </TuiLayerManagerProvider>
@@ -72,3 +76,31 @@ test("in a narrow window the title keeps some room", async () => {
   expect(first).toBeGreaterThan(-1);
   expect(lines[first + 1]).toContain("Last one");
 });
+
+test.each([
+  [110, /Solarized Dark {2}Balanced cyan and yellow palette +active/],
+  [80, /Solarized Dark {2}Balanced cyan and yellow.* active/],
+])(
+  "in columns, as /theme has them, each option has one row in %i columns",
+  async (width, first) => {
+    const lines = await rows(
+      width,
+      [
+        {
+          id: "a",
+          label: "Solarized Dark",
+          description: "Balanced cyan and yellow palette",
+          metadata: "active",
+        },
+        { id: "b", label: "Nord", description: "Arctic blue-gray palette" },
+        { id: "c", label: "an-agent-with-a-long-name", description: "Reviews" },
+      ],
+      "columns",
+    );
+
+    const at = lines.findIndex((line) => line.includes("Solarized Dark"));
+    expect(lines[at]).toMatch(first);
+    expect(lines[at + 1]).toMatch(/Nord +Arctic blue-gray palette/);
+    expect(lines[at + 2]).toContain("an-agent-with-a-long-name  Reviews");
+  },
+);
