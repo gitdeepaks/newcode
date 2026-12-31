@@ -3,6 +3,8 @@ import { createElement, useEffect, useRef, useState } from "react";
 import { client } from "../lib/client";
 import { createDeleteKey } from "../lib/delete-key";
 import { load } from "../lib/load";
+import { oneLine } from "../lib/one-line";
+import { sessionFolders } from "../lib/session-folders";
 import { deleteSession, renameSession } from "../lib/sessions";
 import { useTheme } from "../lib/theme";
 import { useDialog } from "./dialog";
@@ -11,6 +13,7 @@ import { TextInputDialog } from "./text-input-dialog";
 
 /** As much of a title as the warning has room for in 80 columns. */
 const MAX_WARNING_TITLE_CHARS = 36;
+const MAX_FOLDER_CHARS = 24;
 
 type SessionOption = {
   id: string;
@@ -27,7 +30,8 @@ type SessionDialogProps = {
 };
 
 /**
- * The user's sessions, newest first. Ctrl+D twice deletes one, and Ctrl+R
+ * The user's sessions, newest first, each with the folder it was last used in
+ * if that was on this computer. Ctrl+D twice deletes one, and Ctrl+R
  * renames it.
  */
 export function SessionDialog({
@@ -70,13 +74,19 @@ export function SessionDialog({
             return null;
           }
           const { sessions } = await res.json();
+          const folders = await sessionFolders.names();
           return sessions.map((session) => {
             const updatedAt = new Date(session.updatedAt);
+            const folder = folders.get(session.id);
+            const time = formatSessionMetadata(updatedAt);
             return {
               id: session.id,
               // The server falls back to the first prompt.
               label: session.title ?? "Session",
-              metadata: formatSessionMetadata(updatedAt),
+              metadata:
+                folder === undefined
+                  ? time
+                  : `${oneLine(folder, MAX_FOLDER_CHARS)} · ${time}`,
               group: formatSessionGroup(updatedAt),
             };
           });

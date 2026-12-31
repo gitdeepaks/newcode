@@ -1,4 +1,4 @@
-import { Prisma, prisma } from "@newcode/db";
+import { MessageRole, Prisma, prisma } from "@newcode/db";
 import { chargeSessionTurns } from "./billing";
 
 /**
@@ -47,6 +47,22 @@ export function writeIfLive<T>(
   return prisma.$transaction(async (db) =>
     (await lockIfLive(db, sessionId)) ? { value: await write(db) } : null,
   );
+}
+
+/** Whether the user sent messages in this session that `messages` lacks. */
+export async function hasOtherMessages(
+  sessionId: string,
+  messages: readonly { id: string; role: string }[],
+): Promise<boolean> {
+  const known = messages.filter(({ role }) => role === "user");
+  const others = await prisma.message.count({
+    where: {
+      sessionId,
+      role: MessageRole.user,
+      id: { notIn: known.map(({ id }) => id) },
+    },
+  });
+  return others > 0;
 }
 
 /**

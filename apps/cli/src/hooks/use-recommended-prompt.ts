@@ -43,6 +43,10 @@ export function useRecommendedPrompt({
       return;
     }
     awaitingAfterRef.current = undefined;
+    if (typedRef.current.trim() !== "") {
+      // Typed during the reply, so a suggestion would be paid for in vain.
+      return;
+    }
     requestRef.current += 1;
     const request = requestRef.current;
 

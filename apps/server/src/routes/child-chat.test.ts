@@ -422,16 +422,21 @@ test("a child that answers before the parent's reply is stored is paid for too",
   const parentHeld = new Promise<void>((resolve) => {
     finishParent = resolve;
   });
+  let isParentAsked = false;
   replies = [
     async () => {
+      isParentAsked = true;
       await parentHeld;
       return says(10_000)();
     },
   ];
   const parent = chat("parent", [user("u1")], { runsSubagents: true });
-  while ((await prisma.message.count({ where: { id: "u1" } })) === 0) {
+  // Until its own queries are over: the in-memory database mixes up the
+  // answers to parallel ones.
+  while (!isParentAsked) {
     await Bun.sleep(5);
   }
+  expect(await prisma.message.count({ where: { id: "u1" } })).toBe(1);
   const child = await startChild();
   replies = [says(50_000)];
   await done(chat(child, [user("c1")]));

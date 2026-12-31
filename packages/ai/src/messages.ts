@@ -4,6 +4,12 @@ import { withoutShownFiles } from "./tools/assert-seen";
 
 const emptyMessageSchema = z.object({ parts: z.array(z.unknown()).length(0) });
 
+/**
+ * On the reply to a new message, if the session has others that the request
+ * didn't: they were sent from another window, or their reply got lost.
+ */
+export const BEHIND_HEADER = "x-newcode-behind";
+
 /** The longest title a session can have. */
 export const MAX_TITLE_CHARS = 120;
 
