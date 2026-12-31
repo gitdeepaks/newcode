@@ -43,10 +43,12 @@ Codex uses `sandbox-exec` and bubblewrap too, and Claude Code has a sandbox for 
 
 - in every folder, the Workspace included: `.env*`, but not templates such as `.env.example`, `.env.sample` or `.env.template`, which hold no secrets;
 - in the Workspace and the home folder: `*.pem`, `*.key`, `*.p12` and `*.pfx`, but not in `node_modules` or `site-packages`. Elsewhere they are the system's certificates (`/etc/ssl/cert.pem`), and there they are the certificates that packages bring (`certifi`): HTTPS needs both;
-- in the home folder: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.pgpass`, and newcode's own config and Checkpoints;
+- in the home folder: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker/config.json`, `~/.git-credentials`, `~/.netrc`, `~/.pgpass`, the histories of shells and the like (the list is `HOME_SECRETS`), and newcode's own config and Checkpoints;
 - the clipboard, on macOS.
 
 A hard link to a secret doesn't get around this: the system refuses to make one.
+
+**A secret keeps its name.** The rules know secrets by name, so in the Workspace a command can't move, replace or delete one, nor move a folder that holds one: under another name, or in `node_modules`, it could be read. The folders are looked up before each command, but not in packages. A file that a link called `.env` leads to is closed too. The price: `git switch`, `git stash` and the like fail when they would change a committed `.env.test` or `*.key`, and so does `rm -rf` of a folder that holds one. The agent then has to ask to leave the sandbox. A command can still write to a `.env` in place.
 
 Closing everything else would break toolchains in ways that are hard to explain. The price: a command can read other projects' code.
 
@@ -138,7 +140,7 @@ On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners
 ## Still to find out
 
 - On Linux: `git commit` and `git rebase` inside bubblewrap, and why the in-memory Postgres fails inside it on Ubuntu 24.04.
-- Whether `~/.npmrc` can stay readable: installs from a private registry need it, and it holds a token. Claude Code leaves it readable for that reason. It is readable now.
+- Whether `~/.npmrc` and `~/.config/gh` can stay readable: npm and `gh` fail without them, and they can hold a token. Claude Code leaves `~/.npmrc` readable for that reason. Both are readable now.
 - What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and a fetch over SSH.
 
 ## Consequences

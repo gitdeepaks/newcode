@@ -4,7 +4,7 @@ A coding agent for your terminal. It reads and edits your project, runs commands
 
 You describe a change in plain words. The agent finds the code, makes the change and tells you what it did.
 
-The tools run on your machine. The models are called through the newcode server, which also stores your sessions and counts credits. **What you write, and what the agent reads and the output of its commands, is sent to that server and to the model provider** (Anthropic or OpenAI).
+The tools run on your machine. The models are called through the newcode server, which also stores your sessions and counts credits. **What you write, and what the agent reads and the output of its commands, is sent to that server and to the model provider** (Anthropic or OpenAI). Session titles and suggested prompts always come from an OpenAI model, so parts of a conversation with Claude go to OpenAI too.
 
 newcode is young. Read [Limits](#limits) before you rely on it.
 
@@ -277,7 +277,7 @@ That covers newcode's own file tools. What a command prints goes to the model as
 
 ### The sandbox
 
-On macOS, the agent's commands and the Checks run in a sandbox that the system enforces, also for the project's own scripts and tests. They can write only to the project, the temporary folders and newcode's cache. They can't read `.env` files, keys, `~/.ssh` or `~/.aws`, can't reach Docker, ssh-agent or `tmux` through their sockets, and can't start or steer other apps. The network is open. Bun is told not to load `.env`; a test that needs a value from it gets it through `passEnv`.
+On macOS, the agent's commands and the Checks run in a sandbox that the system enforces, also for the project's own scripts and tests. They can write only to the project, the temporary folders and newcode's cache. They can't read, move or delete `.env` files and keys, can't read logins in your home folder such as `~/.ssh`, `~/.aws` and `~/.kube`, nor your shell's history, can't reach Docker, ssh-agent or `tmux` through their sockets, and can't start or steer other apps. The network is open. Bun is told not to load `.env`; a test that needs a value from it gets it through `passEnv`.
 
 When the sandbox stops something the task needs, the agent asks you to run that command outside it. The agent commits and pushes with tools of their own, `git_commit` and `git_push`, which run git outside the sandbox, so signed commits and SSH remotes work, and run the project's hooks inside it. They never amend or force, and a push is asked about as before. A fetch over SSH has to ask to leave.
 

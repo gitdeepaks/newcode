@@ -69,6 +69,46 @@ export function evaluateReading(
 }
 
 /**
+ * Whether a search may start in a folder. A project can bring a link to one
+ * outside it, whose files the user didn't mean to show.
+ */
+export function evaluateSearch(
+  rules: readonly PermissionRule[],
+  place: Reader,
+  named: string,
+): Permission {
+  const folder = path.resolve(place.root, named);
+  if (
+    !contains(place.root, folder) ||
+    contains(place.root, realPathOf(folder))
+  ) {
+    // Outside by its name, the tool itself says why not.
+    return { effect: "allow" };
+  }
+  const subject = nameOf(place.root, folder);
+  const reading = rules.filter(({ tool }) => tool === "read_file");
+  if (reading.some((rule) => denies(rule, [subject]))) {
+    return { effect: "deny", text: subject, reason: BY_RULE };
+  }
+  const rule = reading.findLast(({ match }) => matchesPath(match, subject));
+  if (rule?.effect === "allow") {
+    return { effect: "allow" };
+  }
+  return {
+    effect: "ask",
+    tool: "read_file",
+    subject,
+    questions: [
+      {
+        text: subject,
+        reason: "is a link that leads out of the project",
+        canRemember: true,
+      },
+    ],
+  };
+}
+
+/**
  * Tells a search which files to leave out: it can't ask about each. Those are
  * secrets, also ones that the user allowed `read_file` to read, and what the
  * rules deny or ask about.

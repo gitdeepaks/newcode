@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { type Dirent, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -20,10 +20,27 @@ export const KEY_FILE = String.raw`\.(pem|key|p12|pfx)$`;
 /** Where packages bring certificates of theirs, which stay readable. */
 export const PACKAGE_FOLDER = String.raw`/(node_modules|site-packages)/`;
 
-/** The user's keys and passwords, from the home folder. */
+/**
+ * The user's keys and passwords, from the home folder, and what was typed in
+ * a shell, which can hold some. Not `~/.npmrc` and `~/.config/gh`: npm and gh
+ * fail without them.
+ */
 export const HOME_SECRETS = {
-  folders: [".ssh", ".aws", ".gnupg"],
-  files: [".netrc", ".pgpass"],
+  folders: [".ssh", ".aws", ".gnupg", ".kube", ".zsh_sessions"],
+  files: [
+    ".netrc",
+    ".pgpass",
+    ".git-credentials",
+    ".config/git/credentials",
+    ".docker/config.json",
+    ".zsh_history",
+    ".bash_history",
+    ".local/share/fish/fish_history",
+    ".python_history",
+    ".node_repl_history",
+    ".psql_history",
+    ".mysql_history",
+  ],
 };
 
 const envFile = new RegExp(ENV_FILE);
@@ -38,6 +55,66 @@ export function isHiddenFile(file: string): boolean {
     (envFile.test(named) && !envTemplate.test(named)) ||
     (keyFile.test(named) && !packageFolder.test(named))
   );
+}
+
+/** What names alone don't tell about the secrets of a project. */
+export type SecretPlaces = {
+  /** The folders that hold one, up to the project's own. */
+  folders: string[];
+  /** Files with ordinary names that a link called `.env` or the like leads to. */
+  targets: string[];
+};
+
+/** Looks through the project, but not through its packages. */
+export function findSecretPlaces(root: string): SecretPlaces {
+  const folders = new Set<string>();
+  const targets = new Set<string>();
+  function addFoldersOf(file: string) {
+    let folder = path.dirname(file);
+    while (folder.startsWith(root + path.sep) && !folders.has(folder)) {
+      folders.add(folder);
+      folder = path.dirname(folder);
+    }
+  }
+
+  const left = [root];
+  for (let folder = left.pop(); folder !== undefined; folder = left.pop()) {
+    for (const entry of entriesOf(folder)) {
+      const file = path.join(folder, entry.name);
+      if (entry.isDirectory()) {
+        if (!UNSEARCHED.has(entry.name)) {
+          left.push(file);
+        }
+        continue;
+      }
+      if (!isHiddenFile(path.relative(root, file))) {
+        continue;
+      }
+      addFoldersOf(file);
+      const real = entry.isSymbolicLink() ? realPathOr(file) : file;
+      // Not `/dev/null`, which some link to instead of having a `.env`.
+      if (!isHiddenFile(real) && isRegularFile(real)) {
+        targets.add(real);
+        addFoldersOf(real);
+      }
+    }
+  }
+  return { folders: [...folders], targets: [...targets] };
+}
+
+const UNSEARCHED = new Set([".git", "node_modules", "site-packages"]);
+
+function isRegularFile(file: string): boolean {
+  return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+function entriesOf(folder: string): Dirent[] {
+  try {
+    return readdirSync(folder, { withFileTypes: true });
+  } catch {
+    // Gone meanwhile, or closed to the user too.
+    return [];
+  }
 }
 
 /**

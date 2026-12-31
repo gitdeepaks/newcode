@@ -1013,6 +1013,60 @@ describe("reading a file that may hold secrets", () => {
     expect(read(file)).toEqual({ effect: "allow" });
   });
 
+  describe("a search that a link leads out of the project", () => {
+    beforeAll(async () => {
+      const { root } = secrets;
+      const other = path.join(root, "..", "other");
+      await mkdir(path.join(other, "deep"), { recursive: true });
+      await symlink(other, path.join(root, "linked"));
+      await symlink(path.join(root, "app"), path.join(root, "app-link"));
+    });
+
+    test.each(["grep", "glob", "list_directory"])("%s asks", (tool) => {
+      for (const folder of ["linked", "linked/deep"]) {
+        expect(read(folder, [], tool, { pattern: "a" })).toEqual({
+          effect: "ask",
+          tool: "read_file",
+          subject: folder,
+          questions: [
+            {
+              text: folder,
+              reason: "is a link that leads out of the project",
+              canRemember: true,
+            },
+          ],
+        });
+      }
+    });
+
+    test("the rules for read_file decide first", () => {
+      const search = (rules: PermissionRule[]) =>
+        read("linked", rules, "grep", { pattern: "a" }).effect;
+
+      expect(search([allowExactly("read_file", "linked")])).toBe("allow");
+      expect(search([rule("deny", "linked")])).toBe("deny");
+    });
+
+    test.each([
+      ".",
+      "app",
+      "app-link",
+      "missing",
+      // The tool itself refuses it.
+      "../other",
+    ])("%s is searched without a question", (folder) => {
+      expect(read(folder, [], "grep", { pattern: "a" })).toEqual({
+        effect: "allow",
+      });
+    });
+
+    test("and so is a search without a folder", () => {
+      expect(evaluatePermission([], secrets, "grep", { pattern: "a" })).toEqual(
+        { effect: "allow" },
+      );
+    });
+  });
+
   test("a deny wins over any other rule, also for a link", () => {
     for (const rules of [
       [rule("deny", ".env")],

@@ -7,6 +7,7 @@ import {
   HOME_SECRETS,
   KEY_FILE,
   PACKAGE_FOLDER,
+  type SecretPlaces,
 } from "./hidden-files";
 
 /** Where git keeps what can make it run a command: hooks and settings. */
@@ -52,6 +53,9 @@ const subpaths = (paths: readonly string[]) =>
 const literals = (paths: readonly string[]) =>
   paths.map((each) => `(literal ${quote(each)})`).join(" ");
 
+/** `.env` files, but not their templates. */
+const SECRET_ENV = `(require-all (regex #"${ENV_FILE}") (require-not (regex #"${ENV_TEMPLATE}")))`;
+
 /** Programs that start or steer other apps, outside the sandbox. */
 const APP_PROGRAMS = [
   "/usr/bin/osascript",
@@ -71,6 +75,7 @@ export function macosProfile({
   writable,
   ownDirs,
   definitions,
+  secrets,
   home,
 }: {
   workspace: string;
@@ -79,6 +84,8 @@ export function macosProfile({
   ownDirs: readonly string[];
   /** The user's slash commands and agents, where their links lead. */
   definitions: readonly DefinitionPlace[];
+  /** Where the Workspace's secrets are, as far as names don't tell. */
+  secrets: SecretPlaces;
   /** The home folder, as it is named and as its real path. */
   home: readonly string[];
 }): string {
@@ -87,6 +94,8 @@ export function macosProfile({
   );
   const inHome = (names: readonly string[]) =>
     home.flatMap((folder) => names.map((name) => path.join(folder, name)));
+  const homeFiles = inHome(HOME_SECRETS.files);
+  const homeFolders = inHome(HOME_SECRETS.folders);
   return [
     "(version 1)",
     "(allow default)",
@@ -106,10 +115,19 @@ export function macosProfile({
     )} ${literals([path.join(workspace, ".git", "hooks"), path.join(workspace, ".git", "config")])})`,
     `(deny file-write* ${literals([git.dotGit])})`,
 
+    // A secret is known by its name, so it has to keep it. A folder that holds
+    // one keeps its own: among packages, keys can be read.
+    `(deny file-write-unlink (require-all (subpath ${quote(workspace)}) (require-any ${SECRET_ENV} (regex #"${KEY_FILE}")) (require-not (regex #"${PACKAGE_FOLDER}"))) ${literals(
+      [...foldersUpFrom(workspace), ...secrets.folders, ...secrets.targets],
+    )} ${subpaths(homeFolders)} ${literals(
+      // For a Workspace that is the home folder, or in it.
+      [...homeFiles, ...homeFiles.flatMap(foldersUpFrom)],
+    )})`,
+
     // Reads: everything but secrets.
-    `(deny file-read-data (require-all (regex #"${ENV_FILE}") (require-not (regex #"${ENV_TEMPLATE}"))) ${subpaths(
-      inHome(HOME_SECRETS.folders),
-    )} ${literals(inHome(HOME_SECRETS.files))} ${subpaths(ownDirs)})`,
+    `(deny file-read-data ${SECRET_ENV} ${literals(secrets.targets)} ${subpaths(
+      homeFolders,
+    )} ${literals(homeFiles)} ${subpaths(ownDirs)})`,
     // Keys, but not the certificates that packages bring, nor the system's.
     `(deny file-read-data (require-all (regex #"${KEY_FILE}") (require-any ${subpaths(
       [workspace, ...home],
@@ -130,6 +148,12 @@ export function macosProfile({
     "(deny appleevent-send)",
     '(deny mach-lookup (global-name-regex #"^com\\.apple\\.lsd\\.") (global-name "com.apple.pasteboard.1"))',
   ].join("\n");
+}
+
+/** The folder and all above it, in case they are in a temporary one. */
+function foldersUpFrom(folder: string): string[] {
+  const parent = path.dirname(folder);
+  return parent === folder ? [] : [folder, ...foldersUpFrom(parent)];
 }
 
 /** The files, and every folder that could be moved away with them. */

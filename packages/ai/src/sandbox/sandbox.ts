@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { definitionPlaces } from "../definitions/definition-places";
+import { findSecretPlaces } from "./hidden-files";
 import { gitFolders, macosProfile } from "./macos";
 
 /**
@@ -74,7 +75,7 @@ export function createSandbox({
 
   const root = realpathSync(workspace);
   const cache = realpathSync(cacheDir);
-  const profile = macosProfile({
+  const places = {
     workspace: root,
     git: gitFolders(root),
     writable: [root, ...realPaths(tempDirs), cache],
@@ -84,13 +85,15 @@ export function createSandbox({
       ({ isUsers }) => isUsers,
     ),
     home: [home, ...realPaths([home])],
-  });
+  };
+  const secretsNow = keepFresh(() => findSecretPlaces(root));
+  const profileNow = () => macosProfile({ ...places, secrets: secretsNow() });
 
   // A sandbox can't start inside another one, and the system can change.
-  const probe = Bun.spawnSync([SANDBOX_EXEC, "-p", profile, "/usr/bin/true"], {
-    stdout: "ignore",
-    stderr: "pipe",
-  });
+  const probe = Bun.spawnSync(
+    [SANDBOX_EXEC, "-p", profileNow(), "/usr/bin/true"],
+    { stdout: "ignore", stderr: "pipe" },
+  );
   if (probe.exitCode !== 0) {
     const said = probe.stderr.toString().trim().split("\n")[0];
     return {
@@ -103,7 +106,7 @@ export function createSandbox({
     isOn: true,
     wrap(argv, env) {
       return {
-        argv: [SANDBOX_EXEC, "-p", profile, ...argv],
+        argv: [SANDBOX_EXEC, "-p", profileNow(), ...argv],
         env: {
           ...env,
           // Bun reads `.env` before anything else, and the sandbox hides it.
@@ -118,6 +121,23 @@ export function createSandbox({
         },
       };
     },
+  };
+}
+
+/** The share of the time that looking again may take, in a huge project. */
+const SEARCH_SHARE = 0.1;
+
+/** Looks again when it is asked, unless the last look was slow and recent. */
+function keepFresh<T>(look: () => T): () => T {
+  let found: { value: T; until: number } | null = null;
+  return () => {
+    const start = performance.now();
+    if (found === null || start >= found.until) {
+      const value = look();
+      const end = performance.now();
+      found = { value, until: end + (end - start) / SEARCH_SHARE };
+    }
+    return found.value;
   };
 }
 
@@ -140,6 +160,6 @@ export function sandboxNote(output: string): string | null {
   return /Operation not permitted|not permitted by sandbox|deny\(\d+\)/i.test(
     output,
   )
-    ? "newcode: this may have been stopped by newcode's sandbox. Commands in it can write only to the project, the temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent, tmux) or other apps. If the command really needs more, run it again with `outsideSandbox` saying why: the user is asked."
+    ? "newcode: this may have been stopped by newcode's sandbox. Commands in it can write only to the project, the temporary folders and a cache; can't read, move or delete secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent, tmux) or other apps. If the command really needs more, run it again with `outsideSandbox` saying why: the user is asked."
     : null;
 }

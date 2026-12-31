@@ -10,7 +10,7 @@ import {
   type Place,
   type Risk,
 } from "./command-risk";
-import { evaluateReading } from "./reading";
+import { evaluateReading, evaluateSearch } from "./reading";
 import type { NeedsAnswer } from "./risk";
 import {
   ASK_BY_RULE,
@@ -129,6 +129,12 @@ export function evaluatePermission(
   if (toolName === "apply_patch") {
     return evaluatePatch(rules, place, input);
   }
+  if (SEARCH_TOOLS.has(toolName)) {
+    const parsed = fileInputSchema.safeParse(input);
+    return parsed.success
+      ? evaluateSearch(rules, place, parsed.data.path)
+      : { effect: "allow" };
+  }
   const tool = guardedToolSchema.safeParse(toolName);
   if (!tool.success) {
     return { effect: "allow" };
@@ -156,6 +162,13 @@ export function evaluatePermission(
     ? change
     : allOf([change, evaluateReading(rules, place, file)]);
 }
+
+/** They look through the folder they are given, also behind a link. */
+const SEARCH_TOOLS: ReadonlySet<string> = new Set([
+  "grep",
+  "glob",
+  "list_directory",
+]);
 
 function evaluateFile(
   rules: readonly PermissionRule[],

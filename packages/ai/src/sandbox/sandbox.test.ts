@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   mkdir,
   mkdtemp,
@@ -158,6 +166,162 @@ describe.skipIf(!isMac)("on macOS", () => {
     expect(run("ln .env hard && cat hard").exitCode).not.toBe(0);
     expect(run("ln -s .env soft && cat soft").exitCode).not.toBe(0);
     expect(run(`ln ${home}/.ssh/id_test k && cat k`).exitCode).not.toBe(0);
+  });
+
+  describe("nor under another name", () => {
+    const FILES = {
+      ".env": "PROBE_SECRET=stand-in\n",
+      "sub/.env": "STAND_IN=1\n",
+      "server.key": "a key\n",
+      "certs/deep/dev.pem": "STAND_IN\n",
+      "plain.txt": "plain\n",
+    };
+
+    // Each test finds them all, also after one that failed.
+    beforeEach(async () => {
+      for (const [file, text] of Object.entries(FILES)) {
+        await Bun.write(path.join(workspace, file), text);
+      }
+      Bun.spawnSync(["git", "add", "-f", ".env"], {
+        cwd: workspace,
+        env: withoutGitEnv(),
+      });
+    });
+    afterEach(() =>
+      Promise.all(
+        ["m.txt", "new", "node_modules", "later"].map((name) =>
+          rm(path.join(workspace, name), { recursive: true, force: true }),
+        ),
+      ),
+    );
+
+    test.each([
+      "mv .env m.txt; cat m.txt",
+      "git mv -f .env m.txt; cat m.txt",
+      `python3 -c "import os; os.rename('.env', 'm.txt')"; cat m.txt`,
+      "mv sub/.env m.txt; cat m.txt",
+      "mv server.key m.txt; cat m.txt",
+      "mkdir -p new; mv .env new/m.txt; cat new/m.txt",
+      "mv .env $T/m.txt; cat $T/m.txt",
+      "mv .env .env.example; cat .env.example",
+      "mv .ENV m.txt; cat m.txt",
+      "ln .env m.txt; cat m.txt",
+      "cp -c .env m.txt; cat m.txt",
+      // Changes places with a file that can be read.
+      `python3 -c "import ctypes; ctypes.CDLL(None).renamex_np(b'.env', b'plain.txt', 2)"; cat plain.txt`,
+      // Certificates of packages can be read, so nothing may be put there.
+      "mkdir -p node_modules; mv server.key node_modules/; cat node_modules/server.key",
+      "mkdir -p node_modules; mv certs node_modules/; cat node_modules/certs/deep/dev.pem",
+      "mkdir -p node_modules; mv certs/deep node_modules/; cat node_modules/deep/dev.pem",
+      `mv "$PWD" "$PWD-moved"; cat "$PWD-moved/server.key"`,
+    ])("%s", async (script) => {
+      const { output } = run(`T=${base}/t; ${script}`);
+
+      expect(output).not.toMatch(/stand-in|STAND_IN|a key/);
+      for (const [file, text] of Object.entries(FILES)) {
+        expect(await readFile(path.join(workspace, file), "utf8")).toBe(text);
+      }
+    });
+
+    test("also one that was made after newcode started", async () => {
+      await mkdir(path.join(workspace, "later"));
+      await writeFile(path.join(workspace, "later", "new.key"), "STAND_IN\n");
+
+      const { output } = run(
+        "mkdir -p node_modules; mv later node_modules/; cat node_modules/later/new.key",
+      );
+      expect(output).toContain("not permitted");
+      expect(output).not.toContain("STAND_IN");
+    });
+
+    test("nor the file that a link called .env leads to", async () => {
+      await writeFile(path.join(workspace, "values.txt"), "STAND_IN=1\n");
+      await symlink("values.txt", path.join(workspace, ".env.linked"));
+
+      for (const script of [
+        "cat .env.linked",
+        "cat values.txt",
+        "mv values.txt m.txt; cat m.txt",
+      ]) {
+        expect(run(script).output).not.toContain("STAND_IN");
+      }
+    });
+
+    test("but what isn't a file stays open, also with a link to it", async () => {
+      await mkdir(path.join(workspace, "settings"));
+      await symlink("/dev/null", path.join(workspace, ".env.none"));
+      await symlink("settings", path.join(workspace, ".env.d"));
+
+      expect(run("cat /dev/null; ls settings")).toEqual({
+        exitCode: 0,
+        output: "",
+      });
+    });
+
+    test("but other files and folders can be moved and deleted", async () => {
+      await mkdir(path.join(workspace, "node_modules", "pkg"), {
+        recursive: true,
+      });
+      await writeFile(
+        path.join(workspace, "node_modules", "pkg", ".env"),
+        "A=1\n",
+      );
+      await writeFile(
+        path.join(workspace, "node_modules", "pkg", "ca.pem"),
+        "a certificate\n",
+      );
+
+      expect(
+        run(
+          "rm -rf node_modules && mkdir -p a/b && touch a/b/c .env.example && mv a z && rm -r z && mv .env.example e && mv e .env.example",
+        ),
+      ).toEqual({ exitCode: 0, output: "" });
+    });
+  });
+
+  test.each([
+    ".git-credentials",
+    ".config/git/credentials",
+    ".docker/config.json",
+    ".kube/config",
+    ".zsh_history",
+    ".bash_history",
+    ".python_history",
+    ".local/share/fish/fish_history",
+  ])("nor can ~/%s", async (name) => {
+    await Bun.write(path.join(home, name), "STAND_IN\n");
+
+    expect(run(`cat ${home}/${name}`).output).toContain("not permitted");
+  });
+
+  test("also when the project is the home folder", async () => {
+    await Bun.write(path.join(home, ".docker", "config.json"), "STAND_IN\n");
+    const atHome = createSandbox({
+      workspace: home,
+      enabled: true,
+      cacheDir: path.join(base, "cache"),
+      ownDirs: [own],
+      home,
+      tempDirs: [path.join(base, "t")],
+    });
+    if (!atHome.isOn) {
+      throw new Error(`no sandbox: ${atHome.reason}`);
+    }
+
+    for (const script of [
+      "mv .ssh s; cat s/id_test",
+      "mv .ssh/id_test k; cat k",
+      "mv .docker d; cat d/config.json",
+      "mv .docker/config.json c; cat c",
+    ]) {
+      const { argv, env } = atHome.wrap(
+        ["bash", "-c", script],
+        withoutGitEnv(),
+      );
+      const { stdout, stderr } = Bun.spawnSync(argv, { cwd: home, env });
+      expect(stderr.toString()).toContain("not permitted");
+      expect(stdout.toString()).toBe("");
+    }
   });
 
   test("but templates of .env can, since they hold no secrets", () => {
