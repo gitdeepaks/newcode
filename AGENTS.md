@@ -47,6 +47,7 @@
 - Keep server routes chained in `apps/server/src/app.ts` and export `AppType` from the chained route value so the CLI RPC client can infer request and response types.
 - For Hono request body validation, prefer `zValidator` from `@hono/zod-validator` with a Zod schema over manual `c.req.json()` parsing, `hono/validator` casts, or ad hoc `unknown` object checks.
 - For client-side object parsing, prefer Zod schemas over manual `typeof`/`in` checks. This includes route state, search params, local storage payloads, and external data before rendering or branching on it.
+- The prompt takes text while a reply runs. A dialog that opens without the user asking for it, such as a question of the agent, sets `comesUnasked` in `useTuiLayer`, or keys typed for the prompt answer it.
 - A request of the CLI goes through `load` (`apps/cli/src/lib/load.ts`), and what went wrong is told in the words of `apps/cli/src/lib/failure.ts`. An error of `fetch` is written for programmers: never show its message.
 - Use raw `fetch` only for external services or endpoints that cannot reasonably use the Hono RPC client, and keep that exception local and explicit.
 

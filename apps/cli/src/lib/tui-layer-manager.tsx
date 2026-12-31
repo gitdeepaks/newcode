@@ -11,12 +11,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { typing } from "./typing";
 
 export type TuiLayerKeyHandler = (key: KeyEvent) => boolean | undefined;
 
 type TuiLayer = {
   id: string;
   takesFocus: boolean;
+  comesUnasked: boolean;
   onKey?: TuiLayerKeyHandler;
 };
 
@@ -51,6 +53,19 @@ export function TuiLayerManagerProvider({
   }, []);
 
   useKeyboard((key) => {
+    // Esc and Ctrl+C only ever say no.
+    const isLeaving = key.name === "escape" || (key.ctrl && key.name === "c");
+    if (
+      !isLeaving &&
+      typing.isGoingOn() &&
+      layers.findLast((layer) => layer.takesFocus)?.comesUnasked
+    ) {
+      typing.note();
+      // Or a text field in it takes the key.
+      key.preventDefault();
+      return;
+    }
+
     for (const layer of [...layers].reverse()) {
       if (layer.onKey?.(key)) {
         return;
@@ -82,15 +97,20 @@ export function TuiLayerManagerProvider({
  * handle keys must not set it. A screen's layer registers after, so above,
  * the fields inside it (React runs child effects first), and would otherwise
  * keep them from ever being focused.
+ *
+ * One that `comesUnasked`, such as a question of the agent, gets no keys while
+ * the user is still typing what they began before it was there.
  */
 export function useTuiLayer(options?: {
   onKey?: TuiLayerKeyHandler;
   takesFocus?: boolean;
+  comesUnasked?: boolean;
 }) {
   const context = useContext(TuiLayerManagerContext);
   const id = useId();
   const onKeyRef = useRef(options?.onKey);
   const takesFocus = options?.takesFocus === true;
+  const comesUnasked = options?.comesUnasked === true;
 
   onKeyRef.current = options?.onKey;
 
@@ -106,9 +126,10 @@ export function useTuiLayer(options?: {
     return registerLayer({
       id,
       takesFocus,
+      comesUnasked,
       onKey: (key) => onKeyRef.current?.(key),
     });
-  }, [id, takesFocus, registerLayer]);
+  }, [id, takesFocus, comesUnasked, registerLayer]);
 
   return {
     isFocused: focusedLayerId === id,

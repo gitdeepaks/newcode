@@ -2,6 +2,7 @@ import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { z } from "zod";
 import { App } from "../app";
+import { BUSY_PROMPT_ID } from "../components/prompt-text-area";
 import { router } from "../routes/router";
 
 /**
@@ -104,19 +105,20 @@ async function waitFor(text: string, gone?: string): Promise<boolean> {
 }
 
 /**
- * A text field that is disabled, such as the prompt while a turn runs, has no
- * focus, and what is typed then is lost. A reply shows before its turn ends.
+ * The prompt takes text while a turn runs, but sends nothing, and Tab does
+ * nothing. A reply shows before its turn ends.
  */
 async function waitForTextField(): Promise<boolean> {
   // Short enough to say so before the test times out.
   const deadline = Date.now() + 10_000;
-  while (
-    screen.renderer.currentFocusedEditor === null &&
-    Date.now() < deadline
-  ) {
+  const isThere = () => {
+    const field = screen.renderer.currentFocusedEditor;
+    return field !== null && field.id !== BUSY_PROMPT_ID;
+  };
+  while (!isThere() && Date.now() < deadline) {
     await act(() => Bun.sleep(20));
   }
-  return screen.renderer.currentFocusedEditor !== null;
+  return isThere();
 }
 
 /**

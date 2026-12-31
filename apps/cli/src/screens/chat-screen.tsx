@@ -256,6 +256,23 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     ready: hydrated && !isReadOnly && !isBusy && !compacting,
   });
 
+  /** False if nothing was under way. */
+  function stopWork(): boolean {
+    if (session.skipChecks()) {
+      return true;
+    }
+    if (isBusy) {
+      suggestions.cancel();
+      session.stopTurn();
+      return true;
+    }
+    if (compacting) {
+      session.cancelCompact();
+      return true;
+    }
+    return false;
+  }
+
   useTuiLayer({
     onKey: (key) => {
       if (
@@ -267,20 +284,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         session.loadAgain();
         return true;
       }
-      if (key.name === "escape") {
-        if (session.skipChecks()) {
-          return true;
-        }
-        if (isBusy) {
-          suggestions.cancel();
-          session.stopTurn();
-        } else if (compacting) {
-          session.cancelCompact();
-        } else if (isReadOnly) {
+      // Otherwise the prompt's: Esc closes its menus first, and only it knows
+      // whether leaving would lose text.
+      if (key.name === "escape" && isReadOnly) {
+        if (!stopWork()) {
           goBack();
-        } else {
-          // The prompt's: only it knows whether leaving would lose text.
-          return false;
         }
         return true;
       }
@@ -377,7 +385,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
           <PromptTextArea
             width={contentWidth}
             clearOnSubmit
-            disabled={isBusy || compacting || undo.undoing}
+            busy={isBusy || compacting || undo.undoing}
+            hasFailed={session.hasFailed}
+            onStop={stopWork}
             opening={
               hydrated ? null : loadFailure === null ? "opening…" : "not loaded"
             }
