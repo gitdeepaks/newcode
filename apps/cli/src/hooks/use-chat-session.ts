@@ -95,6 +95,7 @@ export function useChatSession({
   const [subagent, setSubagent] = useState<SubagentOf | null>(null);
   /** From the user's message until the checks after the last reply are done. */
   const [turnOpen, setTurnOpen] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
   const modelIdRef = useRef(modelId);
   modelIdRef.current = modelId;
   /** Why the last request failed. */
@@ -258,6 +259,7 @@ export function useChatSession({
           return;
         }
         if (isError) {
+          setHasFailed(true);
           handleFailedRequest();
         }
         const end = turnEnd({ message, isAbort, isError, finishReason });
@@ -488,6 +490,7 @@ export function useChatSession({
   /** `name` is what `/undo` calls it. */
   function openTurn(name: string, agent: TurnAgent, typed = name) {
     setTurnOpen(true);
+    setHasFailed(false);
     // Named here, so its Turn can be found by it for "revert to here".
     const turn = { id: crypto.randomUUID(), isClosed: false, agent, typed };
     turnRef.current = turn;
@@ -615,6 +618,8 @@ export function useChatSession({
     /** Who works on the open Turn: its file can have changed meanwhile. */
     turnAgent: turnOpen ? describeTurnAgent(turnRef.current.agent) : null,
     isBusy,
+    /** The last Turn ended in an error. */
+    hasFailed,
     submit,
     runCommand,
     runningCommand,
