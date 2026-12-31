@@ -171,10 +171,9 @@ export const undo: Scenario[] = [
       });
       const window = await chat(lab, "go [[work]]", YOLO);
       await window.say("/undo");
-      await window.waitFor(/Undid|changed since/);
-      const screen = await window.screen();
-      if (/changed since/.test(screen)) {
-        await window.waitFor("enter");
+      const screen = await window.waitFor(/Undid|Some files changed since/);
+      // It asks first if it sees that the file has changed again.
+      if (screen.includes("Some files changed since")) {
         await Bun.sleep(700);
         await window.keys("Enter");
         await Bun.sleep(700);
