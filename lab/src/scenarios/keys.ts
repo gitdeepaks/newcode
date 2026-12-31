@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chat, IDLE, type Scenario } from "../scenario";
+import { chat, IDLE, RUNS_COMMANDS, type Scenario } from "../scenario";
 
 export const keys: Scenario[] = [
   {
@@ -44,7 +44,7 @@ export const keys: Scenario[] = [
           },
         ],
       });
-      const window = await lab.newcode();
+      const window = await lab.newcode({ args: RUNS_COMMANDS });
       await window.say("go [[long]]");
       while (!(await lab.exists("project/started"))) {
         await Bun.sleep(50);

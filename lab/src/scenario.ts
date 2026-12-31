@@ -16,13 +16,19 @@ export type Scenario = {
 /** What the prompt suggests once a turn is over: the next message can go. */
 export const IDLE = "Add a test for it";
 
+/**
+ * For a scenario in which the agent runs commands. Without a sandbox, which
+ * there is only on macOS, newcode asks before each of them.
+ */
+export const RUNS_COMMANDS = process.platform === "darwin" ? [] : ["--yolo"];
+
 /** Opens newcode, sends a message, and waits for the end of its turn. */
 export async function chat(
   lab: Lab,
   message = "say hi",
-  size: { width?: number; height?: number } = {},
+  options: { args?: string[]; width?: number; height?: number } = {},
 ): Promise<Terminal> {
-  const window = await lab.newcode(size);
+  const window = await lab.newcode(options);
   await window.say(message);
   await window.waitFor(IDLE, 20);
   return window;

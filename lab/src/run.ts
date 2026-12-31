@@ -170,3 +170,5 @@ async function report(results: Result[]) {
 }
 
 await main();
+// What a scenario that ran out of time still waits for would keep it open.
+process.exit();

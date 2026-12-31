@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chat, IDLE, type Scenario } from "../scenario";
+import { chat, IDLE, RUNS_COMMANDS, type Scenario } from "../scenario";
 import type { Step } from "../script";
 
 const call = (tool: string, input: object = {}): Step => ({
@@ -120,9 +120,11 @@ export const files: Scenario[] = [
         if (git) {
           await lab.sh("git init -q && git add -A && git commit -qm first");
         }
-        const window = await chat(lab, "go [[change]]");
+        const window = await chat(lab, "go [[change]]", {
+          args: RUNS_COMMANDS,
+        });
         await window.say("/diff");
-        await window.waitFor("made.txt");
+        await window.waitFor("2 files: 1 added");
         await window.keys("Escape");
         await window.waitFor(IDLE);
         await window.say("/undo");
@@ -133,7 +135,10 @@ export const files: Scenario[] = [
         await window.waitFor(/Redid|Redone|took back/i);
         assert.equal(await lab.read("project/a.txt"), "after\n");
         await window.say("/undo");
-        while (await lab.exists("project/made.txt")) {
+        while (
+          (await lab.exists("project/made.txt")) ||
+          (await lab.read("project/a.txt")) !== "before\n"
+        ) {
           await Bun.sleep(50);
         }
         await window.close();
@@ -177,7 +182,7 @@ export const files: Scenario[] = [
           DONE,
         ],
       });
-      await chat(lab, "go [[git]]");
+      await chat(lab, "go [[git]]", { args: RUNS_COMMANDS });
       const [status, commit] = await lab.toolResults();
       assert.match(status ?? "", /नया\.txt/);
       assert.match(commit ?? "", /the hook says no/);

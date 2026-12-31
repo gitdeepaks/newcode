@@ -17,9 +17,15 @@ export type Database = {
 /**
  * A real Postgres in Docker, thrown away after the run. The in-memory one of
  * the tests answers one request at a time and mixes up parallel ones, which
- * newcode sends all the time. Null without Docker.
+ * newcode sends all the time. Null without Docker, and without a server of the
+ * lab's own in `LAB_POSTGRES`, such as in a container that has no Docker.
  */
 export async function startDatabase(): Promise<Database | null> {
+  const given = process.env.LAB_POSTGRES;
+  return given === undefined ? startContainer() : useServer(given);
+}
+
+async function startContainer(): Promise<Database | null> {
   const name = `newcode-lab-${process.pid}`;
   const started = await docker(
     ...["run", "--detach", "--rm", "--name", name],
@@ -32,8 +38,17 @@ export async function startDatabase(): Promise<Database | null> {
     return null;
   }
   const address = await docker("port", name, "5432/tcp");
-  const url = (database: string) =>
-    `postgresql://postgres@${address?.trim()}/${database}`;
+  return useServer(`postgresql://postgres@${address?.trim()}`, async () => {
+    await docker("kill", name);
+  });
+}
+
+/** `server` is its address, without a database. */
+async function useServer(
+  server: string,
+  stop?: () => Promise<void>,
+): Promise<Database> {
+  const url = (database: string) => `${server}/${database}`;
   await untilReady(url("postgres"));
 
   const admin = new SQL(url("postgres"), { max: 1 });
@@ -50,7 +65,7 @@ export async function startDatabase(): Promise<Database | null> {
     },
     async stop() {
       await admin.close();
-      await docker("kill", name);
+      await stop?.();
     },
   };
 }
