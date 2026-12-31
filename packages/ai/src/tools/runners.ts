@@ -1,11 +1,4 @@
-import {
-  readFile as fsReadFile,
-  lstat,
-  mkdir,
-  readdir,
-  stat,
-  unlink,
-} from "node:fs/promises";
+import { lstat, mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
@@ -38,6 +31,7 @@ import type {
   WriteFileInput,
   WriteFileOutput,
 } from "./specs";
+import { readText, readTextToChangeOrNull } from "./text-files";
 
 // read_file ------------------------------------------------------------------
 
@@ -47,11 +41,22 @@ export async function readFile(
   { reads }: ToolOptions = {},
 ): Promise<ReadFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
-  const raw = await fsReadFile(abs, "utf8");
-  // Part of a file counts: the edit itself has to match what is there.
-  reads?.saw(realPathOf(abs), raw);
-
-  return readPage(raw, input);
+  const { text, encoding } = await readText(abs, input.path);
+  // Part of a file counts: the edit itself has to match what is there. So
+  // does one that can't be shown, which a patch may delete.
+  reads?.saw(realPathOf(abs), text);
+  switch (encoding) {
+    case "utf-8":
+      return readPage(text, input);
+    case "unknown":
+      return { ...readPage(text, input), notUtf8: true };
+    case "utf-16":
+      throw new Error(
+        `${input.path} is UTF-16, which read_file can't show. Read it with bash: iconv -f UTF-16 -t UTF-8.`,
+      );
+    case "binary":
+      throw new Error(`${input.path} is a binary file, not text.`);
+  }
 }
 
 // write_file -----------------------------------------------------------------
@@ -64,7 +69,7 @@ export async function writeFile(
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
   await mkdir(path.dirname(abs), { recursive: true });
   const before = await changeFile(abs, async (realPath) => {
-    const existing = await readTextOrNull(realPath);
+    const existing = await readTextToChangeOrNull(realPath, input.path);
     // Creating a file needs no read; replacing one does, as an edit does.
     if (existing !== null) {
       assertSeen(reads, [{ realPath, content: existing, file: input.path }]);
@@ -83,18 +88,6 @@ export async function writeFile(
       input.content,
     ),
   };
-}
-
-/** A file's text before it is replaced; null if there was none. */
-async function readTextOrNull(file: string): Promise<string | null> {
-  try {
-    return await fsReadFile(file, "utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return null;
-    }
-    throw error;
-  }
 }
 
 // delete_file ----------------------------------------------------------------
@@ -133,6 +126,7 @@ export async function listDirectory(
 ): Promise<ListDirectoryOutput> {
   const root = resolveWithinWorkspace(workspaceRoot, input.path);
   const entries: ListEntry[] = [];
+  const unreadable: string[] = [];
   let truncated = false;
 
   if (input.recursive) {
@@ -142,7 +136,7 @@ export async function listDirectory(
       if (dir === undefined) {
         break;
       }
-      const dirents = await readdir(dir, { withFileTypes: true });
+      const dirents = await readFolder(dir, dir === root ? null : unreadable);
       for (const dirent of dirents) {
         if (entries.length >= LIST_MAX_ENTRIES) {
           truncated = true;
@@ -171,7 +165,24 @@ export async function listDirectory(
     }
   }
 
-  return { entries, truncated };
+  return {
+    entries,
+    truncated,
+    ...unreadableOf(unreadable.map((dir) => path.relative(root, dir))),
+  };
+}
+
+/** One that the system refuses to show is empty, and noted in `unreadable`. */
+async function readFolder(dir: string, unreadable: string[] | null) {
+  try {
+    return await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if (unreadable === null) {
+      throw error;
+    }
+    unreadable.push(dir);
+    return [];
+  }
 }
 
 async function toListEntry(
@@ -218,7 +229,7 @@ async function globWithRipgrep(
   target: string,
   pattern: string,
 ): Promise<GlobOutput> {
-  const args = ["--files", "--glob", pattern, "--", target];
+  const args = ["--files", "--null", "--glob", pattern, "--", target];
   const proc = Bun.spawn([await ripgrepPath(), ...args], {
     cwd: workspaceRoot,
     stdout: "pipe",
@@ -231,13 +242,11 @@ async function globWithRipgrep(
     proc.exited,
   ]);
 
-  if (exitCode !== 0 && exitCode !== 1) {
-    throw new Error(stderr.trim() || `ripgrep exited with code ${exitCode}`);
-  }
+  const unreadable = unreadableIn(stderr, exitCode, target);
 
   const paths: string[] = [];
   let truncated = false;
-  for (const raw of stdout.split("\n")) {
+  for (const raw of stdout.split("\0")) {
     if (!raw) continue;
     if (paths.length >= GLOB_MAX_PATHS) {
       truncated = true;
@@ -248,7 +257,11 @@ async function globWithRipgrep(
     paths.push(toWorkspaceRelativePath(workspaceRoot, resolved));
   }
 
-  return { paths: paths.sort(), truncated };
+  return {
+    paths: paths.sort(),
+    truncated,
+    ...unreadableOf(unreadable.map((file) => displayPath(workspaceRoot, file))),
+  };
 }
 
 async function globWithBun(
@@ -388,12 +401,15 @@ export async function grep(
     list(),
   ]);
 
-  // ripgrep exits 1 when there are no matches — that's not an error.
-  if (exitCode !== 0 && exitCode !== 1) {
-    throw new Error(stderr.trim() || `ripgrep exited with code ${exitCode}`);
-  }
+  const unreadable = unreadableIn(stderr, exitCode, target).filter(
+    (file) => !isSkipped(file),
+  );
+  const notSearched = {
+    ...skippedOf(skipped),
+    ...unreadableOf(unreadable.map((file) => displayPath(workspaceRoot, file))),
+  };
   if (leftOut.size === 0) {
-    return { matches, truncated: false, ...skippedOf(skipped) };
+    return { matches, truncated: false, ...notSearched };
   }
   const files = [...leftOut]
     .map(([path, matches]) => ({ path, matches }))
@@ -406,21 +422,58 @@ export async function grep(
       fileCount: files.length,
       files: files.slice(0, GREP_NAMED_FILES),
     },
-    ...skippedOf(skipped),
+    ...notSearched,
   };
 }
 
 const SKIPPED_NAMED_FILES = 10;
 
 function skippedOf(files: readonly string[]): { skipped?: SkippedFiles } {
-  return files.length === 0
-    ? {}
-    : {
-        skipped: {
-          files: [...files].sort().slice(0, SKIPPED_NAMED_FILES),
-          fileCount: files.length,
-        },
-      };
+  return files.length === 0 ? {} : { skipped: firstOf(files) };
+}
+
+function unreadableOf(files: readonly string[]): {
+  unreadable?: SkippedFiles;
+} {
+  return files.length === 0 ? {} : { unreadable: firstOf(files) };
+}
+
+function firstOf(files: readonly string[]): SkippedFiles {
+  return {
+    files: [...files].sort().slice(0, SKIPPED_NAMED_FILES),
+    fileCount: files.length,
+  };
+}
+
+/**
+ * What ripgrep couldn't open on its way: its exit code is the same as for a
+ * bad pattern, which throws here, as does a target that can't be opened.
+ */
+function unreadableIn(
+  stderr: string,
+  exitCode: number,
+  target: string,
+): string[] {
+  // It exits with 1 when there are no matches, which is no error.
+  if (exitCode === 0 || exitCode === 1) {
+    return [];
+  }
+  const files = stderr
+    .trim()
+    .split(/\n(?=rg: )/)
+    .map((line) => {
+      // Of a target it says "rg: x: IO error for operation on x: …".
+      const [, file, twice] =
+        /^rg: (.+?)(: IO error for operation on \1)?: [^:]+ \(os error \d+\)$/s.exec(
+          line,
+        ) ?? [];
+      return twice === undefined ? file : target;
+    });
+  const named = files.filter((file) => file !== undefined);
+  if (named.length < files.length || named.includes(target)) {
+    throw new Error(stderr.trim() || `ripgrep exited with code ${exitCode}`);
+  }
+  return [...new Set(named)];
 }
 
 /** What a tool leaves out when it wasn't told. */
@@ -494,17 +547,24 @@ export async function gitStatus(
     "status",
     "--porcelain=v1",
     "-b",
+    // Names as they are. Without it, git writes "\\340\\244" for a letter.
+    "-z",
   ]);
-  const lines = status.stdout.split("\n").filter(Boolean);
+  const lines = status.stdout.split("\0").filter(Boolean);
   const branch =
     parseGitStatusBranch(lines[0]) || (await getGitBranch(workspaceRoot));
   const staged = new Set<string>();
   const unstaged = new Set<string>();
   const untracked = new Set<string>();
 
-  for (const line of lines.slice(1)) {
+  const entries = lines.slice(1).values();
+  for (const line of entries) {
     const parsed = parseGitPorcelainLine(line);
     if (!parsed) continue;
+    if (/[RC]/.test(parsed.indexStatus + parsed.worktreeStatus)) {
+      // The old name comes after the new one.
+      entries.next();
+    }
 
     if (parsed.indexStatus === "?" && parsed.worktreeStatus === "?") {
       untracked.add(parsed.path);
@@ -551,25 +611,8 @@ function parseGitPorcelainLine(
 ): { indexStatus: string; worktreeStatus: string; path: string } | null {
   const [indexStatus, worktreeStatus] = line;
   if (line.length < 4 || !indexStatus || !worktreeStatus) return null;
-  const rawPath = line.slice(3);
-  const renamedPath = rawPath.includes(" -> ")
-    ? rawPath.slice(rawPath.lastIndexOf(" -> ") + 4)
-    : rawPath;
 
-  return {
-    indexStatus,
-    worktreeStatus,
-    path: stripPorcelainQuotes(renamedPath),
-  };
-}
-
-function stripPorcelainQuotes(filePath: string): string {
-  if (!filePath.startsWith('"') || !filePath.endsWith('"')) return filePath;
-  try {
-    return JSON.parse(filePath) as string;
-  } catch {
-    return filePath.slice(1, -1);
-  }
+  return { indexStatus, worktreeStatus, path: line.slice(3) };
 }
 
 function sortUnique(values: string[]): string[] {

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readdir, readFile, realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { homedir, platform, release } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
@@ -7,6 +7,7 @@ import { definitionPlaces, isInPlace } from "../definitions/definition-places";
 import { readOnlyGit } from "../git/read-only-git";
 import { isHiddenFile } from "../sandbox/hidden-files";
 import { gitStatus } from "../tools/runners";
+import { readText } from "../tools/text-files";
 import {
   ENVIRONMENT_TREE_MAX_CHARS,
   INSTRUCTION_FILE_MAX_CHARS,
@@ -155,8 +156,11 @@ async function readFirst(
       if (!mayHoldInstructions(relative(realRoot, realFile))) {
         continue;
       }
-      const content = (await readFile(realFile, "utf8")).trim();
-      return content === "" ? null : { name, content };
+      const { text, encoding } = await readText(realFile, name);
+      const content = text.trim();
+      return content === "" || encoding === "binary" || encoding === "utf-16"
+        ? null
+        : { name, content };
     } catch {
       return null;
     }
