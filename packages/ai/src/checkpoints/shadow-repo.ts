@@ -283,6 +283,9 @@ export async function openShadowRepo({
     /** Records the whole folder, and `files` even if they are ignored. */
     async snapshot(files: readonly string[] = []): Promise<Snapshot> {
       const head = readHead(root);
+      // It is waited for at the end. If something else fails before, this one
+      // would be an error that nobody catches.
+      head.catch(() => {});
       await readPermissionsOnce();
       const listed = fields(
         (
