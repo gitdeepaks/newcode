@@ -1,9 +1,9 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Subprocess } from "bun";
 import { z } from "zod";
 import type { Database } from "./database";
-import { installCli } from "./package";
+import { installCli, type Release } from "./package";
 import {
   type Control,
   type Fault,
@@ -15,12 +15,13 @@ import { type SignIn, startSignIn } from "./sign-in";
 import { LabError, Terminal } from "./terminal";
 
 export type Run = {
-  /** The packaged CLI. */
-  app: string;
+  release: Release;
   /** Null: each server has an in-memory one. */
   database: Database | null;
   certificate: { key: string; cert: string };
 };
+
+const REPO = resolve(import.meta.dirname, "../..");
 
 /** What the home screen's prompt says once newcode is ready. */
 const READY = "Press Enter to open chat";
@@ -65,7 +66,7 @@ export class Lab {
       signIn: signIn.port,
       callback: freePort(),
     };
-    const program = await installCli(run.app, home, ports);
+    const program = await installCli(run.release.app, home, ports);
     const lab = new Lab(
       name,
       dir,
@@ -128,6 +129,43 @@ export class Lab {
       );
       await chmod(join(this.dir, "bin", name), 0o755);
     }
+  }
+
+  /**
+   * Runs the real `install.sh`, which downloads the lab's own release. It says
+   * all that it printed, and how it ended.
+   */
+  async install(
+    env: Record<string, string> = {},
+  ): Promise<{ said: string; exitCode: number }> {
+    await this.write(
+      "bin/curl",
+      `#!/bin/bash
+while [ $# -gt 0 ]; do
+  case "$1" in -o) to="$2"; shift ;; http*) from="$1" ;; esac
+  shift
+done
+exec cp "$LAB_RELEASE/$(basename "$from")" "$to"
+`,
+    );
+    await chmod(join(this.dir, "bin/curl"), 0o755);
+    const proc = Bun.spawn(["sh", join(REPO, "scripts/install.sh")], {
+      cwd: this.project,
+      env: { ...this.env, LAB_RELEASE: this.run.release.files, ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    return { said: `${stdout}${stderr}`, exitCode };
+  }
+
+  /** The archive of the release, and its checksum. */
+  get releaseFiles() {
+    return this.run.release.files;
   }
 
   /** What every program of the scenario gets, and no more. */
