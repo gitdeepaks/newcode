@@ -1358,6 +1358,23 @@ test("--yolo doesn't ask, and still refuses the worst", async () => {
   expect(toolResults(chatRequests)[1]).toContain("newcode refused");
 }, 30_000);
 
+test("a config that isn't JSON is told, and stays as it is", async () => {
+  const broken = '{ "modelId": "claude-haiku-5-5", "passEnv": ["A"';
+  await Bun.write(configFile(), broken);
+  const { exitCode } = await runSession({
+    prompt: null,
+    replies: [],
+    steps: [
+      { until: "isn't valid JSON", input: "/theme" },
+      { until: "Search themes", keys: ["down", "enter"] },
+      { until: "Press Enter to open chat", waitMs: 300, quit: true },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(await Bun.file(configFile()).text()).toBe(broken);
+}, 30_000);
+
 test("rules with a mistake make it ask about everything, and aren't lost", async () => {
   const broken = JSON.stringify({
     permissions: [{ effect: "forbid", tool: "bash", match: "docker *" }],

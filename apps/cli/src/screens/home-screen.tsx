@@ -11,6 +11,7 @@ import { toRoute } from "../lib/agent-choice";
 import type { AuthResult } from "../lib/auth/auth";
 import { auth } from "../lib/auth/user-auth";
 import type { CommandRun } from "../lib/command-files";
+import { configPath, configService } from "../lib/config";
 import { useModelSelection } from "../lib/model-selection";
 import { useTheme } from "../lib/theme";
 import { pendingAgent, pendingCommand } from "../lib/tickets";
@@ -42,6 +43,8 @@ export function HomeScreen() {
   const [authStatus, setAuthStatus] = useState<AuthStatus>({
     status: "checking",
   });
+
+  const [isConfigReadable] = useState(() => configService.isReadable());
 
   useEffect(() => {
     let active = true;
@@ -206,6 +209,11 @@ export function HomeScreen() {
             }
           />
 
+          {isConfigReadable ? null : (
+            <text fg={theme.warn} wrapMode="word">
+              {`${configPath} isn't valid JSON, so none of your settings count. Correct it and start newcode again.`}
+            </text>
+          )}
           {lowBalance === null ? null : (
             <text fg={theme.warn}>{lowBalance}</text>
           )}
