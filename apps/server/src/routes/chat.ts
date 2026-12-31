@@ -21,6 +21,7 @@ import {
   agentModel,
   agentSchema,
   availableCodingModelIdSchema,
+  BEHIND_HEADER,
   baseModeOf,
   contextTokenBudget,
   creditsForCall,
@@ -83,6 +84,7 @@ import {
 } from "../lib/compaction";
 import {
   forgetRefusedMessage,
+  hasOtherMessages,
   liveSession,
   ownSession,
   writeIfLive,
@@ -307,6 +309,11 @@ export const chatRoutes = new Hono<AuthVariables>()
           400,
         );
       }
+
+      const isBehind =
+        child === null &&
+        validation.data.at(-1)?.id === turnId &&
+        (await hasOtherMessages(session.id, validation.data));
 
       await prisma.sessionEvent.create({
         data: {
@@ -549,6 +556,7 @@ export const chatRoutes = new Hono<AuthVariables>()
         headers: {
           "Cache-Control": "no-cache",
           ...(agentName === null ? {} : { [AGENT_HEADER]: agentName }),
+          ...(isBehind ? { [BEHIND_HEADER]: "1" } : {}),
         },
         consumeSseStream: consumeStream,
       });

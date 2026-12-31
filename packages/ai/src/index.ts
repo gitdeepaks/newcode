@@ -59,6 +59,7 @@ export {
   messageMetadataSchema,
 } from "./message-metadata";
 export {
+  BEHIND_HEADER,
   isEmptyMessage,
   MAX_TITLE_CHARS,
   toStoredReply,
