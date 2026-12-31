@@ -1965,6 +1965,13 @@ describe("a message that can't be sent", () => {
         ),
     ],
     ["500", () => new Response("Broken", { status: 500 })],
+    [
+      "a network's own sign-in page",
+      () =>
+        new Response("<html><title>Hotel</title></html>", {
+          headers: { "content-type": "text/html" },
+        }),
+    ],
   ])(
     "goes back to the prompt, and not with the next one: %s",
     async (_, refuse) => {
