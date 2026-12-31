@@ -109,7 +109,7 @@ export class Lab {
   }
 
   /** Null signs out. */
-  async setLogin(login: Record<string, string> | null): Promise<void> {
+  async setLogin(login: Record<string, unknown> | null): Promise<void> {
     const file = join(this.home, ".config/newcode/auth.json");
     if (login === null) {
       await Bun.file(file).delete();
