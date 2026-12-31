@@ -109,7 +109,14 @@ export class Terminal {
 
   async paste(text: string): Promise<void> {
     const buffer = `${this.name}-paste`;
-    await tmux("set-buffer", "-b", buffer, "--", text);
+    // Through a pipe: a command can't be that long.
+    const load = Bun.spawn(
+      ["tmux", "-L", SOCKET, "load-buffer", "-b", buffer, "-"],
+      { env: withoutGitEnv(), stdin: new Blob([text]), stderr: "inherit" },
+    );
+    if ((await load.exited) !== 0) {
+      throw new Error("tmux load-buffer failed");
+    }
     await tmux("paste-buffer", "-p", "-d", "-b", buffer, "-t", this.name);
   }
 
