@@ -4,13 +4,13 @@ Written 2026-12-31. Every claim was true then: check the branches and PRs before
 
 ## State
 
-- Merged: the prompt, bugs 1 and 5 (#102, `bc891e6`); the installer, bug 2 (#103, `a49a622`); opening a session, bugs 3 and 4 (#104, `c017220`). Each has tests that failed before. Only the CLI and the installer changed, and there is no migration.
-- **Open: #105, on the server.** When the provider refuses a message, the server keeps it, so it is back once the session is opened again. The PR is tested but not merged, because a merge deploys to Railway. `v0.9.1` works without it.
+- Merged: the prompt, bugs 1 and 5 (#102, `bc891e6`); the installer, bug 2 (#103, `a49a622`); opening a session, bugs 3 and 4 (#104, `c017220`). Each has tests that failed before. They change only the CLI and the installer, and there is no migration.
+- Merged and live: #105 (`8c77649`), on the server. A message that the provider refused is no longer back once the session is opened again.
 - `v0.9.1` isn't tagged or published. Its notes are in `docs/releases/v0.9.1.md`. Day 13 hasn't started.
 
 ## Next
 
-1. The owner decides about #105 and about publishing `v0.9.1`.
+1. Publish `v0.9.1`.
 2. Bugs 6 to 14 are items 25 to 33 of the backlog, with their priority.
 
 ## Worth knowing
