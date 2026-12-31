@@ -1,5 +1,6 @@
 import type { Scenario } from "../scenario";
 import { commands } from "./commands";
+import { damaged } from "./damaged";
 import { dialogs } from "./dialogs";
 import { failures } from "./failures";
 import { files } from "./files";
@@ -29,4 +30,5 @@ export const scenarios: readonly Scenario[] = [
   ...strange,
   ...stubborn,
   ...undo,
+  ...damaged,
 ];
