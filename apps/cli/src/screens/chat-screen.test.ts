@@ -5235,6 +5235,30 @@ describe("the first minutes with newcode", () => {
     expect(exitCode).toBe(0);
   }, 30_000);
 
+  test("/usage says whose credits they are, as one person can have two accounts", async () => {
+    await Bun.write(
+      join(sandbox, "home", "newcode", "auth.json"),
+      JSON.stringify({
+        accessToken: "token",
+        user: { sub: "user_second", email: "asha@example.invalid" },
+      }),
+    );
+    const { exitCode } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [
+        {
+          until: "Signed in as asha@example.invalid",
+          waitMs: 300,
+          input: "/usage",
+        },
+        { until: "Account:", waitMs: 300 },
+        { until: "user_second", quit: true },
+      ],
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
   test("/ and Enter doesn't quit", async () => {
     const { exitCode } = await runSession({
       prompt: null,

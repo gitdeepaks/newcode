@@ -2,6 +2,7 @@ import type { InferResponseType } from "hono/client";
 import { formatCredits } from "newcode-ai";
 import { plainLine } from "newcode-ai/client";
 import { useEffect, useState } from "react";
+import { auth } from "../lib/auth/user-auth";
 import { client } from "../lib/client";
 import { asSentence } from "../lib/failure";
 import { load } from "../lib/load";
@@ -44,6 +45,8 @@ export function UsageDialog() {
 
   return (
     <Dialog title="Usage" maxWidth={72}>
+      <Account />
+
       {state.status === "loading" ? (
         <text fg={theme.textMuted}>Loading credits usage...</text>
       ) : null}
@@ -74,6 +77,29 @@ export function UsageDialog() {
         </box>
       ) : null}
     </Dialog>
+  );
+}
+
+/**
+ * Whose credits these are. One person can have several accounts, also with the
+ * same email address, by signing in another way: only the id tells them apart.
+ */
+function Account() {
+  const theme = useTheme();
+  const [user] = useState(() => auth.stored()?.user);
+  if (user === undefined) {
+    return null;
+  }
+
+  return (
+    <box flexDirection="column" paddingBottom={1}>
+      <text fg={theme.textSecondary} wrapMode="word">
+        {`Account: ${plainLine(user.email ?? user.name ?? "without a name")}`}
+      </text>
+      <text fg={theme.textMuted} wrapMode="word">
+        {plainLine(user.sub)}
+      </text>
+    </box>
   );
 }
 
