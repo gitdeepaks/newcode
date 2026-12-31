@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./app": "./src/app.ts"
+    "./app": "./src/app.ts",
+    "./lib/payments": "./src/lib/payments.ts",
+    "./testing/fake-polar": "./src/testing/fake-polar.ts"
   },
   "scripts": {
     "dev": "bun --env-file=../../.env --watch run src/index.ts",

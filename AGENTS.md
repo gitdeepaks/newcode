@@ -2,7 +2,7 @@
 
 ## Workspace
 
-- Bun workspace monorepo (`bun@1.5.0`): apps `apps/server`, `apps/cli`; packages `packages/ai` (`newcode-ai`), `packages/db` (`@newcode/db`), `packages/payments` (`@newcode/payments`), `packages/shared` (`@newcode/shared`); the eval harness `evals` (`@newcode/evals`).
+- Bun workspace monorepo (`bun@1.5.0`): apps `apps/server`, `apps/cli`; packages `packages/ai` (`newcode-ai`), `packages/db` (`@newcode/db`), `packages/payments` (`@newcode/payments`), `packages/shared` (`@newcode/shared`); the eval harness `evals` (`@newcode/evals`); the terminal lab `lab` (`@newcode/lab`).
 - **Install**: `bun install` from the repo root. This also runs `@newcode/db`'s `postinstall` which generates the Prisma client into `packages/db/generated`. Without this step, typechecking fails.
 - Root scripts (all run from repo root): `bun run dev:server`, `bun run dev:cli`, `bun run check:server`, `bun run check:cli`, `bun run check:packages`, `bun run build:server`, `bun run build:cli`, `bun run db:generate`, `bun run db:push`, `bun run db:deploy`, `bun run db:studio`, `bun run eval`.
 - `bun run eval` calls real models and costs money: use the cheap default model, and Sonnet only at sprint checkpoints. See `evals/README.md`. Eval fixtures under `evals/tasks/` hold deliberately failing tests; the root `bunfig.toml` keeps them out of `bun test`.
@@ -102,6 +102,7 @@ Single-context: `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/agent
 - Before declaring work done, run `bun run verify` from the repo root: `bun run check` (server, CLI and every package), `bun run lint` (Biome lint, format and import order), `bun test --parallel`, then both builds. The `check` scripts run `bun check --no-script`. All must pass.
 - `bun run format` applies Biome fixes. Biome's `a11y` rules are off for `apps/cli` because OpenTUI elements are not DOM.
 - Tests are `*.test.ts` files next to the module they cover; run one with `bun test <path>`. Test public interfaces against real temp directories; don't mock internals. Tests that need the database await `startTestDatabase()` from `@newcode/db/testing` (in-memory Postgres, real migrations) before they `await import` anything that loads `@newcode/db`; see `apps/server/src/routes/chat.test.ts`. Code that spawns git for a test passes `env: withoutGitEnv()` from `@newcode/shared`: in the pre-commit hook, git's own variables would otherwise point it at this repo.
+- `bun run lab [words of a name]` runs the packaged CLI in tmux against a real server with a scripted model (`lab/README.md`). Run it after a change to keys, sign-in, sessions, the installer or what the screen shows; it isn't part of `verify`. It calls no model and costs nothing.
 - CI (`.github/workflows/ci.yml`) runs the same steps on every PR and on pushes to `master`. A Husky pre-commit hook runs lint-staged (Biome on staged files), `bun run check` and `bun test --parallel`.
 - Agents in Claude Code are blocked by `.claude/hooks/block-dangerous-git.sh` from force pushes, direct pushes to `master`/`main`, `reset --hard`, `clean -f`, `branch -D`, and `checkout .`/`restore .`. Push feature branches and open a PR.
 - Build output goes to ignored `dist/` directories.

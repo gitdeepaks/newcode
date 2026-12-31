@@ -1,0 +1,19 @@
+{
+  "name": "@newcode/lab",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@newcode/db": "workspace:*",
+    "@newcode/server": "workspace:*",
+    "@newcode/shared": "workspace:*",
+    "hono": "^4.10.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "check": "bun check --no-script"
+  }
+}

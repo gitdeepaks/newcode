@@ -11,3 +11,6 @@ packages/db/generated
 
 # Raw eval runs (results are appended to docs/results.md)
 evals/.runs
+
+# What the lab says about scenarios that failed
+lab/results/
