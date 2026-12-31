@@ -3052,6 +3052,27 @@ test("/sessions names the folder that a session was used in here", async () => {
   expect(exitCode).toBe(0);
 }, 30_000);
 
+test("/sessions shows a prompt of many lines as one, for a session without a name", async () => {
+  const { output } = await runSession({
+    prompt: null,
+    replies: [],
+    sessions: [
+      { id: "a", title: "Fix this:\n\n\u001b[31mError\u001b[0m in\n\tmain.ts" },
+      { id: "b", title: "Next one" },
+    ],
+    steps: [
+      { until: "Press Enter to open chat", input: "/sessions" },
+      { until: "Next one", waitMs: 200 },
+      { until: "Next one" },
+    ],
+  });
+
+  const rows = output.slice(output.lastIndexOf("Search")).split("\n");
+  const first = rows.findIndex((row) => row.includes("Fix this:"));
+  expect(rows[first]).toContain("Fix this: Error in main.ts");
+  expect(rows[first + 1]).toContain("Next one");
+}, 30_000);
+
 test("/export heads the Markdown with the session's title", async () => {
   await runSession({
     prompt: "Fix the login redirect",

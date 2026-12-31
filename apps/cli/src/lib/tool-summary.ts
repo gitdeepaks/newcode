@@ -403,8 +403,8 @@ const MAX_REASON_LENGTH = 200;
 
 /**
  * The line that says why a commit or push failed: the branch that was
- * rejected, or else what came last, which is where a hook, git and newcode
- * itself give the reason. Git's hints come after it.
+ * rejected, or what git calls fatal, which advice can follow. Or else what
+ * came last, which is where a hook and newcode itself give the reason.
  */
 function gitFailure(output: string): string | null {
   const lines = output
@@ -412,7 +412,10 @@ function gitFailure(output: string): string | null {
     .map((line) => plainLine(line))
     .filter((line) => line !== "" && !line.startsWith("hint:"));
   const reason =
-    lines.find((line) => line.startsWith("! [")) ?? lines.at(-1) ?? null;
+    lines.find((line) => line.startsWith("! [")) ??
+    lines.findLast((line) => line.startsWith("fatal: ")) ??
+    lines.at(-1) ??
+    null;
   return reason === null || reason.length <= MAX_REASON_LENGTH
     ? reason
     : `${reason.slice(0, MAX_REASON_LENGTH - 1)}…`;

@@ -1,5 +1,6 @@
 import type { InferResponseType } from "hono/client";
 import { formatCredits } from "newcode-ai";
+import { plainLine } from "newcode-ai/client";
 import { useEffect, useState } from "react";
 import { client } from "../lib/client";
 import { asSentence } from "../lib/failure";
@@ -100,7 +101,7 @@ function RecentUsage({ recent }: { recent: Usage["recent"] }) {
         title="Top sessions"
         rows={recent.sessions.map(({ id, title, credits }) => ({
           id,
-          label: title ?? "Untitled session",
+          label: plainLine(title ?? "Untitled session"),
           credits,
         }))}
       />
