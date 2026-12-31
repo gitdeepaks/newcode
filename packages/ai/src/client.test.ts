@@ -1009,6 +1009,30 @@ describe("todo_write and question", () => {
   });
 });
 
+describe("list_directory", () => {
+  test("names a link to a folder, and doesn't go round in a circle of them", async () => {
+    await mkdir(path.join(workspace, "a", "b"), { recursive: true });
+    await writeWorkspaceFile("a/b/fruit.txt", "kiwi");
+    await symlink("..", path.join(workspace, "a", "b", "up"));
+
+    const output = await buildMode()("list_directory", {
+      path: ".",
+      recursive: true,
+    });
+
+    expect(output).toEqual({
+      entries: expect.arrayContaining([
+        { name: "a", type: "directory" },
+        { name: "a/b", type: "directory" },
+        { name: "a/b/fruit.txt", type: "file", size: 4 },
+        { name: "a/b/up", type: "symlink" },
+      ]),
+      truncated: false,
+    });
+    expect(output).toHaveProperty("entries.length", 4);
+  });
+});
+
 describe("the calls of one step", () => {
   /** Hands them over as the AI SDK does: the next once `onToolCall` returns. */
   async function runStep(
