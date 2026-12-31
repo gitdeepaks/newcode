@@ -1012,7 +1012,7 @@ Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which
 31. **Fixed 2026-12-31**, also for the edit tools and an `AGENTS.md`. **Low: `read_file` on a named pipe hangs**, and Esc doesn't stop it (bug 12). Refuse what isn't a regular file.
 32. **Fixed 2026-12-31**. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
 33. **Low: smaller things** (bug 14): raw JSON and advice for programmers in error texts (fixed 2026-12-31), "Openai" (fixed 2026-12-31), a long `/rename` (fixed 2026-12-31), only two lines of a long prompt (fixed 2026-12-31), names in Hindi from the git tools (fixed 2026-12-31), `git_commit` with a missing file (fixed 2026-12-31), the last credit (fixed 2026-12-31), two windows in one session, and others.
-34. **Low: `NEWCODE_INSTALL_DIR` that names a folder of something else** (seen 2026-12-31). The installer replaces that folder, as it always did. Refuse unless it is empty or newcode's own.
+34. **Fixed 2026-12-31**. **Low: `NEWCODE_INSTALL_DIR` that names a folder of something else** (seen 2026-12-31). The installer replaces that folder, as it always did. Refuse unless it is empty or newcode's own.
 
 ---
 

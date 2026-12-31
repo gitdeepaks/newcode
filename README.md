@@ -510,6 +510,8 @@ newcode-darwin-x64.tar.gz
 newcode-linux-x64.tar.gz
 ```
 
+Each archive has a `.sha256` file beside it. The installer compares the download with it, and installs nothing if they differ or if it is missing.
+
 If you want to build a single release tarball locally instead, run this from the repository root:
 
 ```bash
@@ -522,7 +524,7 @@ This writes a platform-specific artifact to `release/`, for example:
 release/newcode-darwin-arm64.tar.gz
 ```
 
-Upload that artifact and `scripts/install.sh` to a GitHub Release for this repository.
+Upload that artifact, its `.sha256` file and `scripts/install.sh` to a GitHub Release for this repository.
 
 The server's address is built into the CLI, from `SERVER_URL`.
 

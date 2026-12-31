@@ -145,7 +145,15 @@ async function main() {
   await rm(artifactPath, { force: true });
   await $`tar -czf ${artifactPath} -C ${releaseDir} newcode`;
 
-  console.log(`Created ${artifactPath}`);
+  // `install.sh` compares its download with it.
+  const hash = new Bun.CryptoHasher("sha256");
+  hash.update(await Bun.file(artifactPath).arrayBuffer());
+  await writeFile(
+    `${artifactPath}.sha256`,
+    `${hash.digest("hex")}  ${artifact}\n`,
+  );
+
+  console.log(`Created ${artifactPath} and its .sha256`);
 }
 
 main();
