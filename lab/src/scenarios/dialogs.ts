@@ -44,6 +44,26 @@ export const dialogs: Scenario[] = [
     },
   },
   {
+    name: "without a sandbox, each command is asked about",
+    platform: "linux",
+    async run(lab) {
+      await lab.model({
+        touch: [
+          { calls: [{ tool: "bash", input: { command: "touch made.txt" } }] },
+          { text: "Turn over." },
+        ],
+      });
+      const window = await lab.newcode();
+      await window.waitFor("no sandbox");
+      await window.say("go [[touch]]");
+      await window.waitFor("Run this command?");
+      assert.ok(!(await lab.exists("project/made.txt")));
+      await window.keys("Escape");
+      await window.waitFor("Turn over.");
+      assert.ok(!(await lab.exists("project/made.txt")));
+    },
+  },
+  {
     name: "No with a reason tells the model what to do instead",
     async run(lab) {
       await lab.model(REMOVES);

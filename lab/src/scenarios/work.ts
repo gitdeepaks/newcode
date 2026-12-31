@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Lab } from "../lab";
-import { chat, IDLE, type Scenario } from "../scenario";
+import { chat, IDLE, RUNS_COMMANDS, type Scenario } from "../scenario";
 import type { Step } from "../script";
 import type { Terminal } from "../terminal";
 
@@ -44,7 +44,7 @@ export const work: Scenario[] = [
           DONE,
         ],
       });
-      await chat(lab, "go [[work]]");
+      await chat(lab, "go [[work]]", { args: RUNS_COMMANDS });
       const [failed, long, slow, input] = await lab.toolResults();
       assert.match(failed ?? "", /"exitCode":3/);
       assert.match(long ?? "", /60000/);
@@ -63,7 +63,7 @@ export const work: Scenario[] = [
           DONE,
         ],
       });
-      const window = await chat(lab, "go [[work]]");
+      const window = await chat(lab, "go [[work]]", { args: RUNS_COMMANDS });
       assert.notEqual(await lab.sh("pgrep -f 'sleep 9[6]' || true"), "");
       await window.keys("C-c");
       assert.equal(await window.waitForExit(), 0);
@@ -74,7 +74,7 @@ export const work: Scenario[] = [
     name: "after a kill, the next start stops the command that was left",
     async run(lab) {
       await lab.model({ work: [bash("touch started; sleep 95")] });
-      const window = await lab.newcode();
+      const window = await lab.newcode({ args: RUNS_COMMANDS });
       await window.say("go [[work]]");
       while (!(await lab.exists("project/started"))) {
         await Bun.sleep(50);
@@ -91,6 +91,7 @@ export const work: Scenario[] = [
   {
     name: "the project's checks: asked about, run, and a failure is mended",
     async run(lab) {
+      await lab.write("project/bun.lock", "");
       await lab.write("project/package.json", {
         scripts: { test: "grep -q good a.ts" },
       });
@@ -103,7 +104,7 @@ export const work: Scenario[] = [
           { text: "Mended it." },
         ],
       });
-      const window = await lab.newcode();
+      const window = await lab.newcode({ args: RUNS_COMMANDS });
       await window.say("go [[work]]");
       await window.waitFor("This is the project's own code");
       await Bun.sleep(700);
@@ -279,7 +280,7 @@ export const work: Scenario[] = [
         steps: [bash("true"), bash("echo 2"), DONE],
         stuck: [bash("true"), { text: "Half", hang: true }],
       });
-      const window = await chat(lab, "go [[steps]]");
+      const window = await chat(lab, "go [[steps]]", { args: RUNS_COMMANDS });
       assert.equal((await lab.state()).charges.length, 1);
       await window.say("go [[stuck]]");
       await window.waitFor("Half");

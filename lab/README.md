@@ -10,7 +10,7 @@ bun run lab --repeat 20 prompt
 bun run lab --cli ../other-checkout # the CLI of another checkout
 ```
 
-It needs `tmux` and `openssl`. With Docker running, the servers use a real Postgres in a container of their own. Without it they use the in-memory one, which mixes up parallel requests, so some scenarios can fail.
+It needs `tmux` and `openssl`. With Docker running, the servers use a real Postgres in a container of their own. Without it they use the in-memory one, which mixes up parallel requests, so some scenarios can fail. `LAB_POSTGRES=postgresql://postgres@127.0.0.1:5432` names a server to use instead: it gets a database for each scenario, so give it one that can be thrown away.
 
 It isn't part of `bun run verify`: it takes longer and needs those programs.
 
