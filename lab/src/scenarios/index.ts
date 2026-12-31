@@ -6,6 +6,7 @@ import { files } from "./files";
 import { install } from "./install";
 import { keys } from "./keys";
 import { prompt } from "./prompt";
+import { rough } from "./rough";
 import { signIn } from "./sign-in";
 import { trouble } from "./trouble";
 import { work } from "./work";
@@ -21,4 +22,5 @@ export const scenarios: readonly Scenario[] = [
   ...signIn,
   ...install,
   ...trouble,
+  ...rough,
 ];
