@@ -111,7 +111,14 @@ fail() {
 }
 
 echo "Downloading $artifact from $REPO..."
-curl -fL "$url" -o "$tmp/$artifact" || fail "$artifact could not be downloaded."
+not_downloaded() {
+  # 22: the server answered, but has no such file.
+  if [ "$1" = 22 ] && [ "$platform-$cpu" = linux-arm64 ]; then
+    fail "There is no newcode for Linux on ARM yet. It runs on Macs, and on Linux with an x64 CPU."
+  fi
+  fail "$artifact could not be downloaded."
+}
+curl -fL "$url" -o "$tmp/$artifact" || not_downloaded "$?"
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then

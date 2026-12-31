@@ -104,16 +104,16 @@ export function usePromptCommand(sessionId: string | null = null) {
     const result = await logoutAuthSession(session);
 
     if (result.status === "local-only") {
-      toast.warning("Signed out on this device", {
-        description: `Local credentials were removed, but Clerk token revocation failed: ${result.error.message}`,
+      toast.warning("Signed out on this computer", {
+        description:
+          "The login is removed here. The sign-in server didn't confirm that it ended it too, so there it may stay valid for a while.",
         duration: 8000,
       });
       return;
     }
 
     toast.success("Signed out", {
-      description:
-        "Local credentials were removed and the Clerk refresh token was revoked.",
+      description: "Your login was removed from this computer.",
       duration: 6000,
     });
   }
