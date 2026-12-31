@@ -234,8 +234,10 @@ export async function openShadowRepo({
         await access(filePath, constants.R_OK);
       }
       return stats.isFile() || stats.isSymbolicLink();
-    } catch {
-      return !existsSync(filePath);
+    } catch (error) {
+      // Git too looks at each file it is given, and stops at one that it
+      // can't: a name that is too long, or a folder that can't be entered.
+      return isMissing(error);
     }
   }
 
@@ -820,4 +822,12 @@ function joined(values: readonly string[]): string {
 function splitOnce(text: string, separator: string): [string, string] {
   const at = text.indexOf(separator);
   return at === -1 ? [text, ""] : [text.slice(0, at), text.slice(at + 1)];
+}
+
+function isMissing(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    (error.code === "ENOENT" || error.code === "ENOTDIR")
+  );
 }
