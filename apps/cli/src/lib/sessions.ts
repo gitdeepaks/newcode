@@ -1,25 +1,40 @@
-import type { CodingModelId, Mode, Subagent } from "newcode-ai";
+import {
+  type CodingModelId,
+  MAX_TITLE_CHARS,
+  type Mode,
+  type Subagent,
+} from "newcode-ai";
 import { toast } from "../components/toast";
 import { client } from "./client";
+import { asSentence } from "./failure";
+import { type Loaded, load } from "./load";
 
 /** An export without the title is better than one that waits for it. */
 const TITLE_TIMEOUT_MS = 3_000;
+
+const NO_SESSION = { 404: "the server has no such session for you." };
 
 /** Gives a session a name of the user's own. Says how it went. */
 export async function renameSession(
   id: string,
   title: string,
 ): Promise<boolean> {
-  return request("Could not rename the session", async () => {
-    const res = await client.sessions[":id"].$patch({
-      param: { id },
-      json: { title },
-    });
-    if (res.ok) {
-      toast.success("Session renamed", { description: title });
-    }
-    return res;
-  });
+  const renamed = await load(
+    (options) =>
+      client.sessions[":id"].$patch(
+        { param: { id }, json: { title } },
+        options,
+      ),
+    async (res) => (res.ok ? true : null),
+    {
+      ...NO_SESSION,
+      400: `a name can have ${MAX_TITLE_CHARS} characters at most.`,
+    },
+  );
+  if (renamed.ok) {
+    toast.success("Session renamed", { description: title });
+  }
+  return isDone("Could not rename the session", renamed);
 }
 
 /**
@@ -43,13 +58,15 @@ export async function fetchSessionTitle(id: string): Promise<string | null> {
 
 /** Deletes a session and its history. Says how it went. */
 export async function deleteSession(id: string): Promise<boolean> {
-  return request("Could not delete the session", async () => {
-    const res = await client.sessions[":id"].$delete({ param: { id } });
-    if (res.ok) {
-      toast.success("Session deleted");
-    }
-    return res;
-  });
+  const deleted = await load(
+    (options) => client.sessions[":id"].$delete({ param: { id } }, options),
+    async (res) => (res.ok ? true : null),
+    NO_SESSION,
+  );
+  if (deleted.ok) {
+    toast.success("Session deleted");
+  }
+  return isDone("Could not delete the session", deleted);
 }
 
 /**
@@ -60,18 +77,17 @@ export async function forkSession(
   id: string,
   upToMessageId: string,
 ): Promise<string | null> {
-  let forkId: string | null = null;
-  await request("Could not fork the session", async () => {
-    const res = await client.sessions[":id"].fork.$post({
-      param: { id },
-      json: { upToMessageId },
-    });
-    if (res.status === 201) {
-      forkId = (await res.json()).id;
-    }
-    return res;
-  });
-  return forkId;
+  const forked = await load(
+    (options) =>
+      client.sessions[":id"].fork.$post(
+        { param: { id }, json: { upToMessageId } },
+        options,
+      ),
+    async (res) => (res.status === 201 ? (await res.json()).id : null),
+    NO_SESSION,
+  );
+  isDone("Could not fork the session", forked);
+  return forked.ok ? forked.value : null;
 }
 
 /**
@@ -116,25 +132,10 @@ export async function nameSession(id: string): Promise<void> {
   }
 }
 
-async function request(
-  failure: string,
-  send: () => Promise<{ ok: boolean; status: number }>,
-): Promise<boolean> {
-  try {
-    const res = await send();
-    if (!res.ok) {
-      toast.error(failure, {
-        description:
-          res.status === 404
-            ? "The server has no such session for you."
-            : `The server answered ${res.status}.`,
-      });
-    }
-    return res.ok;
-  } catch (error) {
-    toast.error(failure, {
-      description: error instanceof Error ? error.message : String(error),
-    });
-    return false;
+/** Tells the user if it isn't. */
+function isDone(failure: string, loaded: Loaded<unknown>): boolean {
+  if (!loaded.ok) {
+    toast.error(failure, { description: asSentence(loaded.reason) });
   }
+  return loaded.ok;
 }

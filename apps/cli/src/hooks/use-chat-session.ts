@@ -4,13 +4,7 @@ import {
   DefaultChatTransport,
   isToolUIPart,
 } from "ai";
-import {
-  type ChatError,
-  type CodingModelId,
-  describeChatError,
-  type Mode,
-  parseChatError,
-} from "newcode-ai";
+import type { CodingModelId, Mode } from "newcode-ai";
 import {
   createCallSchedule,
   createGuardedRunTool,
@@ -28,6 +22,11 @@ import { fetchAsAgent } from "../lib/agent-reply";
 import { client, getAuthHeaders } from "../lib/client";
 import type { CommandRun, NotSent } from "../lib/command-files";
 import { configService } from "../lib/config";
+import {
+  type ChatFailure,
+  describeChatFailure,
+  toChatFailure,
+} from "../lib/failure";
 import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
@@ -99,7 +98,7 @@ export function useChatSession({
   const modelIdRef = useRef(modelId);
   modelIdRef.current = modelId;
   /** Why the last request failed. */
-  const failureRef = useRef<ChatError | null>(null);
+  const failureRef = useRef<ChatFailure | null>(null);
   const announcedCompactionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
   const namedRef = useRef(false);
@@ -250,10 +249,7 @@ export function useChatSession({
         !turnRef.current.isClosed && shouldContinueTurn({ messages }),
       onToolCall,
       onError: (error) => {
-        failureRef.current = parseChatError(error.message) ?? {
-          kind: "unknown",
-          message: error.message,
-        };
+        failureRef.current = toChatFailure(error);
       },
       onFinish: ({ message, messages, finishReason, isAbort, isError }) => {
         const unsent = isError ? messages.at(-1) : undefined;
@@ -327,7 +323,7 @@ export function useChatSession({
     const failure = failureRef.current;
     if (failure?.kind !== "budget_exceeded") {
       giveBack();
-      showFailure();
+      showFailure({ isReply: false });
       return;
     }
     // Its Turn stays open until the user has answered.
@@ -351,7 +347,7 @@ export function useChatSession({
   function handleFailedRequest() {
     const failure = failureRef.current;
     if (failure?.kind !== "budget_exceeded") {
-      showFailure();
+      showFailure({ isReply: true });
       return;
     }
     // Only a fix round is sent without a new message from the user.
@@ -369,9 +365,12 @@ export function useChatSession({
     );
   }
 
-  function showFailure() {
+  function showFailure(options: { isReply: boolean }) {
     if (failureRef.current !== null) {
-      const { title, description } = describeChatError(failureRef.current);
+      const { title, description } = describeChatFailure(
+        failureRef.current,
+        options,
+      );
       toast.error(title, { description, duration: 9000 });
     }
   }

@@ -118,6 +118,12 @@ export const codingModelSchema = z.discriminatedUnion("provider", [
 ]);
 
 export type CodingModelProvider = z.infer<typeof codingModelProviderSchema>;
+/** As the companies write their names. */
+export const PROVIDER_LABELS = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+} satisfies Record<CodingModelProvider, string>;
+
 export type CodingModelId = z.infer<typeof codingModelIdSchema>;
 export type CodingModelConfig = z.infer<typeof codingModelSchema>;
 export type AnthropicReasoningEffort = z.infer<

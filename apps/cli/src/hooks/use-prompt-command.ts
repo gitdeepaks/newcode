@@ -14,6 +14,8 @@ import { UsageDialog } from "../components/usage-dialog";
 import { logoutAuthSession, startSignIn } from "../lib/auth/oauth";
 import { auth } from "../lib/auth/user-auth";
 import { client } from "../lib/client";
+import { asSentence } from "../lib/failure";
+import { load } from "../lib/load";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import type { ChatLocationState } from "../routes/state";
@@ -117,41 +119,27 @@ export function usePromptCommand(sessionId: string | null = null) {
   }
 
   async function upgrade() {
-    let checkoutUrl: string | undefined;
-
+    const checkout = await load(
+      (options) => client.payments.checkout.$post({ json: {} }, options),
+      async (res) => (res.ok ? (await res.json()).url : null),
+    );
+    if (!checkout.ok) {
+      toast.error("Could not start checkout", {
+        description: asSentence(checkout.reason),
+        duration: 9000,
+      });
+      return;
+    }
     try {
-      const res = await client.payments.checkout.$post({ json: {} });
-
-      if (res.status === 401) {
-        toast.warning("Sign in required", {
-          description: "Run /login before starting checkout.",
-          duration: 7000,
-        });
-        return;
-      }
-
-      if (!res.ok) {
-        toast.error("Could not start checkout", {
-          description: getPaymentRequestFailureDescription(res.status),
-          duration: 9000,
-        });
-        return;
-      }
-
-      const checkout = await res.json();
-      checkoutUrl = checkout.url;
-      await open(checkout.url);
-
+      await open(checkout.value);
       toast.success("Checkout opened", {
         description:
           "Complete the Polar checkout in your browser, then run /usage to refresh your balance.",
         duration: 8000,
       });
-    } catch (error) {
-      toast.error("Could not open checkout", {
-        description: checkoutUrl
-          ? `Open this URL manually: ${checkoutUrl}`
-          : `Checkout failed before a URL was created: ${getErrorMessage(error)}`,
+    } catch {
+      toast.error("Could not open your browser", {
+        description: `Open this address yourself: ${checkout.value}`,
         duration: 10_000,
       });
     }
@@ -255,16 +243,4 @@ function getSignedInDescription(identity: string | undefined) {
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
-}
-
-function getPaymentRequestFailureDescription(status: number) {
-  if (status === 402) {
-    return "Run /upgrade to buy credits or /usage to view your balance.";
-  }
-
-  if (status >= 500) {
-    return "Payment service unavailable. Check the server logs and payment environment variables.";
-  }
-
-  return `The server returned HTTP ${status}. Try again or check the server logs.`;
 }

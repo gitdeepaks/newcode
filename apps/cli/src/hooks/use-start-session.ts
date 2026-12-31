@@ -1,6 +1,8 @@
 import { useNavigate } from "react-router";
 import { toast } from "../components/toast";
-import { client, SignInUnreachableError } from "../lib/client";
+import { client } from "../lib/client";
+import { asSentence } from "../lib/failure";
+import { load } from "../lib/load";
 import type { ChatLocationState } from "../routes/state";
 
 /**
@@ -14,47 +16,18 @@ export function useStartSession() {
   return async function startSession(
     state: ChatLocationState,
   ): Promise<boolean> {
-    try {
-      const res = await client.sessions.$post();
-      if (!res.ok) {
-        toast.error("Could not start a chat session", {
-          description: getSessionCreateFailureDescription(res.status),
-          duration: 8000,
-        });
-        return false;
-      }
-      const { id } = await res.json();
-      navigate(`/sessions/${id}`, { state });
-      return true;
-    } catch (err) {
+    const loaded = await load(
+      (options) => client.sessions.$post(undefined, options),
+      async (res) => (res.ok ? (await res.json()).id : null),
+    );
+    if (!loaded.ok) {
       toast.error("Could not start a chat session", {
-        description:
-          err instanceof SignInUnreachableError
-            ? `No session was started: ${err.message} Try again.`
-            : `newcode can't reach the server: ${getErrorMessage(err)}`,
+        description: asSentence(loaded.reason),
         duration: 9000,
       });
       return false;
     }
+    navigate(`/sessions/${loaded.value}`, { state });
+    return true;
   };
-}
-
-function getSessionCreateFailureDescription(status: number) {
-  if (status === 401) {
-    return "The server rejected the request because you are not signed in. Run /login and try again.";
-  }
-
-  if (status === 403) {
-    return "The server rejected the request because your account does not have access to create sessions.";
-  }
-
-  if (status >= 500) {
-    return `The API returned ${status}, so the server failed while creating the session. Check the server logs and try again.`;
-  }
-
-  return `The API returned ${status}, so the session was not created. Check the request details and try again.`;
-}
-
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -60,6 +60,7 @@ export {
 } from "./message-metadata";
 export {
   isEmptyMessage,
+  MAX_TITLE_CHARS,
   toStoredReply,
   withoutEmptyMessages,
 } from "./messages";
@@ -80,6 +81,7 @@ export {
   getCodingModel,
   type OpenAIReasoningEffort,
   openaiReasoningEffortSchema,
+  PROVIDER_LABELS,
   savedCodingModelIdSchema,
 } from "./models";
 export * from "./modes";

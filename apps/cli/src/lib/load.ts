@@ -1,4 +1,4 @@
-import { SignInUnreachableError } from "./client";
+import { reasonOf, reasonOfStatus } from "./failure";
 
 /** A server that takes this long has stopped answering. */
 const TIMEOUT_MS = 60_000;
@@ -9,11 +9,13 @@ export type Loaded<T> = { ok: true; value: T } | { ok: false; reason: string };
 /**
  * Something that a screen can't go on without. It never throws, so that the
  * screen can say what is wrong and offer to try again. `read` gives null for
- * a response that isn't the one asked for.
+ * a response that isn't the one asked for, and `reasons` has better words for
+ * the status of some.
  */
 export async function load<R extends { status: number }, T>(
   request: (options: { init: RequestInit }) => Promise<R>,
   read: (response: R) => Promise<T | null>,
+  reasons: Readonly<Record<number, string>> = {},
 ): Promise<Loaded<T>> {
   let response: R;
   try {
@@ -21,26 +23,17 @@ export async function load<R extends { status: number }, T>(
       init: { signal: AbortSignal.timeout(TIMEOUT_MS) },
     });
   } catch (error) {
-    return {
-      ok: false,
-      reason:
-        error instanceof SignInUnreachableError
-          ? error.message
-          : "the server can't be reached.",
-    };
+    return { ok: false, reason: reasonOf(error) };
   }
   try {
     const value = await read(response);
     return value === null
-      ? { ok: false, reason: describeStatus(response.status) }
+      ? {
+          ok: false,
+          reason: reasons[response.status] ?? reasonOfStatus(response.status),
+        }
       : { ok: true, value };
   } catch {
     return { ok: false, reason: "newcode can't read what the server sent." };
   }
-}
-
-function describeStatus(status: number): string {
-  return status === 401
-    ? "you are signed out. Run /login on the home screen."
-    : `the server answered ${status}.`;
 }

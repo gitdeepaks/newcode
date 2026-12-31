@@ -10,6 +10,8 @@ import {
   consumeStream,
   createUIMessageStreamResponse,
   generateId,
+  InvalidToolInputError,
+  NoSuchToolError,
   safeValidateUIMessages,
 } from "ai";
 import { Hono } from "hono";
@@ -503,6 +505,13 @@ export const chatRoutes = new Hono<AuthVariables>()
         },
         // The error text is a ChatError as JSON, which the CLI parses.
         onError: (error) => {
+          // A mistake in a tool call: the model reads it, and goes on.
+          if (
+            NoSuchToolError.isInstance(error) ||
+            InvalidToolInputError.isInstance(error)
+          ) {
+            return error.message;
+          }
           const chatError = toChatError(error);
           // onError must return a string synchronously; fire-and-forget the log.
           prisma.sessionEvent

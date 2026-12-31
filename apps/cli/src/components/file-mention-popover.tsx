@@ -16,7 +16,6 @@ type FileMentionPopoverProps = {
   onActiveIndexChange: (index: number) => void;
   onOptionSelect: (index: number) => void;
   width: number;
-  bottom: number;
 };
 
 const visibleOptionCount = 10;
@@ -31,7 +30,6 @@ export function FileMentionPopover({
   onActiveIndexChange,
   onOptionSelect,
   width,
-  bottom,
 }: FileMentionPopoverProps) {
   const theme = useTheme();
   const scrollboxRef = useRef<ScrollBoxRenderable>(null);
@@ -58,7 +56,8 @@ export function FileMentionPopover({
     <box
       position="absolute"
       left={0}
-      bottom={bottom}
+      // Its foot is on the top of the prompt, however high that is.
+      bottom="100%"
       zIndex={10}
       width={width}
       flexDirection="column"

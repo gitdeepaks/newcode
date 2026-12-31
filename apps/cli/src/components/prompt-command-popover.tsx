@@ -9,7 +9,6 @@ type PromptCommandPopoverProps = {
   onActiveIndexChange: (index: number) => void;
   onCommandSelect: (index: number) => void;
   width: number;
-  bottom: number;
 };
 
 const visibleCommandCount = 10;
@@ -24,7 +23,6 @@ export function PromptCommandPopover({
   onActiveIndexChange,
   onCommandSelect,
   width,
-  bottom,
 }: PromptCommandPopoverProps) {
   const theme = useTheme();
   const scrollboxRef = useRef<ScrollBoxRenderable>(null);
@@ -56,7 +54,8 @@ export function PromptCommandPopover({
     <box
       position="absolute"
       left={0}
-      bottom={bottom}
+      // Its foot is on the top of the prompt, however high that is.
+      bottom="100%"
       zIndex={10}
       width={width}
       flexDirection="column"

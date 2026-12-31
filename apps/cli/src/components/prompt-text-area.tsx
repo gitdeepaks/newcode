@@ -1,5 +1,6 @@
 import type { TextareaRenderable } from "@opentui/core";
-import { getCodingModel, getModeConfig } from "newcode-ai";
+import { useTerminalDimensions } from "@opentui/react";
+import { getCodingModel, getModeConfig, PROVIDER_LABELS } from "newcode-ai";
 import {
   type ReactNode,
   useCallback,
@@ -100,6 +101,7 @@ export function PromptTextArea({
   status,
 }: PromptTextAreaProps) {
   const theme = useTheme();
+  const { height: terminalHeight } = useTerminalDimensions();
   const textareaRef = useRef<TextareaRenderable>(null);
   const commandMenu = usePromptCommandMenu();
   const fileMentionMenu = useFileMentionMenu();
@@ -461,7 +463,6 @@ export function PromptTextArea({
   const modeColor = getModeColor(theme, agent.mode);
   const borderColor = disabled ? theme.borderSubtle : modeColor;
   const modelConfig = getCodingModel(agent.modelId);
-  const promptHeight = 6;
   return (
     <box width={width} position="relative" flexShrink={0} overflow="visible">
       {commandMenu.isOpen ? (
@@ -471,7 +472,6 @@ export function PromptTextArea({
           onActiveIndexChange={commandMenu.setActiveIndex}
           onCommandSelect={handleCommandSelect}
           width={width}
-          bottom={promptHeight}
         />
       ) : null}
 
@@ -482,7 +482,6 @@ export function PromptTextArea({
           onActiveIndexChange={fileMentionMenu.setActiveIndex}
           onOptionSelect={handleFileMentionSelect}
           width={width}
-          bottom={promptHeight}
         />
       ) : null}
 
@@ -508,7 +507,9 @@ export function PromptTextArea({
           }}
           onSubmit={handleSubmit}
           placeholder={placeholder}
-          height={2}
+          // It grows with the text, and then scrolls. The chat stays in view.
+          minHeight={2}
+          maxHeight={Math.max(2, Math.floor(terminalHeight / 3))}
           focused={isFocused && !disabled}
           keyBindings={[
             { name: "return", action: "submit" },
@@ -541,7 +542,7 @@ export function PromptTextArea({
             <span fg={theme.text}>{modelConfig.label}</span>
             <span fg={theme.textMuted}>
               {" "}
-              {formatProvider(modelConfig.provider)}
+              {PROVIDER_LABELS[modelConfig.provider]}
             </span>
             {agent.modelNote === null ? null : (
               <span fg={theme.textMuted}> · {agent.modelNote}</span>
@@ -560,10 +561,6 @@ export function PromptTextArea({
       </box>
     </box>
   );
-}
-
-function formatProvider(provider: string) {
-  return provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
 function getCursorPosition(prompt: string, offset: number) {
