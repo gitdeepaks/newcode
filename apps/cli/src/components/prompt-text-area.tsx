@@ -68,8 +68,8 @@ type PromptTextAreaProps = {
   onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
   clearOnSubmit?: boolean;
   disabled?: boolean;
-  /** Takes text, but Enter does nothing yet: the chat isn't there. Says so. */
-  opening?: boolean;
+  /** Takes text, but Enter does nothing yet: the chat isn't there. Says this. */
+  opening?: string | null;
   /** What was typed before this prompt was there. Asked for once. */
   takeTypedAhead?: () => string;
   width?: number;
@@ -92,7 +92,7 @@ export function PromptTextArea({
   onCommand,
   clearOnSubmit = false,
   disabled = false,
-  opening = false,
+  opening = null,
   takeTypedAhead,
   width = 82,
   placeholder = "Ask anything…",
@@ -198,7 +198,7 @@ export function PromptTextArea({
   const { isFocused } = useTuiLayer({ onKey: handleKey, takesFocus: true });
 
   function handleSubmit() {
-    if (disabled || opening || hasSentRef.current) {
+    if (disabled || opening !== null || hasSentRef.current) {
       return;
     }
 
@@ -286,7 +286,7 @@ export function PromptTextArea({
   }
 
   function handleCommandSelect(index: number) {
-    if (disabled || opening) {
+    if (disabled || opening !== null) {
       return;
     }
 
@@ -393,7 +393,7 @@ export function PromptTextArea({
   }
 
   useEffect(() => {
-    if (opening || disabled) {
+    if (opening !== null || disabled) {
       return;
     }
     const unsent = takeUnsent?.() ?? null;
@@ -551,7 +551,11 @@ export function PromptTextArea({
             ) : null}
             {sandbox.isOn ? null : <span fg={theme.warn}> · no sandbox</span>}
           </text>
-          {opening ? <text fg={theme.textMuted}>opening…</text> : status}
+          {opening === null ? (
+            status
+          ) : (
+            <text fg={theme.textMuted}>{opening}</text>
+          )}
         </box>
       </box>
     </box>

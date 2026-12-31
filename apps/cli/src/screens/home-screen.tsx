@@ -186,7 +186,7 @@ export function HomeScreen() {
             key={failed.count}
             width={contentWidth}
             clearOnSubmit
-            opening={opening}
+            opening={opening ? "opening…" : null}
             takeTypedAhead={takeBack}
             onPromptChange={(text) => {
               if (isOpeningRef.current) {

@@ -37,6 +37,8 @@ type SearchListDialogProps<TId extends string = string> = {
   emptyMessage?: string;
   onActiveOptionChange?: (option: SearchListDialogOption<TId>) => void;
   onOptionSelect?: (option: SearchListDialogOption<TId>) => void;
+  /** Enter with nothing to pick, such as to load a list that didn't come. */
+  onEnterWhenEmpty?: () => void;
   /** Another key pressed on the active option. True if it was handled. */
   onOptionKey?: (key: KeyEvent, option: SearchListDialogOption<TId>) => boolean;
 };
@@ -55,6 +57,7 @@ export function SearchListDialog<TId extends string = string>({
   emptyMessage = "No options found",
   onActiveOptionChange,
   onOptionSelect,
+  onEnterWhenEmpty,
   onOptionKey,
 }: SearchListDialogProps<TId>) {
   const theme = useTheme();
@@ -108,8 +111,12 @@ export function SearchListDialog<TId extends string = string>({
     const visibleOptions = visibleOptionsRef.current;
     const index = Math.min(activeIndexRef.current, visibleOptions.length - 1);
     const option = visibleOptions[index];
+    const isEnter = key.name === "return" || key.name === "enter";
     if (option === undefined) {
-      return false;
+      if (isEnter) {
+        onEnterWhenEmpty?.();
+      }
+      return isEnter;
     }
 
     if (key.name === "up") {
@@ -122,7 +129,7 @@ export function SearchListDialog<TId extends string = string>({
       return true;
     }
 
-    if (key.name === "return" || key.name === "enter") {
+    if (isEnter) {
       onOptionSelect?.(option);
       return true;
     }
@@ -180,7 +187,7 @@ export function SearchListDialog<TId extends string = string>({
         >
           {visibleOptions.length === 0 ? (
             <box paddingX={1}>
-              <text>
+              <text wrapMode="word">
                 <span fg={theme.textMuted}>{emptyMessage}</span>
               </text>
             </box>

@@ -2,6 +2,7 @@ import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
 import { createElement, useEffect, useRef, useState } from "react";
 import { client } from "../lib/client";
 import { createDeleteKey } from "../lib/delete-key";
+import { load } from "../lib/load";
 import { deleteSession, renameSession } from "../lib/sessions";
 import { useTheme } from "../lib/theme";
 import { useDialog } from "./dialog";
@@ -37,7 +38,13 @@ export function SessionDialog({
   const theme = useTheme();
   const { openDialog, closeDialog } = useDialog();
   const [sessionOptions, setSessionOptions] = useState<SessionOption[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [list, setList] = useState<
+    | { status: "loading" }
+    | { status: "loaded" }
+    | { status: "failed"; reason: string }
+  >({ status: "loading" });
+  /** Counts up to load the list again. */
+  const [attempt, setAttempt] = useState(0);
   /** The session a first Ctrl+D picked: a second one deletes it. */
   const [deleting, setDeleting] = useState<string | null>(null);
   const removeRef = useRef(remove);
@@ -50,37 +57,40 @@ export function SessionDialog({
   );
   useEffect(() => () => deleteKey.dispose(), [deleteKey]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each attempt loads it again
   useEffect(() => {
     let cancelled = false;
+    setList({ status: "loading" });
 
     async function loadSessions() {
-      const res = await client.sessions.$get();
-      if (cancelled) {
-        return;
-      }
-      if (!res.ok) {
-        setLoading(false);
-        return;
-      }
-
-      const data = await res.json();
-      if (cancelled) {
-        return;
-      }
-
-      setSessionOptions(
-        data.sessions.map((session) => {
-          const updatedAt = new Date(session.updatedAt);
-          return {
-            id: session.id,
-            // The server falls back to the first prompt.
-            label: session.title ?? "Session",
-            metadata: formatSessionMetadata(updatedAt),
-            group: formatSessionGroup(updatedAt),
-          };
-        }),
+      const loaded = await load(
+        (options) => client.sessions.$get(undefined, options),
+        async (res) => {
+          if (!res.ok) {
+            return null;
+          }
+          const { sessions } = await res.json();
+          return sessions.map((session) => {
+            const updatedAt = new Date(session.updatedAt);
+            return {
+              id: session.id,
+              // The server falls back to the first prompt.
+              label: session.title ?? "Session",
+              metadata: formatSessionMetadata(updatedAt),
+              group: formatSessionGroup(updatedAt),
+            };
+          });
+        },
       );
-      setLoading(false);
+      if (cancelled) {
+        return;
+      }
+      if (!loaded.ok) {
+        setList({ status: "failed", reason: loaded.reason });
+        return;
+      }
+      setSessionOptions(loaded.value);
+      setList({ status: "loaded" });
     }
 
     void loadSessions();
@@ -88,7 +98,7 @@ export function SessionDialog({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   async function remove(id: string) {
     if (!(await deleteSession(id))) {
@@ -129,7 +139,18 @@ export function SessionDialog({
       rowLayout="title-metadata"
       groupColor="#BD93F9"
       placeholder="Search"
-      emptyMessage={loading ? "Loading sessions..." : "No sessions found"}
+      emptyMessage={
+        list.status === "loading"
+          ? "Loading sessions..."
+          : list.status === "loaded"
+            ? "No sessions found"
+            : `Could not load your sessions: ${list.reason} Press Enter to try again.`
+      }
+      onEnterWhenEmpty={() => {
+        if (list.status === "failed") {
+          setAttempt((count) => count + 1);
+        }
+      }}
       footer={
         deletingLabel === undefined ? (
           <text>
