@@ -80,6 +80,9 @@ export type ShadowRepo = Awaited<ReturnType<typeof openShadowRepo>>;
  *
  * Each opening has its own index, so two CLIs don't wait for each other.
  */
+/** How often `git add` is run while files go away under it. */
+const ADD_TRIES = 10;
+
 export async function openShadowRepo({
   root,
   dir,
@@ -281,6 +284,42 @@ export async function openShadowRepo({
     );
   }
 
+  /**
+   * Git gives up when a file goes away after it saw it in its folder, as a
+   * build's temporary files do. The next time it sees another moment.
+   */
+  async function addAllBut(
+    left: readonly string[],
+    triesLeft = ADD_TRIES - 1,
+  ): Promise<void> {
+    try {
+      await git(
+        [
+          "add",
+          "--all",
+          "--ignore-errors",
+          "--pathspec-from-file=-",
+          "--pathspec-file-nul",
+        ],
+        {
+          input: joined([
+            ".",
+            ...left.map((entry) => `:(exclude,literal,top)${entry}`),
+          ]),
+          // 1 means some files couldn't be read: they stay hidden.
+          accepts: [1],
+        },
+      );
+    } catch (error) {
+      const isGoneFile =
+        error instanceof Error && error.message.includes("unable to stat");
+      if (!isGoneFile || triesLeft === 0) {
+        throw error;
+      }
+      await addAllBut(left, triesLeft - 1);
+    }
+  }
+
   return {
     /** Records the whole folder, and `files` even if they are ignored. */
     async snapshot(files: readonly string[] = []): Promise<Snapshot> {
@@ -311,24 +350,7 @@ export async function openShadowRepo({
         );
       }
 
-      const left = [...nested, ...tooBig.keys()];
-      // Exit code 1 means some files couldn't be read: they stay hidden.
-      await git(
-        [
-          "add",
-          "--all",
-          "--ignore-errors",
-          "--pathspec-from-file=-",
-          "--pathspec-file-nul",
-        ],
-        {
-          input: joined([
-            ".",
-            ...left.map((entry) => `:(exclude,literal,top)${entry}`),
-          ]),
-          accepts: [1],
-        },
-      );
+      await addAllBut([...nested, ...tooBig.keys()]);
       const unheld = fields(
         (
           await git([
