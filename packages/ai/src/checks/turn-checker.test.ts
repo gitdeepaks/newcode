@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { withoutGitEnv } from "@newcode/shared";
 import {
   CHECKPOINT_LIMITS,
   type Checkpoints,
@@ -414,6 +415,24 @@ test.each([
     sentBack: false,
   });
   expect(await Bun.file(path.join(root, "ran")).exists()).toBe(false);
+});
+
+test("a downloaded package's own scripts are no checks of the project", async () => {
+  await scripts({ test: "true" });
+  const install = (name: string) =>
+    `mkdir -p node_modules/${name}; echo x > node_modules/${name}/index.js; ` +
+    `echo '{"scripts":{"lint":"false"}}' > node_modules/${name}/package.json`;
+  // No .gitignore yet, so git sees the packages as the project's files.
+  await Bun.$`git init -q`.cwd(root).env(withoutGitEnv());
+  const session = open();
+  session.turn();
+  await session.bash(install("ms"));
+  expect(await session.stop()).toBeNull();
+
+  await session.bash(`${install("zod")}; echo x > a.ts`);
+  const checks = await session.stop();
+  expect(outcomes(checks)).toEqual(["bun run test: passed"]);
+  expect(checks?.missing).toEqual(["lint", "typecheck"]);
 });
 
 test("text files need no check, and a project may have none", async () => {
