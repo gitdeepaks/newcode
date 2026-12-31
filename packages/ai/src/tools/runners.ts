@@ -144,8 +144,12 @@ export async function listDirectory(
         }
         const full = path.join(dir, dirent.name);
         const entry = await toListEntry(full, dirent.name, root);
-        entries.push(entry);
-        if (entry.type === "directory") {
+        // A link to a folder is only named: some lead back up, and then the
+        // same files would come again and again.
+        const isLinkedFolder =
+          entry.type === "directory" && dirent.isSymbolicLink();
+        entries.push(isLinkedFolder ? { ...entry, type: "symlink" } : entry);
+        if (entry.type === "directory" && !isLinkedFolder) {
           queue.push(full);
         }
       }
