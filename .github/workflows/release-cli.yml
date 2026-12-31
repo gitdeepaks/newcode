@@ -80,7 +80,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: newcode-${{ matrix.name }}
-          path: release/newcode-${{ matrix.name }}.tar.gz
+          path: |
+            release/newcode-${{ matrix.name }}.tar.gz
+            release/newcode-${{ matrix.name }}.tar.gz.sha256
           if-no-files-found: error
 
   publish:
@@ -98,6 +100,10 @@ jobs:
           path: release
           merge-multiple: true
 
+      - name: Check the checksums
+        run: sha256sum --check ./*.sha256
+        working-directory: release
+
       - name: Copy installer
         run: cp scripts/install.sh release/install.sh
 
@@ -111,5 +117,8 @@ jobs:
           files: |
             release/install.sh
             release/newcode-darwin-arm64.tar.gz
+            release/newcode-darwin-arm64.tar.gz.sha256
             release/newcode-darwin-x64.tar.gz
+            release/newcode-darwin-x64.tar.gz.sha256
             release/newcode-linux-x64.tar.gz
+            release/newcode-linux-x64.tar.gz.sha256
