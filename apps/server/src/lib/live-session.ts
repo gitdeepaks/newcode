@@ -1,4 +1,5 @@
 import { MessageRole, Prisma, prisma } from "@newcode/db";
+import { z } from "zod";
 import { chargeSessionTurns } from "./billing";
 
 /**
@@ -49,17 +50,26 @@ export function writeIfLive<T>(
   );
 }
 
-/** Whether the user sent messages in this session that `messages` lacks. */
+const messageIdSchema = z.looseObject({ id: z.string() });
+
+/**
+ * Whether this session has a message of the user, or a reply, that isn't in
+ * `messages`. They are as the window sent them: a reply that was stopped
+ * before its first word is there without parts, and the window misses nothing.
+ */
 export async function hasOtherMessages(
   sessionId: string,
-  messages: readonly { id: string; role: string }[],
+  messages: readonly unknown[],
 ): Promise<boolean> {
-  const known = messages.filter(({ role }) => role === "user");
+  const known = messages.flatMap((message) => {
+    const parsed = messageIdSchema.safeParse(message);
+    return parsed.success ? [parsed.data.id] : [];
+  });
   const others = await prisma.message.count({
     where: {
       sessionId,
-      role: MessageRole.user,
-      id: { notIn: known.map(({ id }) => id) },
+      role: { in: [MessageRole.user, MessageRole.assistant] },
+      id: { notIn: known },
     },
   });
   return others > 0;
