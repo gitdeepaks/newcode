@@ -34,6 +34,11 @@ export async function load<R extends { status: number }, T>(
         }
       : { ok: true, value };
   } catch {
-    return { ok: false, reason: "newcode can't read what the server sent." };
+    // Such as a session with parts that only a newer newcode knows.
+    return {
+      ok: false,
+      reason:
+        "newcode can't read what the server sent. The latest version of newcode may be able to.",
+    };
   }
 }
