@@ -18,7 +18,6 @@ import {
   createRepeatedCalls,
   discoverProjectContext,
   type TurnEnd,
-  validateCodingAgentMessages,
   withLimits,
 } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
@@ -33,6 +32,7 @@ import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
 import { sandbox } from "../lib/sandbox";
+import { loadHistory, type SubagentOf } from "../lib/session-history";
 import { nameSession } from "../lib/sessions";
 import { subagentRuns } from "../lib/subagent-runs";
 import { backgroundCommands, diagnostics } from "../lib/tool-services";
@@ -85,12 +85,15 @@ export function useChatSession({
   onNotSent: (typed: string) => void;
 }) {
   const navigate = useNavigate();
-  const [hydrated, setHydrated] = useState(false);
+  const [history, setHistory] = useState<
+    | { status: "loading" }
+    | { status: "loaded" }
+    | { status: "failed"; reason: string }
+  >({ status: "loading" });
+  /** Counts up to load the history again. */
+  const [attempt, setAttempt] = useState(0);
   /** Set if this is a subagent's session, which is only to read. */
-  const [subagent, setSubagent] = useState<{
-    agent: string;
-    parentId: string;
-  } | null>(null);
+  const [subagent, setSubagent] = useState<SubagentOf | null>(null);
   /** From the user's message until the checks after the last reply are done. */
   const [turnOpen, setTurnOpen] = useState(false);
   const modelIdRef = useRef(modelId);
@@ -452,37 +455,28 @@ export function useChatSession({
   });
   const { runBudgetCommand, offerToRaiseBudget } = useSessionBudget(sessionId);
 
+  // Nothing may be sent before the history is there: the next request would
+  // have only the new message, and the model would know nothing of the rest.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each attempt loads it again
   useEffect(() => {
     let cancelled = false;
-    setHydrated(false);
+    setHistory({ status: "loading" });
 
     async function hydrateMessages() {
-      const res = await client.sessions[":id"].messages.$get({
-        param: { id: sessionId },
-      });
+      const loaded = await loadHistory(sessionId);
       if (cancelled) return;
 
-      if (res.status === 404) {
+      if (!loaded.ok) {
+        setHistory({ status: "failed", reason: loaded.reason });
+        return;
+      }
+      if (loaded.value === "gone") {
         navigate("/", { replace: true });
         return;
       }
-      if (!res.ok) {
-        setHydrated(true);
-        return;
-      }
-
-      const data = await res.json();
-      if (cancelled) return;
-      // Hono RPC widens the message union over JSON, so we narrow back to
-      // `CodingAgentUIMessage[]` through the AI package's client helper.
-      const messages = await validateCodingAgentMessages(
-        data.messages.map((message) => message.payload),
-      );
-      if (cancelled) return;
-      setMessages(subagentRuns.withResults(messages));
-      // Servers from before subagents don't say.
-      setSubagent(data.subagent ?? null);
-      setHydrated(true);
+      setMessages(subagentRuns.withResults(loaded.value.messages));
+      setSubagent(loaded.value.subagent);
+      setHistory({ status: "loaded" });
     }
 
     void hydrateMessages();
@@ -490,7 +484,7 @@ export function useChatSession({
     return () => {
       cancelled = true;
     };
-  }, [sessionId, navigate, setMessages]);
+  }, [sessionId, attempt, navigate, setMessages]);
 
   /** `name` is what `/undo` calls it. */
   function openTurn(name: string, agent: TurnAgent, typed = name) {
@@ -613,7 +607,10 @@ export function useChatSession({
   return {
     messages,
     status,
-    hydrated,
+    hydrated: history.status === "loaded",
+    /** Why the history isn't there, until it is asked for again. */
+    loadFailure: history.status === "failed" ? history.reason : null,
+    loadAgain: () => setAttempt((count) => count + 1),
     subagent,
     turnOpen,
     /** Who works on the open Turn: its file can have changed meanwhile. */

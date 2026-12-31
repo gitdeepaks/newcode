@@ -1,0 +1,38 @@
+/** A server that takes this long has stopped answering. */
+const TIMEOUT_MS = 60_000;
+
+/** `reason` ends a sentence such as "Could not load your sessions: ". */
+export type Loaded<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+/**
+ * Something that a screen can't go on without. It never throws, so that the
+ * screen can say what is wrong and offer to try again. `read` gives null for
+ * a response that isn't the one asked for.
+ */
+export async function load<R extends { status: number }, T>(
+  request: (options: { init: RequestInit }) => Promise<R>,
+  read: (response: R) => Promise<T | null>,
+): Promise<Loaded<T>> {
+  let response: R;
+  try {
+    response = await request({
+      init: { signal: AbortSignal.timeout(TIMEOUT_MS) },
+    });
+  } catch {
+    return { ok: false, reason: "the server can't be reached." };
+  }
+  try {
+    const value = await read(response);
+    return value === null
+      ? { ok: false, reason: describeStatus(response.status) }
+      : { ok: true, value };
+  } catch {
+    return { ok: false, reason: "newcode can't read what the server sent." };
+  }
+}
+
+function describeStatus(status: number): string {
+  return status === 401
+    ? "you are signed out. Run /login on the home screen."
+    : `the server answered ${status}.`;
+}
