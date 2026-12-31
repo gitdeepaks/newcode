@@ -89,6 +89,13 @@ function says(text: string, messageId = "reply"): UIMessageChunk[] {
   ];
 }
 
+/** For a reply that has to wait until the test's last step has come to it. */
+async function untilThere(path: string) {
+  while (!(await Bun.file(path).exists())) {
+    await Bun.sleep(20);
+  }
+}
+
 function calls(...toolCalls: UIMessageChunk[]): UIMessageChunk[] {
   return [
     { type: "start", messageId: "reply" },
@@ -1613,6 +1620,164 @@ describe("keys that arrive in one write", () => {
     expect(chatRequests).toHaveLength(2);
     expect(userTexts(chatRequests[0])).toEqual(["first one"]);
     expect(userTexts(chatRequests.at(-1))).toEqual(["first one", "second one"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("what is typed during a reply is kept, and Enter sends it after the reply", async () => {
+    const order: string[] = [];
+    const go = join(sandbox, "go");
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          order.push("first answered");
+          return says("One done");
+        },
+        async () => {
+          order.push("second sent");
+          return says("Two done", "second reply");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", touch: go },
+        { until: "Two done" },
+      ],
+    });
+
+    expect(output).toContain("And the second");
+    expect(order).toEqual(["first answered", "second sent"]);
+    expect(userTexts(chatRequests.at(-1))).toEqual(["First", "And the second"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("without Enter, what is typed during a reply stays in the prompt", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests, sessionRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return says("One done");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "half a thou" },
+        { until: "half a thou", touch: go },
+        { until: "One done", gone: "Thinking", waitMs: 500 },
+        { until: "half a thou" },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(sessionRequests.join()).not.toContain("half a thou");
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("Esc stops the reply, and what waited for it stays in the prompt", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return says("One done");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", keys: ["escape"] },
+        { until: "And the second", gone: "Thinking", waitMs: 500 },
+        { until: "And the second", gone: "sends after", touch: go },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a changed text no longer waits: the user is still at it", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return says("One done");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", typeAhead: ", but" },
+        { until: "And the second, but", gone: "sends after", touch: go },
+        { until: "One done", gone: "Thinking", waitMs: 500 },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("after a reply that failed, nothing is sent by itself", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return [
+            { type: "start", messageId: "reply" },
+            { type: "text-start", id: "t" },
+            { type: "text-delta", id: "t", delta: "One ha" },
+            {
+              type: "error",
+              errorText: JSON.stringify({ kind: "timeout", message: "gone" }),
+            },
+          ];
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", touch: go },
+        { until: "stopped responding", gone: "sends after", waitMs: 500 },
+        { until: "And the second" },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a question that comes while the user types takes none of the keys", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return calls(
+            toolCall("t1", "question", {
+              question: "Which one?",
+              options: [{ label: "Alpha" }, { label: "Beta" }],
+            }),
+          );
+        },
+        says("One done"),
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "x", touch: go },
+        // Digits answer the question, once the user has paused.
+        { until: "Which one?", typeAhead: "222" },
+        { until: "Which one?", waitMs: 900, typeAhead: "1" },
+        { until: "One done" },
+      ],
+    });
+
+    expect(toolOutputsById(chatRequests).t1).toEqual({
+      answer: "Alpha",
+      custom: false,
+    });
     expect(exitCode).toBe(0);
   }, 30_000);
 

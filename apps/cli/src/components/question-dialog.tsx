@@ -61,6 +61,7 @@ export function QuestionDialog({
   const { isFocused } = useTuiLayer({
     // Takes the keyboard from the prompt behind it.
     takesFocus: true,
+    comesUnasked: true,
     onKey: (key) => {
       if (isWriting) {
         return false;

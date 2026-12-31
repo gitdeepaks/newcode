@@ -29,6 +29,7 @@ export function RaiseBudgetDialog({
   useTuiLayer({
     // Takes the keyboard from the prompt behind it.
     takesFocus: true,
+    comesUnasked: true,
     onKey: (key) => {
       if (key.name !== "return" && key.name !== "enter") {
         return false;

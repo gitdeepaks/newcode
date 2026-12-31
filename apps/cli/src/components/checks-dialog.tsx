@@ -58,6 +58,7 @@ export function ChecksDialog({
   useTuiLayer({
     // Takes the keyboard from the prompt behind it.
     takesFocus: true,
+    comesUnasked: true,
     onKey: (key) => {
       switch (key.name) {
         case "up":
