@@ -71,7 +71,6 @@ export function ChatTranscript({
       <scrollbox
         width={width}
         height={height}
-        flexDirection="column"
         stickyScroll
         stickyStart="bottom"
         style={scrollboxStyle}
