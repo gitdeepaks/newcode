@@ -19,14 +19,18 @@ export type Ports = typeof PORTS;
 /** The version of the lab's own build. */
 export const LAB_VERSION = "v99.0.0";
 
-/**
- * Builds the CLI of a checkout as a release does, once, and gives the folder
- * that its archive would be unpacked to.
- */
+export type Release = {
+  /** What its archive unpacks to. */
+  app: string;
+  /** The folder with what a release publishes: the archive and its checksum. */
+  files: string;
+};
+
+/** Builds the CLI of a checkout as a release does, once. */
 export async function packageCli(
   checkout: string,
   into: string,
-): Promise<string> {
+): Promise<Release> {
   const proc = Bun.spawn(
     ["bun", "--no-env-file", "run", "package:cli-release"],
     {
@@ -51,12 +55,19 @@ export async function packageCli(
   if (exitCode !== 0) {
     throw new Error(`The release can't be built:\n${stdout}${stderr}`);
   }
+  const built = join(checkout, "release");
   const app = join(into, "newcode");
-  await cp(join(checkout, "release", "newcode"), app, {
+  await cp(join(built, "newcode"), app, {
     recursive: true,
     verbatimSymlinks: true,
   });
-  return app;
+  const files = join(into, "release");
+  await mkdir(files);
+  const artifact = `newcode-${process.platform}-${process.arch}.tar.gz`;
+  for (const name of [artifact, `${artifact}.sha256`]) {
+    await cp(join(built, name), join(files, name));
+  }
+  return { app, files };
 }
 
 /** Installs it for one scenario, with that scenario's ports. */

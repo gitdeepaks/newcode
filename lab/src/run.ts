@@ -104,7 +104,7 @@ async function main() {
   let database: Database | null = null;
   try {
     console.log("Building the release…");
-    const [app, certificate, started] = await Promise.all([
+    const [release, certificate, started] = await Promise.all([
       packageCli(resolve(options.cli), base),
       makeCertificate(base),
       startDatabase(),
@@ -115,7 +115,7 @@ async function main() {
         "No Docker: with an in-memory Postgres, parallel requests can fail.",
       );
     }
-    const run: Run = { app, certificate, database };
+    const run: Run = { release, certificate, database };
     const numbered = times
       .flatMap(() => chosen)
       .map((scenario, index) => ({ scenario, index }));
