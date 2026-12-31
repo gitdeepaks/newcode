@@ -1,6 +1,6 @@
 import type { TurnSummary } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
-import { useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { SelectedAgent } from "../../hooks/use-agents";
 import { messageLabels } from "../../lib/message-labels";
 import { useTheme } from "../../lib/theme";
@@ -56,6 +56,15 @@ export function ChatTranscript({
     [theme],
   );
   const last = messages.at(-1);
+  // The same function all the time, or every message is drawn again.
+  const selectRef = useRef(onSelectMessage);
+  useLayoutEffect(() => {
+    selectRef.current = onSelectMessage;
+  }, [onSelectMessage]);
+  const select = useCallback(
+    (messageId: string) => selectRef.current?.(messageId),
+    [],
+  );
 
   return (
     <box width={width} height={height} overflow="hidden" flexShrink={0}>
@@ -94,7 +103,7 @@ export function ChatTranscript({
                 )}
                 onSelect={
                   message.role === "user" && onSelectMessage !== null
-                    ? () => onSelectMessage(message.id)
+                    ? select
                     : undefined
                 }
                 diffsExpanded={diffsExpanded}

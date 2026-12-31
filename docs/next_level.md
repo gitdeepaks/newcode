@@ -1008,7 +1008,7 @@ Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which
 27. **Fixed 2026-12-31**, also for `glob` and a recursive `list_directory`. **Medium: one unreadable file makes every `grep` fail** (bug 8). Give the hits, and say what was skipped.
 28. **Fixed 2026-12-31** (`packages/ai/src/tools/text-files.ts`). **Medium: editing a file that isn't UTF-8 destroys its other characters** (bug 9). Refuse, and say why.
 29. **Fixed 2026-12-31**. **Medium: a login that can't be saved** (bug 10) shows a debug console every 5 seconds. Write `auth.json` only when it changed, and say once that it can't be saved.
-30. **Medium: memory grows by about 2.5 MB a turn** (bug 11). The cause isn't known: take a heap snapshot first.
+30. **Fixed 2026-12-31**: every message of the chat was drawn again for every piece of a reply. Now 100 turns take 109 MB instead of 165 (macOS's footprint; `ps` also counts what was given back, and says 253 instead of 397). About 0.3 MB a turn stays, most of it for the messages on screen. **Medium: memory grows by about 2.5 MB a turn** (bug 11).
 31. **Fixed 2026-12-31**, also for the edit tools and an `AGENTS.md`. **Low: `read_file` on a named pipe hangs**, and Esc doesn't stop it (bug 12). Refuse what isn't a regular file.
 32. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
 33. **Low: smaller things** (bug 14): raw JSON and advice for programmers in error texts, names in Hindi from the git tools (fixed 2026-12-31), `git_commit` with a missing file (fixed 2026-12-31), the last credit, two windows in one session, and others.

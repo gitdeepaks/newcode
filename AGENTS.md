@@ -38,6 +38,7 @@
 - Billing lives in `apps/server/src/lib/billing.ts` (ADR-0005): every model call must leave a `UsageRecord`, Polar gets one event per turn, and the agent needs a `spendLimit` so a reply stays within the user's credits. `costUsd` is always provider cost; users are shown credits.
 - The server's `dev` script loads the root `.env`. The CLI's goes through `apps/cli/scripts/dev.ts`, which passes on only the CLI's own settings; a new CLI setting has to be added there. Never print or log env values.
 - The user's login: only `createAuth` (`apps/cli/src/lib/auth/auth.ts`) reads, renews and writes `auth.json`; the CLI's own is `auth` in `user-auth.ts`. A refresh token counts once, so all callers and windows wait for the same renewal. `unreachable` is no sign-out: say so in other words.
+- `ChatMessage` is a `memo`, or a long chat is drawn whole for every piece of a reply: give it only props that stay the same while a message does, and no new objects or functions.
 
 ## API Requests
 
