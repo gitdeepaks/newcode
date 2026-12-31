@@ -10,6 +10,7 @@ import {
   symlink,
 } from "node:fs/promises";
 import path from "node:path";
+import { PERMISSIONS, SECRET_MARK } from "../sandbox/secret-marks";
 import { changeFile, replaceFile } from "../tools/file-writes";
 import type { FileState } from "./shadow-repo";
 
@@ -78,7 +79,10 @@ export async function restoreFile(
     await symlink(content.toString("utf8"), filePath);
     return;
   }
-  const current = existing?.isFile() === true ? existing.mode & 0o7777 : null;
+  const current =
+    existing?.isFile() === true ? existing.mode & PERMISSIONS : null;
+  // newcode's own, for the sandbox.
+  const mark = current === null ? 0 : (existing?.mode ?? 0) & SECRET_MARK;
   const permissions =
     current === null || left === null || current === permissionsOf(left)
       ? permissionsOf(state)
@@ -86,10 +90,10 @@ export async function restoreFile(
   await changeFile(filePath, async (target) => {
     if (current !== null) {
       // The agent may have made it read-only.
-      await chmod(target, permissions | 0o200);
+      await chmod(target, permissions | mark | 0o200);
     }
     await replaceFile(target, content, permissions);
-    await chmod(target, permissions);
+    await chmod(target, permissions | mark);
   });
 }
 

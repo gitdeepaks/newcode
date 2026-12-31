@@ -29,7 +29,11 @@ export async function bash(
   const command = ["bash", "-c", input.command];
   const env = shellEnv(passEnv);
   const run = {
-    ...(sandbox?.isOn ? sandbox.wrap(command, env) : { argv: command, env }),
+    ...(sandbox?.isOn
+      ? await sandbox.wrap(command, env, {
+          keepsRunning: input.runInBackground === true,
+        })
+      : { argv: command, env }),
     cwd: workspaceRoot,
   };
   if (input.runInBackground === true) {

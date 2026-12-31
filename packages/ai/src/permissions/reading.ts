@@ -24,9 +24,12 @@ export function evaluateReading(
   named: string,
   {
     mayBeGone = false,
+    isChange = false,
   }: {
     /** For a diff, which shows files that were deleted. */
     mayBeGone?: boolean;
+    /** Then a link that leads out of the project is asked about as that. */
+    isChange?: boolean;
   } = {},
 ): Permission {
   const file = path.resolve(place.root, named);
@@ -50,7 +53,12 @@ export function evaluateReading(
       ? matchesPath(match, subject)
       : names.some((name) => matchesPath(match, name)),
   );
-  if (rule === undefined ? secret === undefined : rule.effect === "allow") {
+  const leadsOut = !isChange && !contains(place.root, real);
+  if (
+    rule === undefined
+      ? secret === undefined && !leadsOut
+      : rule.effect === "allow"
+  ) {
     return { effect: "allow" };
   }
   return {
@@ -60,7 +68,12 @@ export function evaluateReading(
     questions: [
       {
         text: subject,
-        reason: secret === undefined ? ASK_BY_RULE : SECRET,
+        reason:
+          secret !== undefined
+            ? SECRET
+            : rule === undefined
+              ? "is reached by a link that leads out of the project"
+              : ASK_BY_RULE,
         canRemember: true,
         ...(secret === undefined ? {} : { needsAnswer: "secret" }),
       },

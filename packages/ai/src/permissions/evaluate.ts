@@ -160,7 +160,7 @@ export function evaluatePermission(
   // and the lines around an edit. The diff is stored with the Session.
   return tool.data === "delete_file"
     ? change
-    : allOf([change, evaluateReading(rules, place, file)]);
+    : allOf([change, evaluateReading(rules, place, file, { isChange: true })]);
 }
 
 /** They look through the folder they are given, also behind a link. */
@@ -214,7 +214,9 @@ function evaluatePatch(
     }),
     ...parsed.value
       .filter(({ kind }) => kind !== "add")
-      .map((operation) => evaluateReading(rules, place, operation.path)),
+      .map((operation) =>
+        evaluateReading(rules, place, operation.path, { isChange: true }),
+      ),
   ]);
 }
 

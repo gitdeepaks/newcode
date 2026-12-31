@@ -277,7 +277,9 @@ That covers newcode's own file tools. What a command prints goes to the model as
 
 ### The sandbox
 
-On macOS, the agent's commands and the Checks run in a sandbox that the system enforces, also for the project's own scripts and tests. They can write only to the project, the temporary folders and newcode's cache. They can't read, move or delete `.env` files and keys, can't read logins in your home folder such as `~/.ssh`, `~/.aws` and `~/.kube`, nor your shell's history, can't reach Docker, ssh-agent or `tmux` through their sockets, and can't start or steer other apps. The network is open. Bun is told not to load `.env`; a test that needs a value from it gets it through `passEnv`.
+On macOS, the agent's commands and the Checks run in a sandbox that the system enforces, also for the project's own scripts and tests. They can write only to the project, the temporary folders and newcode's cache. They can't read `.env` files and keys, unless git has them exactly like that, and can't read logins in your home folder such as `~/.ssh`, `~/.aws` and `~/.kube`, nor your shell's history, can't reach Docker, ssh-agent or `tmux` through their sockets, and can't start or steer other apps. The network is open. Bun is told not to load `.env`; a test that needs a value from it gets it through `passEnv`.
+
+To hold on to these files wherever a command moves them, newcode sets the sticky bit on them: a `T` in `ls -l`, which changes nothing else. `chmod -t .env` takes it off.
 
 When the sandbox stops something the task needs, the agent asks you to run that command outside it. The agent commits and pushes with tools of their own, `git_commit` and `git_push`, which run git outside the sandbox, so signed commits and SSH remotes work, and run the project's hooks inside it. They never amend or force, and a push is asked about as before. A fetch over SSH has to ask to leave.
 

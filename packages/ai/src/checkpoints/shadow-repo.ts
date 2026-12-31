@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { QUIET_GIT } from "../git/read-only-git";
+import { PERMISSIONS } from "../sandbox/secret-marks";
 import { isBehindLink } from "./disk-files";
 import { findPreciousFiles, REBUILT_FOLDERS } from "./precious-files";
 
@@ -209,7 +210,7 @@ export async function openShadowRepo({
       permissions.delete(file);
       return 0;
     }
-    const mode = stats.mode & 0o7777;
+    const mode = stats.mode & PERMISSIONS;
     if (mode === 0o644 || mode === 0o755) {
       permissions.delete(file);
     } else {

@@ -190,7 +190,9 @@ async function startServer({
   sandbox: Extract<Sandbox, { isOn: true }>;
   onEnd: () => void;
 }): Promise<Server> {
-  const run = sandbox.wrap([program, "--stdio"], shellEnv([]));
+  const run = await sandbox.wrap([program, "--stdio"], shellEnv([]), {
+    keepsRunning: true,
+  });
   const [command = program, ...args] = run.argv;
   const proc = spawn(command, args, {
     cwd: workspaceRoot,

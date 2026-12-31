@@ -47,7 +47,7 @@ export async function runCommand({
   if (signal.aborted) {
     return { ended: "skipped" };
   }
-  const proc = start(argv, cwd, passEnv, sandbox);
+  const proc = await start(argv, cwd, passEnv, sandbox);
   if (proc === null) {
     return { ended: "not-installed" };
   }
@@ -60,6 +60,10 @@ export async function runCommand({
   const timer = setTimeout(() => stop("timed-out"), timeoutMs);
   const onAbort = () => stop("skipped");
   signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) {
+    // While it was being started.
+    onAbort();
+  }
 
   const output = createOutput();
   const reading = readOutput(proc, output.add);
@@ -89,12 +93,12 @@ export async function runCommand({
 }
 
 /** Null when there is no such program. */
-function start(
+async function start(
   argv: readonly string[],
   cwd: string,
   passEnv: readonly string[],
   sandbox: Sandbox,
-): ProcessGroup | null {
+): Promise<ProcessGroup | null> {
   // Runners that would wait for a key, or write new snapshots, don't in CI.
   const env: Record<string, string | undefined> = {
     ...shellEnv(passEnv),
@@ -113,7 +117,9 @@ function start(
   if (sandbox.isOn && Bun.which(program, where) === null) {
     return null;
   }
-  const run = sandbox.isOn ? sandbox.wrap(argv, env) : { argv: [...argv], env };
+  const run = sandbox.isOn
+    ? await sandbox.wrap(argv, env)
+    : { argv: [...argv], env };
   try {
     return startProcessGroup({ ...run, cwd });
   } catch {

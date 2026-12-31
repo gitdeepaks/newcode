@@ -1039,6 +1039,27 @@ describe("reading a file that may hold secrets", () => {
       }
     });
 
+    test("and so does reading a file there", async () => {
+      await writeFile(
+        path.join(secrets.root, "..", "other", "notes.txt"),
+        "theirs",
+      );
+
+      expect(read("linked/notes.txt", [])).toMatchObject({
+        effect: "ask",
+        subject: "linked/notes.txt",
+        questions: [
+          { reason: "is reached by a link that leads out of the project" },
+        ],
+      });
+      expect(
+        read("linked/notes.txt", [
+          allowExactly("read_file", "linked/notes.txt"),
+        ]).effect,
+      ).toBe("allow");
+      expect(read("app-link/missing.txt", []).effect).toBe("allow");
+    });
+
     test("the rules for read_file decide first", () => {
       const search = (rules: PermissionRule[]) =>
         read("linked", rules, "grep", { pattern: "a" }).effect;

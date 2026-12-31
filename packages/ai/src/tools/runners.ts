@@ -151,7 +151,8 @@ export async function listDirectory(
         const full = path.join(dir, dirent.name);
         const entry = await toListEntry(full, dirent.name, root);
         entries.push(entry);
-        if (entry.type === "directory") {
+        // Not into a link: it can lead out of the Workspace, or in circles.
+        if (entry.type === "directory" && !dirent.isSymbolicLink()) {
           queue.push(full);
         }
       }

@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { definitionPlaces } from "../definitions/definition-places";
-import { findSecretPlaces } from "./hidden-files";
 import { gitFolders, macosProfile } from "./macos";
+import { createSecretMarks } from "./secret-marks";
 
 /**
  * Where `bash` and Checks run (ADR-0017). Commands in it can write only to the
@@ -18,7 +18,14 @@ export type Sandbox =
       wrap(
         argv: readonly string[],
         env: Readonly<Record<string, string | undefined>>,
-      ): { argv: string[]; env: Record<string, string | undefined> };
+        options?: {
+          /**
+           * For what goes on while the user works, such as a dev server. It
+           * can't move or delete secrets, as there may be new ones.
+           */
+          keepsRunning?: boolean;
+        },
+      ): Promise<{ argv: string[]; env: Record<string, string | undefined> }>;
     }
   | {
       isOn: false;
@@ -75,25 +82,36 @@ export function createSandbox({
 
   const root = realpathSync(workspace);
   const cache = realpathSync(cacheDir);
+  const temps = realPaths(tempDirs);
+  const homes = [home, ...realPaths([home])];
   const places = {
     workspace: root,
     git: gitFolders(root),
-    writable: [root, ...realPaths(tempDirs), cache],
+    writable: [root, ...temps, cache],
+    cache,
     // A setting newcode can't read must not be readable through a link.
     ownDirs: [...ownDirs, ...realPaths(ownDirs)],
     definitions: definitionPlaces({ root, userDir }).filter(
       ({ isUsers }) => isUsers,
     ),
-    home: [home, ...realPaths([home])],
+    home: homes,
   };
-  const secretsNow = keepFresh(() => findSecretPlaces(root));
-  const profileNow = () => macosProfile({ ...places, secrets: secretsNow() });
+  const marksNow = createSecretMarks({
+    // Too much to look through, and the system asks the user about some of it.
+    workspace: homes.some((each) => isWithin(each, root)) ? null : root,
+    writable: temps,
+  });
 
-  // A sandbox can't start inside another one, and the system can change.
-  const probe = Bun.spawnSync(
-    [SANDBOX_EXEC, "-p", profileNow(), "/usr/bin/true"],
-    { stdout: "ignore", stderr: "pipe" },
-  );
+  // A sandbox can't start inside another one, and the system can change. But
+  // the secrets of a project have no part in it: they could turn it off.
+  const profile = macosProfile({
+    ...places,
+    secrets: { isComplete: false, open: [], closed: [], keepNames: true },
+  });
+  const probe = Bun.spawnSync([SANDBOX_EXEC, "-p", profile, "/usr/bin/true"], {
+    stdout: "ignore",
+    stderr: "pipe",
+  });
   if (probe.exitCode !== 0) {
     const said = probe.stderr.toString().trim().split("\n")[0];
     return {
@@ -104,9 +122,15 @@ export function createSandbox({
 
   return {
     isOn: true,
-    wrap(argv, env) {
+    async wrap(argv, env, { keepsRunning = false } = {}) {
+      const secrets = { ...(await marksNow()), keepNames: keepsRunning };
       return {
-        argv: [SANDBOX_EXEC, "-p", profileNow(), ...argv],
+        argv: [
+          SANDBOX_EXEC,
+          "-p",
+          macosProfile({ ...places, secrets }),
+          ...argv,
+        ],
         env: {
           ...env,
           // Bun reads `.env` before anything else, and the sandbox hides it.
@@ -124,21 +148,8 @@ export function createSandbox({
   };
 }
 
-/** The share of the time that looking again may take, in a huge project. */
-const SEARCH_SHARE = 0.1;
-
-/** Looks again when it is asked, unless the last look was slow and recent. */
-function keepFresh<T>(look: () => T): () => T {
-  let found: { value: T; until: number } | null = null;
-  return () => {
-    const start = performance.now();
-    if (found === null || start >= found.until) {
-      const value = look();
-      const end = performance.now();
-      found = { value, until: end + (end - start) / SEARCH_SHARE };
-    }
-    return found.value;
-  };
+function isWithin(file: string, folder: string): boolean {
+  return file === folder || file.startsWith(path.join(folder, path.sep));
 }
 
 function realPaths(paths: readonly string[]): string[] {
@@ -160,6 +171,6 @@ export function sandboxNote(output: string): string | null {
   return /Operation not permitted|not permitted by sandbox|deny\(\d+\)/i.test(
     output,
   )
-    ? "newcode: this may have been stopped by newcode's sandbox. Commands in it can write only to the project, the temporary folders and a cache; can't read, move or delete secrets such as .env files, keys or ~/.ssh; and can't reach local sockets (Docker, ssh-agent, tmux) or other apps. If the command really needs more, run it again with `outsideSandbox` saying why: the user is asked."
+    ? "newcode: this may have been stopped by newcode's sandbox. Commands in it can write only to the project, the temporary folders and a cache; can't read secrets such as .env files, keys or ~/.ssh, nor change their mode or times; and can't reach local sockets (Docker, ssh-agent, tmux) or other apps. If the command really needs more, run it again with `outsideSandbox` saying why: the user is asked."
     : null;
 }

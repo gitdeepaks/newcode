@@ -272,9 +272,11 @@ function startGit(
   return {
     outside,
     /** A hook of the project's, in the sandbox. Ok when there is none. */
-    hook(args: string[]): Promise<Ran> {
+    async hook(args: string[]): Promise<Ran> {
       const argv = ["git", "hook", "run", "--ignore-missing", ...args];
-      const wrapped = sandbox?.isOn ? sandbox.wrap(argv, env) : { argv, env };
+      const wrapped = sandbox?.isOn
+        ? await sandbox.wrap(argv, env)
+        : { argv, env };
       return run(wrapped.argv, wrapped.env, workspaceRoot);
     },
     async gitDir(): Promise<string | null> {

@@ -1,4 +1,4 @@
-import { type Dirent, readdirSync, realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -17,8 +17,10 @@ export const ENV_FILE = String.raw`/\.env[^/]*$`;
 export const ENV_TEMPLATE = String.raw`/\.env[^/]*(\.|-)(example|sample|template|tmpl|dist)$`;
 /** Keys and certificates of the project's own. */
 export const KEY_FILE = String.raw`\.(pem|key|p12|pfx)$`;
+/** The certificates of authorities, which are public. */
+export const PUBLIC_CERTIFICATES = String.raw`/cacert\.pem$`;
 /** Where packages bring certificates of theirs, which stay readable. */
-export const PACKAGE_FOLDER = String.raw`/(node_modules|site-packages)/`;
+export const PACKAGE_FOLDER = "/(node_modules|site-packages)/";
 
 /**
  * The user's keys and passwords, from the home folder, and what was typed in
@@ -43,10 +45,16 @@ export const HOME_SECRETS = {
   ],
 };
 
-const envFile = new RegExp(ENV_FILE);
-const envTemplate = new RegExp(ENV_TEMPLATE);
-const keyFile = new RegExp(KEY_FILE);
+// In any case, as the system's own rules: `.ENV` opens `.env` on a Mac.
+const envFile = new RegExp(ENV_FILE, "i");
+const envTemplate = new RegExp(ENV_TEMPLATE, "i");
+const keyFile = new RegExp(KEY_FILE, "i");
 const packageFolder = new RegExp(PACKAGE_FOLDER);
+
+/** Whether it shows only which names a project's `.env` needs. */
+export function isTemplate(file: string): boolean {
+  return envTemplate.test(file);
+}
 
 /** Whether the sandbox hides a file of the project, named from its root. */
 export function isHiddenFile(file: string): boolean {
@@ -55,66 +63,6 @@ export function isHiddenFile(file: string): boolean {
     (envFile.test(named) && !envTemplate.test(named)) ||
     (keyFile.test(named) && !packageFolder.test(named))
   );
-}
-
-/** What names alone don't tell about the secrets of a project. */
-export type SecretPlaces = {
-  /** The folders that hold one, up to the project's own. */
-  folders: string[];
-  /** Files with ordinary names that a link called `.env` or the like leads to. */
-  targets: string[];
-};
-
-/** Looks through the project, but not through its packages. */
-export function findSecretPlaces(root: string): SecretPlaces {
-  const folders = new Set<string>();
-  const targets = new Set<string>();
-  function addFoldersOf(file: string) {
-    let folder = path.dirname(file);
-    while (folder.startsWith(root + path.sep) && !folders.has(folder)) {
-      folders.add(folder);
-      folder = path.dirname(folder);
-    }
-  }
-
-  const left = [root];
-  for (let folder = left.pop(); folder !== undefined; folder = left.pop()) {
-    for (const entry of entriesOf(folder)) {
-      const file = path.join(folder, entry.name);
-      if (entry.isDirectory()) {
-        if (!UNSEARCHED.has(entry.name)) {
-          left.push(file);
-        }
-        continue;
-      }
-      if (!isHiddenFile(path.relative(root, file))) {
-        continue;
-      }
-      addFoldersOf(file);
-      const real = entry.isSymbolicLink() ? realPathOr(file) : file;
-      // Not `/dev/null`, which some link to instead of having a `.env`.
-      if (!isHiddenFile(real) && isRegularFile(real)) {
-        targets.add(real);
-        addFoldersOf(real);
-      }
-    }
-  }
-  return { folders: [...folders], targets: [...targets] };
-}
-
-const UNSEARCHED = new Set([".git", "node_modules", "site-packages"]);
-
-function isRegularFile(file: string): boolean {
-  return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
-}
-
-function entriesOf(folder: string): Dirent[] {
-  try {
-    return readdirSync(folder, { withFileTypes: true });
-  } catch {
-    // Gone meanwhile, or closed to the user too.
-    return [];
-  }
 }
 
 /**

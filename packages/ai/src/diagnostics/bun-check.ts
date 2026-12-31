@@ -65,11 +65,15 @@ async function run(
   }
   const env = shellEnv([]);
   const group = startProcessGroup({
-    ...(sandbox.isOn ? sandbox.wrap(argv, env) : { argv, env }),
+    ...(sandbox.isOn ? await sandbox.wrap(argv, env) : { argv, env }),
     cwd,
   });
   const onAbort = () => group.kill();
   signal.addEventListener("abort", onAbort, { once: true });
+  if (signal.aborted) {
+    // While it was being started.
+    onAbort();
+  }
   // The errors are on stdout; stderr has the reason when there is none.
   const output = { stdout: "", stderr: "" };
   const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };

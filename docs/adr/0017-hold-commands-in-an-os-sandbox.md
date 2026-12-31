@@ -48,7 +48,18 @@ Codex uses `sandbox-exec` and bubblewrap too, and Claude Code has a sandbox for 
 
 A hard link to a secret doesn't get around this: the system refuses to make one.
 
-**A secret keeps its name.** The rules know secrets by name, so in the Workspace a command can't move, replace or delete one, nor move a folder that holds one: under another name, or in `node_modules`, it could be read. The folders are looked up before each command, but not in packages. A file that a link called `.env` leads to is closed too. The price: `git switch`, `git stash` and the like fail when they would change a committed `.env.test` or `*.key`, and so does `rm -rf` of a folder that holds one. The agent then has to ask to leave the sandbox. A command can still write to a `.env` in place.
+**A path isn't the file, so secrets in the folders that commands may write to have a mark.** Rules on names alone can be got round by whoever can rename and move things. Before each command newcode looks for these files and sets the sticky bit on them (`sandbox/secret-marks.ts`), which macOS ignores for files, and the profile closes every file that has it. The bit is part of the file, so it stays when the file or a folder with it is moved, swapped or cloned. The rules on names are still there.
+
+- A command can overwrite and delete a marked file, so git, clean-ups and `rm -rf dist` work. Everything else about it is closed (`chmod`, flags, owner, ACLs, `touch`), or the mark could be taken off.
+- A file that a link called `.env` leads to is marked too, or closed by its path where commands can't write.
+- **Where a file might have no mark, names have to stick:** none with a secret's name can be moved, which the system can't tell from deleting, keys in packages are closed, and folders can't be cloned. That is so when a folder can't be read, when the search takes over 5 seconds, when the project is the home folder, for a `.env` that is a pipe, and for what keeps running, such as a dev server: the user can make a new `.env` meanwhile.
+- **A file that git has exactly like that is open**, such as a committed `.envrc`: git shows it anyway, and has to read it for `status`, `switch` and `rebase`. newcode compares the content itself. Once changed, it is closed.
+- The start of the sandbox is tried with a profile that nothing in the project has a part in, and lists in a profile have a limit: a project can't make it too big to load.
+- `/undo` doesn't take the mark for a change.
+
+The price: `ls -l` shows a `T` on these files, which stays (`chmod -t` takes it off), and `chmod` and `touch` on them fail in the sandbox. The search takes about 10 ms, 45 ms with 15,000 files, 0.3 s with 200,000. Not covered: a secret that the user makes while a command in the foreground runs.
+
+We first tried to make every name stick, and listed the folders with secrets in the profile. It broke `git merge`, clean-ups and builds, and the list could be got round and made too long.
 
 Closing everything else would break toolchains in ways that are hard to explain. The price: a command can read other projects' code.
 
