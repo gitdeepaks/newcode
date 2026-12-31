@@ -1,5 +1,12 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -22,14 +29,22 @@ async function addProgram(name: string, script: string) {
   await chmod(file, 0o755);
 }
 
-/** Runs the installer with a Bun of that version, and without a network. */
-async function install(version: string) {
+/**
+ * Runs the installer with a Bun of that version, and without a network: what
+ * it downloads is `download`, or nothing.
+ */
+async function install(version: string, download?: string) {
   // Anything but `--version` could run code from the current folder.
   await addProgram(
     "bun",
     `[ "$*" = --version ] && echo "${version}" || echo "ran: $*" >&2`,
   );
-  await addProgram("curl", 'echo "downloading" >&2; exit 22');
+  await addProgram(
+    "curl",
+    download === undefined
+      ? 'echo "downloading" >&2; exit 22'
+      : `while [ "$1" != -o ]; do shift; done; cp "${download}" "$2"`,
+  );
   const proc = Bun.spawn(["/bin/sh", installer], {
     cwd: sandbox,
     env: { PATH: `${sandbox}/bin:/usr/bin:/bin`, HOME: sandbox },
@@ -66,3 +81,131 @@ test.each(["1.3.3", "1.3.13", "1.4.0", "2.0.0", "1.10.0", "1.3.14-canary.1"])(
     expect(stderr).not.toContain("ran:");
   },
 );
+
+/** A release of that version, as `package-cli-release.ts` packs one. */
+async function pack(version: string, { without = "" } = {}): Promise<string> {
+  const release = path.join(sandbox, `release-${version}`);
+  const files = {
+    "bin/newcode": `#!/bin/sh\necho "newcode ${version}"\n`,
+    "dist/index.js": `// ${version} ${"x".repeat(2_000)}\n`,
+    "package.json": "{}\n",
+    [`only-in-${version}`]: "",
+  };
+  for (const [name, text] of Object.entries(files)) {
+    if (name !== without) {
+      await Bun.write(path.join(release, "newcode", name), text);
+    }
+  }
+  const archive = path.join(sandbox, `${version}.tar.gz`);
+  const { exitCode } = Bun.spawnSync([
+    "tar",
+    "-czf",
+    archive,
+    "-C",
+    release,
+    "newcode",
+  ]);
+  expect(exitCode).toBe(0);
+  return archive;
+}
+
+/** What the `newcode` command says, as the user runs it. */
+function installedVersion(): string {
+  const command = path.join(sandbox, ".local/bin/newcode");
+  return Bun.spawnSync([command]).stdout.toString().trim();
+}
+
+/** Everything in the home folder that the installer could have left there. */
+const inHome = async () =>
+  (await readdir(sandbox)).filter((name) => name.startsWith(".")).sort();
+
+test("a first install gives the command", async () => {
+  const { exitCode } = await install("1.5.0", await pack("v1"));
+
+  expect(exitCode).toBe(0);
+  expect(installedVersion()).toBe("newcode v1");
+  expect(await inHome()).toEqual([".local", ".newcode"]);
+});
+
+test("an upgrade replaces the old version, and leaves nothing of it", async () => {
+  await install("1.5.0", await pack("v1"));
+  const { exitCode } = await install("1.5.0", await pack("v2"));
+
+  expect(exitCode).toBe(0);
+  expect(installedVersion()).toBe("newcode v2");
+  expect((await readdir(path.join(sandbox, ".newcode"))).sort()).toEqual([
+    "bin",
+    "dist",
+    "only-in-v2",
+    "package.json",
+  ]);
+  expect(await inHome()).toEqual([".local", ".newcode"]);
+});
+
+describe("the old version stays when the new one is", () => {
+  const downloads: [string, () => Promise<string>][] = [
+    [
+      "not an archive",
+      async () => {
+        const file = path.join(sandbox, "page.html");
+        await writeFile(file, "<html>Sign in to this network</html>");
+        return file;
+      },
+    ],
+    [
+      "cut off",
+      async () => {
+        const archive = Bun.file(await pack("v2"));
+        const file = path.join(sandbox, "cut.tar.gz");
+        await Bun.write(file, archive.slice(0, archive.size - 40));
+        return file;
+      },
+    ],
+    ["without bin/newcode", () => pack("v2", { without: "bin/newcode" })],
+    ["without its program", () => pack("v2", { without: "dist/index.js" })],
+  ];
+
+  test.each(downloads)("%s", async (_, download) => {
+    await install("1.5.0", await pack("v1"));
+    const { stderr, exitCode } = await install("1.5.0", await download());
+
+    expect(exitCode).not.toBe(0);
+    expect(installedVersion()).toBe("newcode v1");
+    expect(stderr).toContain("Your installed version is unchanged");
+    expect(await inHome()).toEqual([".local", ".newcode"]);
+  });
+
+  // The first `mv` puts the old version aside, the second one the new one in
+  // its place.
+  test.each([
+    ["not put in its place", "exit 1"],
+    ["stopped halfway", "kill -TERM $PPID; sleep 1; exit 1"],
+  ])("%s", async (_, second) => {
+    await install("1.5.0", await pack("v1"));
+    await addProgram(
+      "mv",
+      `count="$(cat "${sandbox}/count" 2>/dev/null || echo 0)"
+      echo "$((count + 1))" > "${sandbox}/count"
+      if [ "$count" = 1 ]; then ${second}; fi
+      exec /bin/mv "$@"`,
+    );
+    const { exitCode } = await install("1.5.0", await pack("v2"));
+
+    expect(await Bun.file(path.join(sandbox, "count")).text()).toBe("3\n");
+    expect(exitCode).not.toBe(0);
+    expect(installedVersion()).toBe("newcode v1");
+    expect(await inHome()).toEqual([".local", ".newcode"]);
+  });
+});
+
+test("a first install that fails leaves nothing", async () => {
+  const { stderr, exitCode } = await install(
+    "1.5.0",
+    await pack("v1", { without: "bin/newcode" }),
+  );
+
+  expect(exitCode).toBe(1);
+  expect(stderr).toContain("the download has no bin/newcode");
+  expect(stderr).not.toContain("Your installed version");
+  expect(await inHome()).toEqual([".local"]);
+});

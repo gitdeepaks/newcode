@@ -65,20 +65,56 @@ else
   url="https://github.com/$REPO/releases/download/$VERSION/$artifact"
 fi
 
-tmp="$(mktemp -d)"
+INSTALL_DIR="${INSTALL_DIR%/}"
+parent="$(dirname "$INSTALL_DIR")"
+mkdir -p "$parent" "$BIN_DIR"
+
+# Beside the installed version, so that swapping the two is only a rename.
+tmp="$(mktemp -d "$parent/.newcode-install.XXXXXX")"
+new="$tmp/newcode"
+old="$tmp/old"
+
+is_there() {
+  [ -e "$1" ] || [ -L "$1" ]
+}
+
 cleanup() {
+  if is_there "$old" && ! is_there "$INSTALL_DIR"; then
+    if ! mv "$old" "$INSTALL_DIR"; then
+      echo "Your installed version is in $old. Move it to $INSTALL_DIR to use it." >&2
+      return
+    fi
+  fi
   rm -rf "$tmp"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+fail() {
+  echo "newcode install error: $1" >&2
+  if is_there "$INSTALL_DIR" || is_there "$old"; then
+    echo "Your installed version is unchanged." >&2
+  fi
+  exit 1
+}
 
 echo "Downloading $artifact from $REPO..."
-curl -fL "$url" -o "$tmp/$artifact"
+curl -fL "$url" -o "$tmp/$artifact" || fail "$artifact could not be downloaded."
 
-rm -rf "$INSTALL_DIR"
-mkdir -p "$INSTALL_DIR" "$BIN_DIR"
-tar -xzf "$tmp/$artifact" -C "$tmp"
-cp -R "$tmp/newcode/." "$INSTALL_DIR/"
-chmod +x "$INSTALL_DIR/bin/newcode"
+# -o: as root too, the files belong to whoever installs them.
+tar -xzof "$tmp/$artifact" -C "$tmp" ||
+  fail "the download is damaged or incomplete. Try again."
+for file in bin/newcode dist/index.js package.json; do
+  [ -s "$new/$file" ] || fail "the download has no $file. Try again."
+done
+chmod +x "$new/bin/newcode"
+
+if is_there "$INSTALL_DIR"; then
+  mv "$INSTALL_DIR" "$old" || fail "$INSTALL_DIR could not be replaced."
+fi
+mv "$new" "$INSTALL_DIR" || fail "$INSTALL_DIR could not be written."
 
 ln -sfn "$INSTALL_DIR/bin/newcode" "$BIN_DIR/newcode"
 
