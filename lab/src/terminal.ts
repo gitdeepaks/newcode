@@ -1,4 +1,5 @@
 import { withoutGitEnv } from "@newcode/shared";
+import { backgroundsOf, type Colour } from "./colours";
 
 /** A tmux server of the lab's own: never the one that the user works in. */
 const SOCKET = `newcode-lab-${process.pid}`;
@@ -77,6 +78,14 @@ export class Terminal {
 
   screen(): Promise<string> {
     return tmux("capture-pane", "-p", "-t", this.name);
+  }
+
+  /** The colour behind each cell, by row and column. */
+  async backgrounds(): Promise<(Colour | null)[][]> {
+    // -N keeps the spaces at the ends of lines, which have a colour too.
+    return backgroundsOf(
+      await tmux("capture-pane", "-p", "-e", "-N", "-t", this.name),
+    );
   }
 
   /** Letters as they are, in one write. */

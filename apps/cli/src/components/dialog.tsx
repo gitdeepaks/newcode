@@ -93,12 +93,9 @@ export function useDialog() {
 export function DialogOverlay({ children }: DialogOverlayProps) {
   const theme = useTheme();
   const { closeDialog } = useDialog();
-  const overlayBackground = RGBA.fromValues(
-    theme.overlay.r,
-    theme.overlay.g,
-    theme.overlay.b,
-    theme.overlay.a,
-  );
+  const { r, g, b, a } = theme.overlay;
+  // `fromValues` takes 0 to 1 for each, so 0 to 255 there would be white.
+  const overlayBackground = RGBA.fromInts(r, g, b, Math.round(a * 255));
 
   useTuiLayer({
     onKey: useCallback(
