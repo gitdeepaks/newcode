@@ -12,7 +12,8 @@ import { router } from "../routes/router";
  * that many times, with no render between, and `thenKey` right after it in the same
  * tick, so that nothing the enter started can be done by then. `typeAhead` is
  * typed at once, whether or not a field takes it. `typeOn` is typed key by key,
- * without a pause, while a chat opens. `keys` are pressed instead, one after
+ * without a pause, while a chat opens. `write` arrives as one piece, as from a
+ * terminal that is behind: React renders only after its last key. `keys` are pressed instead, one after
  * the other, `click` is a text to click on, `quit` closes the app as Ctrl+C does, and `crash` ends
  * it as `kill -9` does. `touch` makes a file, for the test to see how far it
  * is, and `waitMs` waits before the input. The first prompt is sent by opening the session, as
@@ -47,6 +48,7 @@ const { prompt, steps } = z
         thenKey: keySchema.exclude(["hold ctrl+d"]).optional(),
         typeAhead: z.string().optional(),
         typeOn: z.string().optional(),
+        write: z.string().optional(),
         gone: z.string().optional(),
         touch: z.string().optional(),
         waitMs: z.number().optional(),
@@ -197,6 +199,7 @@ for (const step of steps) {
     thenKey,
     typeAhead,
     typeOn,
+    write,
     gone,
     touch,
     waitMs = 0,
@@ -238,6 +241,16 @@ for (const step of steps) {
   }
   if (typeOn !== undefined) {
     await typeWhileOpening(typeOn);
+  }
+  if (write !== undefined) {
+    // A dialog that is moved through with the arrows may have no text field.
+    if (!write.startsWith("\x1b") && !(await waitForTextField())) {
+      console.error(`No text field took: ${write}`);
+      process.exit(1);
+    }
+    act(() => {
+      screen.renderer.stdin.emit("data", Buffer.from(write));
+    });
   }
   if (click !== undefined) {
     const lines = screen.captureCharFrame().split("\n");

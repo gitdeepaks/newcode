@@ -70,9 +70,17 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   // Whether a message was sent here: the session has had its warning.
   const [hasSent, setHasSent] = useState(false);
   const sentRoutePromptRef = useRef(false);
-  /** The first message, if its agent wasn't allowed. */
+  /** What was typed for a message that couldn't be sent. */
   const [unsent, setUnsent] = useState<string | null>(null);
-  const session = useChatSession({ sessionId, mode, modelId });
+  const session = useChatSession({
+    sessionId,
+    mode,
+    modelId,
+    onNotSent: (typed) => {
+      suggestions.cancel();
+      setUnsent(typed);
+    },
+  });
   const {
     messages,
     status,
@@ -126,10 +134,10 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     navigate(`/sessions/${from}`, { state });
   }
 
-  function submit(text: string, agent: TurnAgent) {
+  function submit(text: string, agent: TurnAgent, typed?: string) {
     suggestions.expect();
     setHasSent(true);
-    session.submit(text, agent);
+    session.submit(text, agent, typed);
   }
 
   async function runCommand(run: CommandRun) {
@@ -176,10 +184,11 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     const taken = agents.take({ text: prompt, earlier });
     // At once where it can be: until then the user can type here.
     const agent = taken instanceof Promise ? await taken : taken;
+    const { typed = prompt } = routeState;
     if (agent === null) {
-      setUnsent(prompt);
+      setUnsent(typed);
     } else if (isOpenRef.current) {
-      submit(prompt, agent);
+      submit(prompt, agent, typed);
     }
   }
 

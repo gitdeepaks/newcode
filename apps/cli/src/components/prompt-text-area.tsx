@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 import type { SelectedAgent } from "../hooks/use-agents";
 import { useFileMentionMenu } from "../hooks/use-file-mention-menu";
+import { useLatestState } from "../hooks/use-latest-state";
 import { usePromptCommandMenu } from "../hooks/use-prompt-command-menu";
 import { useTrustQuestion } from "../hooks/use-trust-question";
 import { cliOptions } from "../lib/cli-options";
@@ -116,6 +117,7 @@ export function PromptTextArea({
   // The menu hooks return fresh objects every render, so this handler is
   // rebuilt every render too; memoising it would buy nothing.
   const handleKey: TuiLayerKeyHandler = (key) => {
+    const text = readPrompt();
     // Also while it is disabled, such as during an `/undo`.
     if (key.name === "escape") {
       return handleMenuKey(key) || leaveOrSayHow();
@@ -127,7 +129,7 @@ export function PromptTextArea({
 
     if (
       (key.name === "right" || key.name === "arrowright") &&
-      commandMenu.prompt.trim().length === 0 &&
+      text.trim().length === 0 &&
       placeholder.trim().length > 0 &&
       onAcceptPlaceholder
     ) {
@@ -137,10 +139,11 @@ export function PromptTextArea({
     }
 
     if (
-      fileMentionMenu.isOpen &&
-      (key.name === "return" || key.name === "enter")
+      (key.name === "return" || key.name === "enter") &&
+      insertMention(fileMentionMenu.insertActiveOption())
     ) {
-      handleFileMentionSelect(fileMentionMenu.activeIndex);
+      // Or the text field takes it too, and sends the message.
+      key.preventDefault();
       return true;
     }
 
@@ -149,7 +152,7 @@ export function PromptTextArea({
     }
 
     if (key.ctrl && key.name === "c") {
-      if (commandMenu.prompt.trim().length === 0) {
+      if (text.trim().length === 0) {
         return false;
       }
 
@@ -160,6 +163,17 @@ export function PromptTextArea({
     return false;
   };
 
+  /**
+   * What the text field holds, for the menus too. Their own copy comes with
+   * the field's change event, which can be behind the keys.
+   */
+  function readPrompt(): string {
+    const text = textareaRef.current?.plainText ?? "";
+    commandMenu.updatePrompt(text);
+    fileMentionMenu.updatePrompt(text);
+    return text;
+  }
+
   function handleMenuKey(key: { name: string }): boolean {
     return fileMentionMenu.handleKey(key) || commandMenu.handleKey(key);
   }
@@ -168,7 +182,6 @@ export function PromptTextArea({
     if (onLeave === undefined) {
       return false;
     }
-    // Not from the state, which a key of a moment ago may not have reached.
     const text = textareaRef.current?.plainText;
     if (text === undefined || text.trim() === "") {
       onLeave();
@@ -185,19 +198,17 @@ export function PromptTextArea({
   const { isFocused } = useTuiLayer({ onKey: handleKey, takesFocus: true });
 
   function handleSubmit() {
-    if (disabled || opening) {
+    if (disabled || opening || hasSentRef.current) {
       return;
     }
 
-    if (fileMentionMenu.isOpen) {
-      handleFileMentionSelect(fileMentionMenu.activeIndex);
-      return;
-    }
-
-    const parsedPrompt = promptSchema.safeParse(commandMenu.prompt);
+    const parsedPrompt = promptSchema.safeParse(readPrompt());
 
     if (!parsedPrompt.success) {
-      onSubmitEmpty?.();
+      if (onSubmitEmpty !== undefined) {
+        setHasSent(true);
+        onSubmitEmpty();
+      }
       return;
     }
 
@@ -212,6 +223,15 @@ export function PromptTextArea({
     }
     submitText(parsedPrompt.data);
   }
+
+  // A second message can come before the render that turns this off. It stays
+  // in the prompt, instead of going out beside the first.
+  const [hasSent, setHasSent, hasSentRef] = useLatestState(false);
+  useLayoutEffect(() => {
+    if (hasSent) {
+      setHasSent(false);
+    }
+  }, [hasSent, setHasSent]);
 
   function submitText(text: string) {
     if (isPreparingRef.current) {
@@ -243,6 +263,7 @@ export function PromptTextArea({
     if (clearOnSubmit) {
       clearPrompt();
     }
+    setHasSent(true);
     latestRef.current.onSubmitPrompt(text, agent);
   }
 
@@ -336,6 +357,7 @@ export function PromptTextArea({
     if (textareaRef.current.plainText === typed) {
       clearPrompt();
     }
+    setHasSent(true);
     if (rendered === null) {
       void runCommandFile({ name, typed, agent, command });
     } else {
@@ -385,20 +407,23 @@ export function PromptTextArea({
   });
 
   function handleFileMentionSelect(index: number) {
-    if (disabled) {
-      return;
+    if (!disabled) {
+      insertMention(fileMentionMenu.insertOptionAtIndex(index));
     }
+  }
 
-    const result = fileMentionMenu.insertOptionAtIndex(index);
-
-    if (result !== undefined) {
-      const cursorPosition = getCursorPosition(
-        result.prompt,
-        result.cursorOffset,
-      );
-
-      replacePrompt(result.prompt, cursorPosition);
+  /** Whether there was one to insert. */
+  function insertMention(
+    result: ReturnType<typeof fileMentionMenu.insertOptionAtIndex>,
+  ): boolean {
+    if (result === undefined) {
+      return false;
     }
+    replacePrompt(
+      result.prompt,
+      getCursorPosition(result.prompt, result.cursorOffset),
+    );
+    return true;
   }
 
   function replacePrompt(
@@ -472,16 +497,6 @@ export function PromptTextArea({
       >
         <textarea
           ref={textareaRef}
-          onKeyDown={(key) => {
-            if (
-              fileMentionMenu.isOpen &&
-              (key.name === "return" || key.name === "enter")
-            ) {
-              key.preventDefault();
-              key.stopPropagation();
-              handleFileMentionSelect(fileMentionMenu.activeIndex);
-            }
-          }}
           onContentChange={() => {
             const prompt = textareaRef.current?.plainText;
 

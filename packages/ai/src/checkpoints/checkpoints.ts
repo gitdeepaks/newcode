@@ -214,6 +214,8 @@ export function openCheckpoints({
   /** Too many, or too big. */
   const skippedRepos = new Set<string>();
   let turn: Turn | null = null;
+  /** The note that the current Turn's message took along. */
+  let takenNote: Pick<Journal, "untold" | "untoldTurns"> | null = null;
   /** By Turn: what its tools named, for when a snapshot can't tell. */
   const unrecordedByTurn = new Map<
     string,
@@ -966,6 +968,7 @@ export function openCheckpoints({
      */
     beginTurn(prompt: string, messageId: string | null = null): void {
       turn = startTurn(prompt, messageId);
+      takenNote = null;
       if (!isEnabled) {
         notice("no-git");
         return;
@@ -983,16 +986,22 @@ export function openCheckpoints({
 
     /**
      * Says that the current Turn ended without its message being sent, so the
-     * model never hears of it. `after` is the message before it.
+     * model never hears of it. A note that the message took goes with the next
+     * one instead. `after` is the message before it.
      */
     markUnsent(after: string | null): void {
       const { id } = currentTurn();
+      if (takenNote !== null) {
+        journal.untold = { ...takenNote.untold, ...journal.untold };
+        journal.untoldTurns.push(...takenNote.untoldTurns);
+        takenNote = null;
+      }
       enqueue(async () => {
         const known = journal.turns.find((each) => each.id === id);
         if (known !== undefined) {
           known.unsent = { after };
-          await save();
         }
+        await save();
       }).catch(() => {});
     },
 
@@ -1230,6 +1239,7 @@ export function openCheckpoints({
       if (files.length === 0 && turns.length === 0) {
         return null;
       }
+      takenNote = { untold: journal.untold, untoldTurns: journal.untoldTurns };
       journal.untold = {};
       journal.untoldTurns = [];
       enqueue(save).catch(() => {});

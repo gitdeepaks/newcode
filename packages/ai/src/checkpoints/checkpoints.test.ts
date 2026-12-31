@@ -892,6 +892,34 @@ describe("a turn whose message was never sent", () => {
     expect(agent.takeNote()).toBeNull();
   });
 
+  test("gives back the note that went with its message, for the next one", async () => {
+    await put("a.ts", "a");
+    await put("b.ts", "b");
+    const agent = openAgent();
+    agent.beginTurn("Change a", "m1");
+    await agent.write("a.ts", "agent");
+    agent.beginTurn("Change b", "m2");
+    await agent.write("b.ts", "agent");
+    await agent.undo();
+    agent.beginTurn("Go on", "m3");
+    expect(agent.takeNote()?.restored.paths).toEqual(["b.ts"]);
+    agent.markUnsent("m2");
+    await agent.undo();
+    agent.close();
+
+    const restarted = openAgent();
+    restarted.beginTurn("Go on", "m4");
+    expect(restarted.takeNote()).toMatchObject({
+      turns: { prompts: ["Change a", "Change b"] },
+      restored: { paths: ["a.ts", "b.ts"] },
+    });
+    // Sent this time.
+    restarted.beginTurn("And then", "m5");
+    restarted.markUnsent("m4");
+    expect(restarted.takeNote()).toBeNull();
+    await restarted.listTurns();
+  });
+
   test("says which message it came after, also after a restart", async () => {
     const agent = openAgent();
     agent.beginTurn("Hello", "m1");

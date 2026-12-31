@@ -1,6 +1,6 @@
 import type { ClientResponse } from "hono/client";
 import { formatCredits } from "newcode-ai";
-import { createElement, useCallback } from "react";
+import { createElement } from "react";
 import { useDialog } from "../components/dialog";
 import { RaiseBudgetDialog } from "../components/raise-budget-dialog";
 import { toast } from "../components/toast";
@@ -13,16 +13,13 @@ type Budget = { budgetCredits: number | null; spentCredits: number };
 export function useSessionBudget(sessionId: string) {
   const { openDialog, closeDialog } = useDialog();
 
-  const setBudget = useCallback(
-    (budgetCredits: number | null) =>
-      loadBudget(() =>
-        client.sessions[":id"].budget.$put({
-          param: { id: sessionId },
-          json: { budgetCredits },
-        }),
-      ),
-    [sessionId],
-  );
+  const setBudget = (budgetCredits: number | null) =>
+    loadBudget(() =>
+      client.sessions[":id"].budget.$put({
+        param: { id: sessionId },
+        json: { budgetCredits },
+      }),
+    );
 
   async function runBudgetCommand(args: readonly string[]) {
     const command = parseBudgetCommand(args);
@@ -56,36 +53,48 @@ export function useSessionBudget(sessionId: string) {
     }
   }
 
-  /** Offers the same allowance again; `onRaised` sends what was refused. */
-  const offerToRaiseBudget = useCallback(
-    (
-      reached: {
-        budgetCredits: number;
-        spentCredits: number;
-        isFixRound: boolean;
-      },
-      onRaised: () => void,
-    ) => {
-      const raisedCredits = reached.spentCredits + reached.budgetCredits;
-      async function raise() {
-        closeDialog();
-        if ((await setBudget(raisedCredits)) !== null) {
-          onRaised();
-        }
-      }
-      openDialog({
-        title: "Session budget reached",
-        content: createElement(RaiseBudgetDialog, {
-          spentCredits: reached.spentCredits,
-          budgetCredits: reached.budgetCredits,
-          isFixRound: reached.isFixRound,
-          raisedCredits,
-          onConfirm: () => void raise(),
-        }),
-      });
+  /**
+   * Offers the same allowance again. `onRaised` sends what was refused, and
+   * `onKept` is called if the budget stays as it is. One of them is, once.
+   */
+  function offerToRaiseBudget(
+    reached: {
+      budgetCredits: number;
+      spentCredits: number;
+      isFixRound: boolean;
     },
-    [closeDialog, openDialog, setBudget],
-  );
+    { onRaised, onKept }: { onRaised: () => void; onKept: () => void },
+  ) {
+    const raisedCredits = reached.spentCredits + reached.budgetCredits;
+    let isRaising = false;
+    async function raise() {
+      if (isRaising) {
+        return;
+      }
+      isRaising = true;
+      closeDialog();
+      if ((await setBudget(raisedCredits)) !== null) {
+        onRaised();
+      } else {
+        onKept();
+      }
+    }
+    openDialog({
+      title: "Session budget reached",
+      content: createElement(RaiseBudgetDialog, {
+        spentCredits: reached.spentCredits,
+        budgetCredits: reached.budgetCredits,
+        isFixRound: reached.isFixRound,
+        raisedCredits,
+        onConfirm: () => void raise(),
+        onClose: () => {
+          if (!isRaising) {
+            onKept();
+          }
+        },
+      }),
+    });
+  }
 
   return { runBudgetCommand, offerToRaiseBudget };
 }

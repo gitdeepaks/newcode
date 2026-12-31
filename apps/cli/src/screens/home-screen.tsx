@@ -124,6 +124,7 @@ export function HomeScreen() {
     // Once it opened one, this screen goes; until then it still takes text.
     const state: ChatLocationState = {
       prompt,
+      ...(typed === prompt ? {} : { typed }),
       // Without a message there is no yes to a file yet, only a selection.
       ...toRoute(
         agent === null

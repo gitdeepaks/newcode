@@ -1,4 +1,5 @@
 import { formatCredits } from "newcode-ai";
+import { useEffect, useRef } from "react";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog } from "./dialog";
@@ -10,6 +11,7 @@ export function RaiseBudgetDialog({
   raisedCredits,
   isFixRound,
   onConfirm,
+  onClose,
 }: {
   spentCredits: number;
   budgetCredits: number;
@@ -18,8 +20,12 @@ export function RaiseBudgetDialog({
   /** Whether a failed check was to be sent back, and not a message. */
   isFixRound: boolean;
   onConfirm: () => void;
+  /** Called however it closes, also after `onConfirm`. */
+  onClose?: () => void;
 }) {
   const theme = useTheme();
+  const onCloseRef = useRef(onClose);
+  useEffect(() => () => onCloseRef.current?.(), []);
   useTuiLayer({
     // Takes the keyboard from the prompt behind it.
     takesFocus: true,

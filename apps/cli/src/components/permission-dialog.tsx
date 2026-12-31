@@ -1,6 +1,7 @@
 import { useTerminalDimensions } from "@opentui/react";
 import type { PermissionAnswer, PermissionRequest } from "newcode-ai/client";
 import { useEffect, useRef, useState } from "react";
+import { useLatestState } from "../hooks/use-latest-state";
 import { usePages } from "../hooks/use-pages";
 import { oneLine } from "../lib/one-line";
 import { textWidth } from "../lib/text-width";
@@ -92,7 +93,9 @@ export function PermissionDialog({
   const theme = useTheme();
   const { background } = getDialogColors(theme);
   const { closeDialog } = useDialog();
-  const [selected, setSelected] = useState<Choice["allow"] | null>(null);
+  const [selected, setSelected, selectedRef] = useLatestState<
+    Choice["allow"] | null
+  >(null);
   /** The user is typing what to do instead. */
   const [isRefusing, setIsRefusing] = useState(false);
   const onAnswerRef = useRef<typeof onAnswer | null>(onAnswer);
@@ -121,7 +124,6 @@ export function PermissionDialog({
         return pages === 1 && request.canRemember;
     }
   });
-  const selectedIndex = choices.findIndex(({ allow }) => allow === selected);
 
   function answer(given: PermissionAnswer) {
     onAnswerRef.current?.(given);
@@ -152,6 +154,9 @@ export function PermissionDialog({
       if (isRefusing) {
         return false;
       }
+      const selectedIndex = choices.findIndex(
+        ({ allow }) => allow === selectedRef.current,
+      );
       switch (key.name) {
         case "up": {
           const next = selectedIndex === -1 ? choices.length : selectedIndex;

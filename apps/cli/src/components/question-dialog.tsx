@@ -1,5 +1,6 @@
 import type { QuestionInput, QuestionOutput } from "newcode-ai";
 import { useEffect, useRef, useState } from "react";
+import { useLatestState } from "../hooks/use-latest-state";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog, getDialogColors, useDialog } from "./dialog";
@@ -23,7 +24,9 @@ export function QuestionDialog({
   const { background } = getDialogColors(theme);
   const { closeDialog } = useDialog();
   /** The option chosen, or `options.length` for one's own answer. */
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected, selectedRef] = useLatestState<number | null>(
+    null,
+  );
   const [isWriting, setIsWriting] = useState(false);
   const onAnswerRef = useRef<typeof onAnswer | null>(onAnswer);
   const { options } = question;
@@ -62,6 +65,7 @@ export function QuestionDialog({
       if (isWriting) {
         return false;
       }
+      const picked = selectedRef.current;
       const digit = Number(key.name);
       if (Number.isInteger(digit) && digit >= 1 && digit <= choices.length) {
         choose(digit - 1);
@@ -69,17 +73,17 @@ export function QuestionDialog({
       }
       switch (key.name) {
         case "up":
-          setSelected((index) => Math.max(0, (index ?? choices.length) - 1));
+          setSelected(Math.max(0, (picked ?? choices.length) - 1));
           return true;
         case "down":
-          setSelected((index) =>
-            Math.min(choices.length - 1, index === null ? 0 : index + 1),
+          setSelected(
+            Math.min(choices.length - 1, picked === null ? 0 : picked + 1),
           );
           return true;
         case "return":
         case "enter":
-          if (selected !== null) {
-            choose(selected);
+          if (picked !== null) {
+            choose(picked);
           }
           return true;
         default:

@@ -6,11 +6,11 @@ import type {
 import {
   Fragment,
   type ReactNode,
-  useCallback,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { useLatestState } from "../hooks/use-latest-state";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { Dialog, getDialogColors } from "./dialog";
@@ -65,15 +65,16 @@ export function SearchListDialog<TId extends string = string>({
   const visibleOptionsRef =
     useRef<readonly SearchListDialogOption<TId>[]>(options);
   const [, rerender] = useState(0);
-  const [activeIndex, setActiveIndex] = useState(initialActiveIndex);
+  const [activeIndex, setActiveIndex, activeIndexRef] =
+    useLatestState(initialActiveIndex);
 
   if (optionsRef.current !== options) {
     optionsRef.current = options;
     visibleOptionsRef.current = filterOptions(options, queryRef.current);
   }
 
-  const updateSearch = (value?: string) => {
-    const query = value ?? inputRef.current?.value ?? "";
+  const updateSearch = () => {
+    const query = inputRef.current?.value ?? "";
     // The field also reports keys that change nothing, like a delete at its
     // end. Those must not move the highlight.
     if (query === queryRef.current) {
@@ -101,44 +102,38 @@ export function SearchListDialog<TId extends string = string>({
     onActiveOptionChange?.(option);
   }, [activeOptionIndex, onActiveOptionChange, visibleOptions]);
 
-  const handleKey = useCallback(
-    ((key) => {
-      if (visibleOptions.length === 0) {
-        return false;
-      }
+  const handleKey: TuiLayerKeyHandler = (key) => {
+    // The field reports a change later than the next key can come.
+    updateSearch();
+    const visibleOptions = visibleOptionsRef.current;
+    const index = Math.min(activeIndexRef.current, visibleOptions.length - 1);
+    const option = visibleOptions[index];
+    if (option === undefined) {
+      return false;
+    }
 
-      if (key.name === "up") {
-        setActiveIndex((index) =>
-          index === 0 ? visibleOptions.length - 1 : index - 1,
-        );
-        return true;
-      }
+    if (key.name === "up") {
+      setActiveIndex(index === 0 ? visibleOptions.length - 1 : index - 1);
+      return true;
+    }
 
-      if (key.name === "down") {
-        setActiveIndex((index) => (index + 1) % visibleOptions.length);
-        return true;
-      }
+    if (key.name === "down") {
+      setActiveIndex((index + 1) % visibleOptions.length);
+      return true;
+    }
 
-      if (key.name === "return" || key.name === "enter") {
-        const option = visibleOptions[activeOptionIndex];
+    if (key.name === "return" || key.name === "enter") {
+      onOptionSelect?.(option);
+      return true;
+    }
 
-        if (option) {
-          onOptionSelect?.(option);
-        }
-
-        return true;
-      }
-
-      const option = visibleOptions[activeOptionIndex];
-      return option !== undefined && onOptionKey?.(key, option) === true;
-    }) satisfies TuiLayerKeyHandler,
-    [activeOptionIndex, onOptionSelect, onOptionKey, visibleOptions],
-  );
+    return onOptionKey?.(key, option) === true;
+  };
 
   const { isFocused } = useTuiLayer({
     takesFocus: true,
     onKey: (key) => {
-      const handled = handleKey(key);
+      const handled = handleKey(key) === true;
       if (handled) {
         // Or the search field acts on it too: ctrl+d deletes there as well.
         key.preventDefault();
@@ -152,7 +147,7 @@ export function SearchListDialog<TId extends string = string>({
       <box flexDirection="column" gap={1}>
         <input
           ref={inputRef}
-          onInput={(value) => updateSearch(value)}
+          onInput={updateSearch}
           placeholder={placeholder}
           focused={isFocused}
           backgroundColor={dialogColors.background}

@@ -1,5 +1,6 @@
 import type { FoundCheck } from "newcode-ai/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useLatestState } from "../hooks/use-latest-state";
 import { oneLine } from "../lib/one-line";
 import { useTheme } from "../lib/theme";
 import { useTuiLayer } from "../lib/tui-layer-manager";
@@ -35,7 +36,9 @@ export function ChecksDialog({
 }) {
   const theme = useTheme();
   const { closeDialog } = useDialog();
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected, selectedRef] = useLatestState<number | null>(
+    null,
+  );
   const onAnswerRef = useRef<typeof onAnswer | null>(onAnswer);
 
   function answer(choice: ChecksAnswer) {
@@ -61,11 +64,12 @@ export function ChecksDialog({
           setSelected(0);
           return true;
         case "down":
-          setSelected((current) => (current === null ? 0 : 1));
+          setSelected(selectedRef.current === null ? 0 : 1);
           return true;
         case "return":
         case "enter": {
-          const choice = selected === null ? undefined : ANSWERS[selected];
+          const picked = selectedRef.current;
+          const choice = picked === null ? undefined : ANSWERS[picked];
           if (choice !== undefined) {
             answer(choice.answer);
           }
