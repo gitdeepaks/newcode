@@ -22,7 +22,7 @@ import {
   baseModeOf,
   contextTokenBudget,
   creditsForCall,
-  creditsForUsage,
+  exactCredits,
   getCodingModel,
   isEmptyMessage,
   listedSubagentsSchema,
@@ -330,7 +330,11 @@ export const chatRoutes = new Hono<AuthVariables>()
         // If it failed, carry on: buildModelContext prunes what doesn't fit.
         if (compacted.ok) {
           ({ compaction } = compacted);
-          spendableCredits -= creditsForUsage([compacted.cost]);
+        }
+        if (compacted.ok || compacted.reason === "failed") {
+          spendableCredits -= exactCredits(
+            compacted.cost === null ? [] : [compacted.cost],
+          );
         }
       }
 

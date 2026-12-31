@@ -133,6 +133,11 @@ function replyWithToolResults(id: string, count: number) {
   };
 }
 
+/** An answer that is already in the session. */
+function answered(id: string) {
+  return { id, role: "assistant", parts: [{ type: "text", text: "Done" }] };
+}
+
 function post(
   path: string,
   body: object,
@@ -438,6 +443,71 @@ test("a suggestion is paid for by the next turn, in the same charge", async () =
   await readReply(await chat([user("u2")]));
 
   expect(polar.events.map(({ credits }) => credits)).toEqual([3]);
+});
+
+test("a summary that can't be read is paid for by the next turn", async () => {
+  // 80,000 × $0.1/M + 4,000 × $0.5/M = $0.01.
+  replies = [
+    () =>
+      Response.json({
+        id: "msg_summary",
+        type: "message",
+        role: "assistant",
+        model: "claude-haiku-5-5",
+        content: [{ type: "text", text: "Sorry, I can't do that." }],
+        stop_reason: "end_turn",
+        stop_sequence: null,
+        usage: { input_tokens: 80_000, output_tokens: 4_000 },
+      }),
+    // 6,000 × $2/M = $0.012.
+    says(6_000, 0),
+  ];
+  const history = [user("u1", "x".repeat(200_000)), answered("r1"), user("u2")];
+
+  const res = await post(`/chat/${sessionId}/compact`, {
+    messages: history,
+    mode: "build",
+    modelId: "claude-sonnet-5-5",
+  });
+  expect(res.ok).toBe(false);
+  expect(
+    await prisma.usageRecord.findMany({
+      where: { sessionId },
+      select: { kind: true, inputTokens: true, turnId: true },
+    }),
+  ).toEqual([{ kind: "compaction", inputTokens: 80_000, turnId: null }]);
+
+  await readReply(await chat([user("u3")]));
+  // $0.022, sold for 2.2 credits.
+  expect(polar.events.map(({ credits }) => credits)).toEqual([3]);
+});
+
+test("the last credit can be spent, though a title isn't paid for yet", async () => {
+  const { recordSideUsage } = await import("../lib/billing");
+  await prisma.$transaction((db) =>
+    recordSideUsage(db, sessionId, "title", {
+      modelId: "gpt-6-luna",
+      usage: {
+        inputTokens: 1_000,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+        // A tenth of a credit.
+        costUsd: 0.001,
+      },
+    }),
+  );
+  polar.setGranted(1);
+  expect(await (await app.request("/payments/balance")).json()).toMatchObject({
+    spendableCredits: 0.9,
+  });
+
+  replies = [says(1_000, 10)];
+  await readReply(await chat([user("u1")], { modelId: "claude-haiku-5-5" }));
+
+  // Together no more than there is.
+  expect(polar.events.map(({ credits }) => credits)).toEqual([1]);
 });
 
 test("starting a turn takes credits for a short reply, and says so", async () => {
