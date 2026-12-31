@@ -321,6 +321,18 @@ describe("a commit or push that failed says why", () => {
     ).toEndWith(": failed: ! [rejected] main -> main (fetch first)");
   });
 
+  test("what stopped git, not the advice after it", () => {
+    expect(
+      failed(
+        "git_commit",
+        { message: "Add it" },
+        "fatal: Unable to create '/repo/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'. If it still fails, a git process\nmay have crashed in this repository earlier:\nremove the file manually to continue.\n",
+      ),
+    ).toEndWith(
+      ": failed: fatal: Unable to create '/repo/.git/index.lock': File exists.",
+    );
+  });
+
   test("nothing more, if there is no output", () => {
     expect(failed("git_commit", { message: "Add it" }, "\n")).toEndWith(
       "committing Add it: failed",

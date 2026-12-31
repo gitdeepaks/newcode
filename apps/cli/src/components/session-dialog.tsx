@@ -1,4 +1,5 @@
 import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
+import { plainLine } from "newcode-ai/client";
 import { createElement, useEffect, useRef, useState } from "react";
 import { client } from "../lib/client";
 import { createDeleteKey } from "../lib/delete-key";
@@ -81,8 +82,8 @@ export function SessionDialog({
             const time = formatSessionMetadata(updatedAt);
             return {
               id: session.id,
-              // The server falls back to the first prompt.
-              label: session.title ?? "Session",
+              // The server falls back to the first prompt, as it was typed.
+              label: plainLine(session.title ?? "Session"),
               metadata:
                 folder === undefined
                   ? time
