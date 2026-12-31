@@ -44,4 +44,4 @@ Every scenario has a home folder, project, server, port and database of its own.
 - Wait for what the screen shows, never for a time. After Esc, wait for its effect before the next key, or the terminal takes both for Alt and that key.
 - A failure's screen and requests are in `lab/results/`.
 
-Test data is made up: no real key, address or name goes in here, and nothing about a security problem that isn't fixed. The repository is public.
+Test data is made up: no real key, address or name goes in here.
