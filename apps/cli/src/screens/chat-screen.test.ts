@@ -119,6 +119,9 @@ type ScriptedReply =
   | Response
   | (() => Promise<UIMessageChunk[]>);
 
+/** The connection breaks, or this is the response. */
+type BadAnswer = "broken" | (() => Response);
+
 type Step = {
   until: string;
   input?: string;
@@ -169,6 +172,8 @@ async function runSession({
   opensAfterMs = 0,
   startsSessions = true,
   knowsAgents = true,
+  loads = [],
+  lists = [],
 }: {
   replies: ScriptedReply[];
   /** The replies to each subagent, in the order they are created. */
@@ -184,6 +189,12 @@ async function runSession({
   opensAfterMs?: number;
   /** Whether it can start one. */
   startsSessions?: boolean;
+  /**
+   * What it answers when asked for a session's messages, and for the list of
+   * sessions, before it gives them.
+   */
+  loads?: BadAnswer[];
+  lists?: BadAnswer[];
   /** Whether it is new enough to work as an agent from a file. */
   knowsAgents?: boolean;
   prompt: string | null;
@@ -223,6 +234,9 @@ async function runSession({
     );
     return Response.json(reply, { status });
   }
+  const badly = (answer: BadAnswer) =>
+    // Nothing listens there, so the request throws.
+    answer === "broken" ? Response.redirect("http://127.0.0.1:1/") : answer();
   let listed = sessions;
   let startedSessions = 0;
   const storedChecks: { messageId: string; checks: unknown }[] = [];
@@ -230,13 +244,18 @@ async function runSession({
     port: 0,
     routes: {
       "/sessions": {
-        GET: () =>
-          Response.json({
+        GET: () => {
+          const bad = lists.shift();
+          if (bad !== undefined) {
+            return badly(bad);
+          }
+          return Response.json({
             sessions: listed.map((session) => ({
               ...session,
               updatedAt: new Date().toISOString(),
             })),
-          }),
+          });
+        },
         POST: async () => {
           startedSessions += 1;
           await Bun.sleep(opensAfterMs);
@@ -248,6 +267,10 @@ async function runSession({
       },
       "/sessions/:id/messages": async (request) => {
         await Bun.sleep(opensAfterMs);
+        const bad = loads.shift();
+        if (bad !== undefined) {
+          return badly(bad);
+        }
         const { id } = request.params;
         const session = stored[id];
         if (session === undefined && id !== "test-session") {
@@ -1983,6 +2006,140 @@ describe("a message that can't be sent", () => {
     expect(exitCode).toBe(0);
   }, 30_000);
 });
+
+describe("a session whose messages don't come", () => {
+  const HISTORY = {
+    "test-session": {
+      messages: [
+        {
+          id: "m1",
+          role: "user",
+          parts: [{ type: "text", text: "Old question" }],
+        },
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [{ type: "text", text: "Old answer" }],
+        },
+      ],
+    },
+  };
+
+  test.each<[string, BadAnswer]>([
+    ["500", () => new Response("Broken", { status: 500 })],
+    ["401", () => Response.json({ error: "Unauthorized" }, { status: 401 })],
+    ["no connection", "broken"],
+    ["history that can't be read", () => Response.json({ messages: [{}] })],
+    ["a page instead", () => new Response("<html>Sign in to Wi-Fi</html>")],
+  ])(
+    "says so, sends nothing, and opens when tried again: %s",
+    async (_, bad) => {
+      const { output, exitCode, chatRequests } = await runSession({
+        prompt: "",
+        loads: [bad, bad],
+        stored: HISTORY,
+        replies: [says("New answer", "reply 2")],
+        steps: [
+          {
+            until: "Could not load this session",
+            gone: "opening…",
+            typeAhead: "New question",
+          },
+          { until: "New question", keys: ["enter"] },
+          { until: "Could not load this session", keys: ["enter"] },
+          // What was typed is still there, and only now can it be sent.
+          { until: "Old answer", gone: "Could not load", keys: ["enter"] },
+          { until: "New answer" },
+        ],
+      });
+
+      expect(userTexts(chatRequests[0])).toEqual([
+        "Old question",
+        "New question",
+      ]);
+      expect(chatRequests).toHaveLength(1);
+      expect(output).not.toContain("Console");
+      expect(exitCode).toBe(0);
+    },
+    30_000,
+  );
+
+  test("Esc goes back to the home screen", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      loads: [() => new Response("Broken", { status: 500 })],
+      replies: [],
+      steps: [
+        { until: "Could not load this session", keys: ["escape"] },
+        { until: "Press Enter to open chat" },
+      ],
+    });
+
+    expect(chatRequests).toEqual([]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("one that is gone still leads to the home screen", async () => {
+    const { exitCode } = await runSession({
+      prompt: "",
+      loads: [() => new Response("Not found", { status: 404 })],
+      replies: [],
+      steps: [{ until: "Press Enter to open chat" }],
+    });
+
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a first message waits for it too", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: null,
+      loads: ["broken"],
+      replies: [says("Hello back")],
+      steps: [
+        { until: "Press Enter to open chat", input: "Hello" },
+        { until: "Could not load this session", keys: ["enter"] },
+        { until: "Hello back" },
+      ],
+    });
+
+    expect(userTexts(chatRequests[0])).toEqual(["Hello"]);
+    expect(chatRequests).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+});
+
+test.each<[string, BadAnswer]>([
+  ["500", () => new Response("Broken", { status: 500 })],
+  ["401", () => Response.json({ error: "Unauthorized" }, { status: 401 })],
+  ["no connection", "broken"],
+  ["a page instead", () => new Response("<html>Sign in to Wi-Fi</html>")],
+])(
+  "/sessions says when the list doesn't come, and loads it again: %s",
+  async (_, bad) => {
+    const { output, exitCode, sessionRequests } = await runSession({
+      prompt: null,
+      replies: [],
+      lists: [bad, bad],
+      sessions: [{ id: "test-session", title: "Login page" }],
+      steps: [
+        { until: "Press Enter to open chat", input: "/sessions" },
+        {
+          until: "Could not load your sessions",
+          gone: "Loading sessions",
+          keys: ["enter"],
+        },
+        { until: "Could not load your sessions", keys: ["enter"] },
+        { until: "Login page", gone: "Could not load", keys: ["enter"] },
+        { until: "Send a message", gone: "opening…" },
+      ],
+    });
+
+    expect(output).not.toContain("Console");
+    expect(sessionRequests).toEqual([]);
+    expect(exitCode).toBe(0);
+  },
+  30_000,
+);
 
 describe("Esc with nothing running", () => {
   test("keeps what was typed, and leaves once the prompt is empty", async () => {

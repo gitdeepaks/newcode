@@ -85,6 +85,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
     messages,
     status,
     hydrated,
+    loadFailure,
     subagent,
     turnOpen,
     isBusy,
@@ -257,6 +258,15 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
 
   useTuiLayer({
     onKey: (key) => {
+      if (
+        loadFailure !== null &&
+        !key.shift &&
+        (key.name === "return" || key.name === "enter")
+      ) {
+        key.preventDefault();
+        session.loadAgain();
+        return true;
+      }
       if (key.name === "escape") {
         if (session.skipChecks()) {
           return true;
@@ -301,11 +311,16 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
   );
   // Without a sandbox, every Session starts with a warning (ADR-0017).
   const notice =
-    lowBalance !== null
-      ? { text: lowBalance, wraps: false }
-      : !hasSent && noSandboxWarning !== null
-        ? { text: noSandboxWarning, wraps: true }
-        : null;
+    loadFailure !== null
+      ? {
+          text: `Could not load this session: ${loadFailure} Enter tries again, Esc goes back.`,
+          wraps: true,
+        }
+      : lowBalance !== null
+        ? { text: lowBalance, wraps: false }
+        : !hasSent && noSandboxWarning !== null
+          ? { text: noSandboxWarning, wraps: true }
+          : null;
   const shownTodos = todosToShow(messages, turnOpen);
   const busy = undo.undoing
     ? "Undoing..."
@@ -363,7 +378,9 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
             width={contentWidth}
             clearOnSubmit
             disabled={isBusy || compacting || undo.undoing}
-            opening={!hydrated}
+            opening={
+              hydrated ? null : loadFailure === null ? "opening…" : "not loaded"
+            }
             takeTypedAhead={typedAhead.take}
             placeholder={suggestions.suggestion || "Send a message…"}
             agent={agent}
