@@ -56,7 +56,6 @@ function Chat({
   return (
     <ChatTranscript
       width={80}
-      height={30}
       contentWidth={76}
       messages={[...earlier, asks("u2", "second question"), says("a2", text)]}
       agent={{ mode: "build", name: null, modelId: "claude-haiku-5-5" }}
@@ -116,7 +115,6 @@ test("the end of a chat that is longer than the screen is at its foot", async ()
     <ThemeProvider>
       <ChatTranscript
         width={80}
-        height={30}
         contentWidth={76}
         messages={messages}
         agent={{ mode: "build", name: null, modelId: "claude-haiku-5-5" }}

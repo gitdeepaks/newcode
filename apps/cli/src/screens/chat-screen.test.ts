@@ -5063,3 +5063,24 @@ describe("subagents from files (ADR-0020)", () => {
     expect(chatRequests[0]).toContain("Read @okapi.ts");
   }, 30_000);
 });
+
+test("the prompt grows with a long text, and the end of the chat stays above it", async () => {
+  const rows = Array.from({ length: 8 }, (_, row) => `row ${row + 1}.`);
+  const { output, exitCode } = await runSession({
+    prompt: "Go",
+    replies: [says("That is the answer.")],
+    steps: [
+      {
+        until: "That is the answer.",
+        write: `\x1b[200~${rows.join("\r")}\x1b[201~`,
+      },
+      { until: "row 1.", waitMs: 200, quit: true },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  const screen = output.slice(output.lastIndexOf("That is the answer."));
+  for (const row of rows) {
+    expect(screen).toContain(row);
+  }
+}, 30_000);
