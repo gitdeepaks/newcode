@@ -87,3 +87,23 @@ test("load says why it failed: no answer, signed out, a status, or its own text"
     await load(answered(400), nothing, { 400: "the name is too long." }),
   ).toMatchObject({ reason: "the name is too long." });
 });
+
+test("a server that can't check sign-ins right now doesn't look like a sign-out", async () => {
+  const loaded = await load(
+    async () => new Response("", { status: 503 }),
+    async () => null,
+  );
+  expect(loaded).toMatchObject({
+    reason: "the server isn't ready right now. Try again in a moment.",
+  });
+  const body = JSON.stringify({
+    error: "Sign-in unavailable",
+    message:
+      "The sign-in service doesn't answer right now. Try again in a moment.",
+  });
+  expect(describeChatFailure(toChatFailure(new Error(body)))).toEqual({
+    title: "Message was not sent",
+    description:
+      "The sign-in service doesn't answer right now. Try again in a moment.",
+  });
+});
