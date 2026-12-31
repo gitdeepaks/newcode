@@ -220,7 +220,7 @@ function getAuthStatusLabel(authStatus: AuthStatus) {
     case "checking":
       return "Checking auth...";
     case "signed-out":
-      return "Signed out";
+      return "Signed out · /login signs you in";
     case "unreachable":
       return "Can't reach the sign-in server…";
     case "authenticated":

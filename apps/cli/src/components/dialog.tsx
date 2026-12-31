@@ -4,11 +4,13 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
 import { type Theme, useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
+import { toast } from "./toast";
 
 type DialogOptions = {
   title: string;
@@ -136,6 +138,8 @@ export function Dialog({ title, maxWidth = 96, children }: DialogProps) {
   const context = useContext(DialogContext);
   const dialogTitle = title ?? context?.title ?? "";
   const dialogBody = children ?? context?.body ?? <text>TODO</text>;
+  // In a small window a message from before would cover it.
+  useEffect(() => toast.dismiss(), []);
 
   return (
     <box
