@@ -5,6 +5,7 @@ import {
   isToolUIPart,
 } from "ai";
 import {
+  type ChatError,
   type CodingModelId,
   describeChatError,
   type Mode,
@@ -55,7 +56,13 @@ import { areChecksAllowed, useTurnChecks } from "./use-turn-checks";
 import { useUndo } from "./use-undo";
 
 /** One Turn: `agent` is who works on it, also if its file changes meanwhile. */
-type Turn = { id: string; isClosed: boolean; agent: TurnAgent };
+type Turn = {
+  id: string;
+  isClosed: boolean;
+  agent: TurnAgent;
+  /** What the user typed for it: a command, or the message itself. */
+  typed: string;
+};
 
 /**
  * One chat session: its history, loaded from the server, the agent's turns
@@ -67,12 +74,15 @@ export function useChatSession({
   sessionId,
   mode,
   modelId,
+  onNotSent,
 }: {
   sessionId: string;
   /** What `/compact` stores its summary under. */
   mode: Mode;
   /** The user's. An agent's file can name another: see `agentModel`. */
   modelId: CodingModelId;
+  /** A message couldn't be sent and left the chat: `typed` is what it was. */
+  onNotSent: (typed: string) => void;
 }) {
   const navigate = useNavigate();
   const [hydrated, setHydrated] = useState(false);
@@ -85,7 +95,8 @@ export function useChatSession({
   const [turnOpen, setTurnOpen] = useState(false);
   const modelIdRef = useRef(modelId);
   modelIdRef.current = modelId;
-  const lastToastedErrorRef = useRef<Error | null>(null);
+  /** Why the last request failed. */
+  const failureRef = useRef<ChatError | null>(null);
   const announcedCompactionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
   const namedRef = useRef(false);
@@ -100,6 +111,7 @@ export function useChatSession({
     id: "",
     isClosed: true,
     agent: { mode, trusted: null, subagents: [] },
+    typed: "",
   });
 
   // Discovered once per session: the system prompt, and so the prompt cache,
@@ -227,50 +239,57 @@ export function useChatSession({
       },
     })(call);
 
-  const {
-    messages,
-    sendMessage,
-    setMessages,
-    status,
-    error,
-    addToolOutput,
-    stop,
-  } = useChat<CodingAgentUIMessage>({
-    id: sessionId,
-    transport,
-    sendAutomaticallyWhen: ({ messages }) =>
-      !turnRef.current.isClosed && shouldContinueTurn({ messages }),
-    onToolCall,
-    onFinish: ({ message, messages, finishReason, isAbort, isError }) => {
-      const end = turnEnd({ message, isAbort, isError, finishReason });
-      if (end !== null) {
-        void endTurn(message.id, messages, end);
-      }
-      if (finishReason === "content-filter") {
-        toast.error("The model declined this request", {
+  const { messages, sendMessage, setMessages, status, addToolOutput, stop } =
+    useChat<CodingAgentUIMessage>({
+      id: sessionId,
+      transport,
+      sendAutomaticallyWhen: ({ messages }) =>
+        !turnRef.current.isClosed && shouldContinueTurn({ messages }),
+      onToolCall,
+      onError: (error) => {
+        failureRef.current = parseChatError(error.message) ?? {
+          kind: "unknown",
+          message: error.message,
+        };
+      },
+      onFinish: ({ message, messages, finishReason, isAbort, isError }) => {
+        const unsent = isError ? messages.at(-1) : undefined;
+        if (unsent?.role === "user") {
+          handleNotSent(unsent, messages.slice(0, -1));
+          return;
+        }
+        if (isError) {
+          handleFailedRequest();
+        }
+        const end = turnEnd({ message, isAbort, isError, finishReason });
+        if (end !== null) {
+          void endTurn(message.id, messages, end);
+        }
+        if (finishReason === "content-filter") {
+          toast.error("The model declined this request", {
+            description:
+              "The provider's safety filter stopped the reply. Rephrase your message, or switch models with /model.",
+            duration: 9000,
+          });
+        }
+        // A compaction the server made before this reply. One already in the
+        // conversation came from /compact or from a reload, so it isn't news.
+        const compactionId = message.metadata?.compactionId ?? null;
+        if (
+          compactionId === null ||
+          compactionId === announcedCompactionIdRef.current ||
+          messages.some(({ id }) => id === compactionId)
+        ) {
+          return;
+        }
+        announcedCompactionIdRef.current = compactionId;
+        toast.info("Older history summarized", {
           description:
-            "The provider's safety filter stopped the reply. Rephrase your message, or switch models with /model.",
-          duration: 9000,
+            "This session was close to the model's context budget. Your history is unchanged.",
+          duration: 7000,
         });
-      }
-      // A compaction the server made before this reply. One already in the
-      // conversation came from /compact or from a reload, so it isn't news.
-      const compactionId = message.metadata?.compactionId ?? null;
-      if (
-        compactionId === null ||
-        compactionId === announcedCompactionIdRef.current ||
-        messages.some(({ id }) => id === compactionId)
-      ) {
-        return;
-      }
-      announcedCompactionIdRef.current = compactionId;
-      toast.info("Older history summarized", {
-        description:
-          "This session was close to the model's context budget. Your history is unchanged.",
-        duration: 7000,
-      });
-    },
-  });
+      },
+    });
   addToolOutputRef.current = addToolOutput;
   messagesRef.current = messages;
 
@@ -278,6 +297,80 @@ export function useChatSession({
   function closeTurn() {
     turnRef.current.isClosed = true;
     runningTools.stop();
+  }
+
+  /**
+   * The server or the model refused the user's message before any reply. It
+   * leaves the chat, so that no later request carries it, and what the user
+   * typed goes back to them.
+   */
+  function handleNotSent(
+    message: CodingAgentUIMessage,
+    before: CodingAgentUIMessage[],
+  ) {
+    const turn = turnRef.current;
+    setMessages(before);
+
+    function giveBack() {
+      if (turnRef.current === turn) {
+        const last = before.findLast(({ role }) => role === "user");
+        checkpoints.markUnsent(last?.id ?? null);
+        closeTurn();
+        setTurnOpen(false);
+      }
+      onNotSent(turn.typed);
+    }
+
+    const failure = failureRef.current;
+    if (failure?.kind !== "budget_exceeded") {
+      giveBack();
+      showFailure();
+      return;
+    }
+    // Its Turn stays open until the user has answered.
+    offerToRaiseBudget(
+      { ...failure, isFixRound: false },
+      {
+        onRaised: () => {
+          if (turn.isClosed) {
+            // Esc, while the budget was being raised.
+            giveBack();
+          } else {
+            void sendMessage({ id: message.id, parts: message.parts });
+          }
+        },
+        onKept: giveBack,
+      },
+    );
+  }
+
+  /** A request in the middle of a Turn, after a reply. */
+  function handleFailedRequest() {
+    const failure = failureRef.current;
+    if (failure?.kind !== "budget_exceeded") {
+      showFailure();
+      return;
+    }
+    // Only a fix round is sent without a new message from the user.
+    offerToRaiseBudget(
+      { ...failure, isFixRound: true },
+      {
+        onRaised: () => {
+          setTurnOpen(true);
+          turnRef.current.isClosed = false;
+          // With no message, this sends the conversation as it stands.
+          void sendMessage();
+        },
+        onKept: () => {},
+      },
+    );
+  }
+
+  function showFailure() {
+    if (failureRef.current !== null) {
+      const { title, description } = describeChatError(failureRef.current);
+      toast.error(title, { description, duration: 9000 });
+    }
   }
 
   /** Checks what the turn changed. A failure sends the model on. */
@@ -399,46 +492,22 @@ export function useChatSession({
     };
   }, [sessionId, navigate, setMessages]);
 
-  useEffect(() => {
-    if (!error || lastToastedErrorRef.current === error) {
-      return;
-    }
-
-    lastToastedErrorRef.current = error;
-    const chatError = parseChatError(error.message) ?? {
-      kind: "unknown",
-      message: error.message,
-    };
-    if (chatError.kind === "budget_exceeded") {
-      // Only a fix round is sent without a new message from the user.
-      const isFixRound = messagesRef.current.at(-1)?.role === "assistant";
-      offerToRaiseBudget({ ...chatError, isFixRound }, () => {
-        setTurnOpen(true);
-        turnRef.current.isClosed = false;
-        // With no message, this sends the conversation as it stands: the
-        // refused message is still its last.
-        void sendMessage();
-      });
-      return;
-    }
-
-    const { title, description } = describeChatError(chatError);
-    toast.error(title, { description, duration: 9000 });
-  }, [error, offerToRaiseBudget, sendMessage]);
-
   /** `name` is what `/undo` calls it. */
-  function openTurn(name: string, agent: TurnAgent) {
+  function openTurn(name: string, agent: TurnAgent, typed = name) {
     setTurnOpen(true);
     // Named here, so its Turn can be found by it for "revert to here".
-    const turn = { id: crypto.randomUUID(), isClosed: false, agent };
+    const turn = { id: crypto.randomUUID(), isClosed: false, agent, typed };
     turnRef.current = turn;
     checkpoints.beginTurn(name, turn.id);
     return turn;
   }
 
-  /** Sends the user's message, which opens a Turn. */
-  function submit(text: string, agent: TurnAgent) {
-    send(text, openTurn(text, agent).id);
+  /**
+   * Sends the user's message, which opens a Turn. `typed` is what comes back
+   * if it can't be sent.
+   */
+  function submit(text: string, agent: TurnAgent, typed = text) {
+    send(text, openTurn(text, agent, typed).id);
   }
 
   /**

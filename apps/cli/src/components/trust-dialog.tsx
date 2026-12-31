@@ -6,7 +6,8 @@ import {
   type LoadedCommand,
   type TrustAnswer,
 } from "newcode-ai/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useLatestState } from "../hooks/use-latest-state";
 import { usePages } from "../hooks/use-pages";
 import { countHidden, spellOut } from "../lib/one-line";
 import { useTheme } from "../lib/theme";
@@ -128,7 +129,8 @@ export function TrustDialog({
 }) {
   const theme = useTheme();
   const { closeDialog } = useDialog();
-  const [selected, setSelected] = useState<TrustAnswer | null>(null);
+  const [selected, setSelected, selectedRef] =
+    useLatestState<TrustAnswer | null>(null);
   const onAnswerRef = useRef<typeof onAnswer | null>(onAnswer);
 
   const { width, height } = useTerminalDimensions();
@@ -141,7 +143,6 @@ export function TrustDialog({
     Math.max(3, height - OTHER_ROWS),
   );
   const choices = CHOICES.filter(({ answer }) => answer === "no" || isAllSeen);
-  const selectedIndex = choices.findIndex(({ answer }) => answer === selected);
   const hidden = countHidden(file.text.replaceAll("\r\n", "\n"));
 
   function answer(given: TrustAnswer) {
@@ -162,6 +163,9 @@ export function TrustDialog({
     // Takes the keyboard from the prompt behind it.
     takesFocus: true,
     onKey: (key) => {
+      const selectedIndex = choices.findIndex(
+        ({ answer }) => answer === selectedRef.current,
+      );
       switch (key.name) {
         case "up": {
           const next = selectedIndex === -1 ? choices.length : selectedIndex;

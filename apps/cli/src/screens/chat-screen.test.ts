@@ -114,6 +114,8 @@ function sentAgent(request: string | undefined) {
 
 type ScriptedReply =
   | UIMessageChunk[]
+  /** The server is gone, from this request on. */
+  | "down"
   | Response
   | (() => Promise<UIMessageChunk[]>);
 
@@ -124,6 +126,8 @@ type Step = {
   thenKey?: "tab";
   typeAhead?: string;
   typeOn?: string;
+  /** Keys that arrive at once, with no render between them. */
+  write?: string;
   gone?: string;
   /** A file to make once `until` is there, for the test to see. */
   touch?: string;
@@ -310,6 +314,10 @@ async function runSession({
           }
           if (reply instanceof Response) {
             return reply;
+          }
+          if (reply === "down") {
+            void server.stop(true);
+            return new Response("Too late", { status: 500 });
           }
           const agent = sentAgent(body)?.name;
           return streamChunks(
@@ -1515,6 +1523,466 @@ test.each([
   },
   30_000,
 );
+
+describe("keys that arrive in one write", () => {
+  test("the last ones and Enter: the message is sent whole", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("Kept them")],
+      steps: [
+        {
+          until: "Send a message",
+          gone: "opening…",
+          typeAhead: "do not delete the fil",
+        },
+        { until: "do not delete the fil", write: "es\r" },
+        { until: "Kept them" },
+      ],
+    });
+
+    expect(userTexts(chatRequests.at(-1))).toEqual(["do not delete the files"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a whole message and Enter, twice: each is sent, once", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("One done"), says("Two done", "second reply")],
+      steps: [
+        { until: "Send a message", gone: "opening…", write: "first one\r" },
+        { until: "One done", write: "second one\r" },
+        { until: "Two done" },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(2);
+    expect(userTexts(chatRequests.at(-1))).toEqual(["first one", "second one"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("two messages: the second waits in the prompt for the first", async () => {
+    const order: string[] = [];
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [
+        async () => {
+          await Bun.sleep(300);
+          order.push("first answered");
+          return says("One done");
+        },
+        async () => {
+          order.push("second sent");
+          return says("Two done", "second reply");
+        },
+      ],
+      steps: [
+        {
+          until: "Send a message",
+          gone: "opening…",
+          write: "first one\rsecond one\r",
+        },
+        { until: "One done", keys: ["enter"] },
+        { until: "Two done" },
+      ],
+    });
+
+    expect(order).toEqual(["first answered", "second sent"]);
+    expect(chatRequests).toHaveLength(2);
+    expect(userTexts(chatRequests[0])).toEqual(["first one"]);
+    expect(userTexts(chatRequests.at(-1))).toEqual(["first one", "second one"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a first message on the home screen, with more typed after it", async () => {
+    const { exitCode, chatRequests, startedSessions } = await runSession({
+      prompt: null,
+      replies: [says("One done"), says("Two done", "second reply")],
+      opensAfterMs: 300,
+      steps: [
+        {
+          until: "Press Enter to open chat",
+          write: "first one\rsecond one\r",
+        },
+        { until: "One done", keys: ["enter"] },
+        { until: "Two done" },
+      ],
+    });
+
+    expect(startedSessions).toBe(1);
+    expect(userTexts(chatRequests[0])).toEqual(["first one"]);
+    expect(userTexts(chatRequests.at(-1))).toEqual(["first one", "second one"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("the / menu runs what was typed and picked, not what it showed", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [],
+      steps: [
+        { until: "Send a message", gone: "opening…", write: "/theme\r" },
+        { until: "Dracula", keys: ["escape"] },
+        // "/re" lists /rename, /redo and /revert.
+        { until: "Send a message", gone: "Dracula", write: "/re\x1b[B\r" },
+        { until: "Nothing to redo" },
+      ],
+    });
+
+    expect(chatRequests).toEqual([]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("the @ menu puts in the file that was typed and picked", async () => {
+    await Bun.write(join(workspace, "login.ts"), "export {};\n");
+    await Bun.write(join(workspace, "logout.ts"), "export {};\n");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("Looked")],
+      steps: [
+        {
+          until: "Send a message",
+          gone: "opening…",
+          write: "Read @log\x1b[B\rnow\r",
+        },
+        { until: "Looked" },
+      ],
+    });
+
+    expect(userTexts(chatRequests.at(-1))).toEqual(["Read @logout.ts now"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a list takes the one that was searched for and picked", async () => {
+    const { exitCode, sessionRequests } = await runSession({
+      prompt: "",
+      replies: [says("Hello back")],
+      sessions: [
+        { id: "a", title: "Login page" },
+        { id: "b", title: "Logout page" },
+        { id: "c", title: "Billing" },
+        { id: "d", title: "Billing again" },
+      ],
+      steps: [
+        { until: "Send a message", gone: "opening…", input: "/sessions" },
+        // Ctrl+D twice deletes the session that is picked.
+        { until: "Billing again", write: "billing\x1b[B\x04" },
+        { until: "ctrl+d again deletes", write: "\x04" },
+        { until: "Billing", gone: "Billing again" },
+      ],
+    });
+
+    expect(sessionRequests).toEqual(["DELETE /sessions/d"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a question gets the answer that was picked", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [
+        calls(
+          toolCall("call_1", "question", {
+            question: "Which one?",
+            options: [
+              { label: "Red", description: "warm" },
+              { label: "Blue", description: "cold" },
+            ],
+          }),
+        ),
+        says("Noted"),
+      ],
+      steps: [
+        { until: "Which one?", write: "\x1b[B\x1b[B\r" },
+        { until: "Noted" },
+      ],
+    });
+
+    expect(toolOutputsById(chatRequests).call_1).toMatchObject({
+      answer: "Blue",
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a permission is given only as far as it was picked", async () => {
+    await mkdir(join(workspace, "old"));
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "Go",
+      replies: [calls(bashCall("call_1", "rm -rf old")), says("Noted")],
+      steps: [
+        // Past Once, the session and the project, to No and what to do.
+        {
+          until: "Run this command?",
+          write: "\x1b[B\x1b[B\x1b[B\x1b[B\r",
+        },
+        { until: "What should it do instead", write: "keep it\r" },
+        { until: "Noted" },
+      ],
+    });
+
+    expect(JSON.stringify(toolOutputsById(chatRequests).call_1)).toContain(
+      "keep it",
+    );
+    expect(await readdir(workspace)).toEqual(["old"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+});
+
+describe("a message that can't be sent", () => {
+  test.each<[string, () => Response]>([
+    ["401", () => Response.json({ error: "Unauthorized" }, { status: 401 })],
+    [
+      "402",
+      () =>
+        Response.json(
+          {
+            kind: "insufficient_credits",
+            requiredCredits: 3,
+            remainingCredits: 0,
+            message: "Insufficient credits",
+          },
+          { status: 402 },
+        ),
+    ],
+    [
+      "429",
+      () =>
+        Response.json(
+          { kind: "rate_limited", retryAfterSeconds: null, message: "Slow" },
+          { status: 429 },
+        ),
+    ],
+    ["500", () => new Response("Broken", { status: 500 })],
+  ])(
+    "goes back to the prompt, and not with the next one: %s",
+    async (_, refuse) => {
+      const { exitCode, chatRequests } = await runSession({
+        prompt: "First question",
+        replies: [says("One done"), refuse(), says("Two done", "second reply")],
+        steps: [
+          { until: "One done", input: "Second question" },
+          // Out of the chat, and in the prompt to be changed.
+          { until: "│ Second question", gone: "Thinking", input: " again" },
+          { until: "Two done" },
+        ],
+      });
+
+      expect(chatRequests).toHaveLength(3);
+      expect(userTexts(chatRequests.at(-1))).toEqual([
+        "First question",
+        "Second question again",
+      ]);
+      expect(exitCode).toBe(0);
+    },
+    30_000,
+  );
+
+  test("goes back when the server is gone, as often as it is sent", async () => {
+    const { exitCode, output, chatRequests } = await runSession({
+      prompt: "First question",
+      replies: [says("One done"), "down"],
+      steps: [
+        { until: "One done", input: "Second question" },
+        { until: "│ Second question", gone: "Thinking", input: " again" },
+        { until: "│ Second question again", gone: "Thinking" },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(2);
+    expect(output).toContain("Message was not sent");
+    // Only in the prompt, not in the chat above it.
+    expect(output.slice(output.lastIndexOf("First question"))).toMatch(
+      /^((?!Second question)[\s\S])*Second question again((?!Second question)[\s\S])*$/,
+    );
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("goes back before what was typed since", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [
+        new Response("Broken", { status: 500 }),
+        says("Both done"),
+        says("More done", "second reply"),
+      ],
+      steps: [
+        {
+          until: "Send a message",
+          gone: "opening…",
+          write: "First question\rand another",
+        },
+        { until: "│ First question", gone: "Thinking", input: " one" },
+        { until: "Both done", input: "More" },
+        { until: "More done" },
+      ],
+    });
+
+    expect(userTexts(chatRequests.at(-1))).toEqual([
+      "First question\nand another one",
+      "More",
+    ]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("goes back when it was the first one, which then names the session", async () => {
+    const { exitCode, chatRequests, sessionRequests } = await runSession({
+      prompt: null,
+      replies: [new Response("Broken", { status: 500 }), says("One done")],
+      steps: [
+        { until: "Press Enter to open chat", input: "First question" },
+        { until: "not sent", gone: "Thinking", input: " again" },
+        { until: "One done" },
+      ],
+    });
+
+    expect(userTexts(chatRequests.at(-1))).toEqual(["First question again"]);
+    expect(sessionRequests).toEqual(["POST /sessions/test-session/title"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test.each([
+    ["in a chat", ""],
+    ["on the home screen", null],
+  ])(
+    "a command goes back as it was typed: %s",
+    async (_, prompt) => {
+      await putCommand(
+        "review.md",
+        commandFile("Review a file", "Look at $ARGUMENTS closely"),
+      );
+      const { exitCode, chatRequests } = await runSession({
+        prompt,
+        replies: [new Response("Broken", { status: 500 }), says("Reviewed")],
+        steps: [
+          {
+            until: prompt === null ? "Press Enter to open" : "Send a message",
+            gone: "opening…",
+            input: "/review login",
+          },
+          {
+            until: "│ /review login",
+            gone: "Thinking",
+            input: ".ts",
+          },
+          { until: "Reviewed" },
+        ],
+      });
+
+      expect(userTexts(chatRequests.at(-1))).toEqual([
+        "Look at login.ts closely",
+      ]);
+      expect(exitCode).toBe(0);
+    },
+    30_000,
+  );
+
+  test("the next one tells the model what was undone before it", async () => {
+    await Bun.write(join(workspace, "kept.ts"), "original\n");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "Change it",
+      replies: [
+        calls(bashCall("call_1", "echo agent > kept.ts")),
+        says("File changed"),
+        new Response("Broken", { status: 500 }),
+        says("Noted", "second reply"),
+      ],
+      steps: [
+        { until: "File changed", input: "/undo" },
+        { until: "Undid 1 file change", input: "What now?" },
+        { until: "│ What now?", gone: "Thinking", input: "" },
+        { until: "Noted" },
+      ],
+    });
+
+    const { messages } = JSON.parse(chatRequests.at(-1) ?? "null");
+    expect(messages.at(-1).parts).toEqual([
+      {
+        type: "data-undo",
+        data: expect.objectContaining({
+          restored: { paths: ["kept.ts"], total: 1 },
+        }),
+      },
+      { type: "text", text: "What now?" },
+    ]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test.each<[string, Step["keys"], string[]]>([
+    [
+      "raising it sends the message",
+      ["enter"],
+      ["First question", "Second question"],
+    ],
+    [
+      "keeping it gives the message back",
+      ["escape", "enter"],
+      ["First question", "Second question"],
+    ],
+  ])(
+    "over the session's budget: %s",
+    async (_, keys = [], texts) => {
+      const { exitCode, output, chatRequests } = await runSession({
+        prompt: "First question",
+        replies: [
+          says("One done"),
+          Response.json(
+            {
+              kind: "budget_exceeded",
+              budgetCredits: 5,
+              spentCredits: 5,
+              message: "Budget reached",
+            },
+            { status: 402 },
+          ),
+          says("Two done", "second reply"),
+        ],
+        steps: [
+          { until: "One done", input: "Second question" },
+          { until: "your message wasn't sent", keys: keys.slice(0, 1) },
+          ...(keys.length === 1
+            ? []
+            : [
+                {
+                  until: "│ Second question",
+                  gone: "Session budget reached",
+                  keys: keys.slice(1),
+                },
+              ]),
+          { until: "Two done" },
+        ],
+      });
+
+      expect(chatRequests).toHaveLength(3);
+      expect(userTexts(chatRequests.at(-1))).toEqual(texts);
+      expect(output).not.toContain("Could not reach");
+      expect(exitCode).toBe(0);
+    },
+    30_000,
+  );
+
+  test("a reply that breaks off keeps its message in the chat", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First question",
+      replies: [
+        [
+          { type: "start", messageId: "reply" },
+          { type: "start-step" },
+          { type: "text-start", id: "text" },
+          { type: "text-delta", id: "text", delta: "Half a" },
+          { type: "error", errorText: "Connection lost" },
+        ],
+        says("Two done", "second reply"),
+      ],
+      steps: [
+        { until: "Connection lost", input: "Second question" },
+        { until: "Two done" },
+      ],
+    });
+
+    expect(userTexts(chatRequests.at(-1))).toEqual([
+      "First question",
+      "Second question",
+    ]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+});
 
 describe("Esc with nothing running", () => {
   test("keeps what was typed, and leaves once the prompt is empty", async () => {

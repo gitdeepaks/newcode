@@ -1,6 +1,7 @@
 import type { PermissionRule } from "newcode-ai";
 import { projectFolder, withheldNames } from "newcode-ai/client";
 import { useState } from "react";
+import { useLatestState } from "../hooks/use-latest-state";
 import { currentChecksRule, saveChecksRule } from "../hooks/use-turn-checks";
 import { cliOptions } from "../lib/cli-options";
 import { configPath, configService } from "../lib/config";
@@ -21,7 +22,7 @@ type Row = { key: string; where: string; text: string; remove: () => void };
 /** What the user has allowed, to take back, and what commands can't see. */
 export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
   const theme = useTheme();
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected, selectedRef] = useLatestState(0);
   const [, setVersion] = useState(0);
 
   const rows: Row[] = (["session", "project"] as const).flatMap((scope) =>
@@ -77,6 +78,7 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
     // Takes the keyboard from the prompt behind it.
     takesFocus: true,
     onKey: (key) => {
+      const current = Math.min(selectedRef.current, rows.length - 1);
       switch (key.name) {
         case "up":
           setSelected(Math.max(0, current - 1));

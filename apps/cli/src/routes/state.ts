@@ -4,6 +4,8 @@ import { z } from "zod";
 export const chatLocationStateSchema = z
   .object({
     prompt: z.string().default(""),
+    /** What the user typed for it, if that was a command. */
+    typed: z.string().optional(),
     /** What the chat works in, and the agent from a file that is selected. */
     mode: modeSchema.default(DEFAULT_MODE),
     agent: z.string().regex(DEFINITION_NAME).optional(),

@@ -1,32 +1,50 @@
-import { useState } from "react";
 import { commandFiles } from "../lib/definition-files";
 import {
   chooseItem,
   chooseTyped,
   getPromptMenuItems,
   type PromptCommandChoice,
+  type PromptMenuItem,
 } from "../lib/prompt-commands";
+import { useLatestState } from "./use-latest-state";
+
+type MenuState = {
+  prompt: string;
+  selectedIndex: number;
+  /** Esc closed it for the name that is being typed. */
+  isClosed: boolean;
+};
+
+const EMPTY: MenuState = { prompt: "", selectedIndex: 0, isClosed: false };
 
 export function usePromptCommandMenu() {
-  const [prompt, setPrompt] = useState("");
-  const [selectedIndex, setActiveIndex] = useState(0);
-  /** Esc closed it for the name that is being typed. */
-  const [isClosed, setIsClosed] = useState(false);
+  const [state, setState, latestRef] = useLatestState(EMPTY);
   const files = commandFiles.use();
-  const query = prompt.trim();
-  const commands =
-    isTypingName(query) && !isClosed ? getPromptMenuItems(query, files) : [];
-  const isOpen = commands.length > 0;
-  // The list can get shorter while it is open: files come and go.
-  const activeIndex = Math.max(0, Math.min(selectedIndex, commands.length - 1));
+
+  const menuOf = ({ prompt, selectedIndex, isClosed }: MenuState) => {
+    const query = prompt.trim();
+    const commands: PromptMenuItem[] =
+      isTypingName(query) && !isClosed ? getPromptMenuItems(query, files) : [];
+    return {
+      commands,
+      isOpen: commands.length > 0,
+      // The list can get shorter while it is open: files come and go.
+      activeIndex: Math.max(0, Math.min(selectedIndex, commands.length - 1)),
+    };
+  };
+  const { commands, isOpen, activeIndex } = menuOf(state);
+
+  const setActiveIndex = (selectedIndex: number) =>
+    setState({ ...latestRef.current, selectedIndex });
 
   const handleKey = (key: { name: string }) => {
+    const { commands, isOpen, activeIndex } = menuOf(latestRef.current);
     if (!isOpen) {
       return false;
     }
 
     if (key.name === "escape") {
-      setIsClosed(true);
+      setState({ ...latestRef.current, isClosed: true });
       return true;
     }
 
@@ -44,24 +62,26 @@ export function usePromptCommandMenu() {
   };
 
   const updatePrompt = (value: string) => {
+    const { prompt, isClosed } = latestRef.current;
+    if (value === prompt) {
+      return;
+    }
     // A file may have been added or mended since the last command.
-    if (value.trimStart().startsWith("/") && !query.startsWith("/")) {
+    if (value.trimStart().startsWith("/") && !prompt.trim().startsWith("/")) {
       void commandFiles.refresh();
     }
-    setPrompt(value);
-    setActiveIndex(0);
-    if (!isTypingName(value.trim())) {
-      setIsClosed(false);
-    }
+    setState({
+      prompt: value,
+      selectedIndex: 0,
+      isClosed: isClosed && isTypingName(value.trim()),
+    });
   };
 
-  const clearPrompt = () => {
-    setPrompt("");
-    setIsClosed(false);
-  };
+  const clearPrompt = () => setState(EMPTY);
 
   /** What Enter runs: the menu's line, or what was typed. Null: a message. */
   const choose = (value: string): PromptCommandChoice | null => {
+    const { commands, activeIndex } = menuOf(latestRef.current);
     const active = commands[activeIndex];
     return active === undefined
       ? chooseTyped(value, files)
@@ -92,7 +112,6 @@ export function usePromptCommandMenu() {
     commands,
     handleKey,
     isOpen,
-    prompt,
     setActiveIndex,
     updatePrompt,
   };

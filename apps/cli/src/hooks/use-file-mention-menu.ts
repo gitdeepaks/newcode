@@ -1,10 +1,11 @@
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { FileMentionOption } from "../components/file-mention-popover";
 import { agentFiles } from "../lib/definition-files";
 import { TRUST_MARKS } from "../lib/trusted-files";
 import { workspaceRoot } from "../lib/workspace-root";
+import { useLatestState } from "./use-latest-state";
 
 type MentionMatch = {
   /** Which `@` of the prompt it is: that stays when text before it changes. */
@@ -22,61 +23,80 @@ const ignoredDirectoryNames = new Set([
 
 const maxMentionOptions = 2_000;
 
-export function useFileMentionMenu() {
-  const [prompt, setPrompt] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+type MenuState = {
+  prompt: string;
+  activeIndex: number;
   /** The mention, by its ordinal, that Esc closed the menu for. */
-  const [closedFor, setClosedFor] = useState<number | null>(null);
+  closedFor: number | null;
+};
+
+const EMPTY: MenuState = { prompt: "", activeIndex: 0, closedFor: null };
+
+export function useFileMentionMenu() {
+  const [state, setState, latestRef] = useLatestState(EMPTY);
   const { items } = agentFiles.use();
   const files = useMemo(() => getWorkspaceFileOptions(), []);
   const allOptions = useMemo(
     () => [...subagentOptions(items), ...files],
     [items, files],
   );
-  const match = getActiveMentionMatch(prompt);
-  const options =
-    match && match.ordinal !== closedFor
-      ? filterOptions(allOptions, match.query)
-      : [];
-  const isOpen = options.length > 0;
+  const menuOf = ({ prompt, closedFor }: MenuState) => {
+    const match = getActiveMentionMatch(prompt);
+    const options =
+      match && match.ordinal !== closedFor
+        ? filterOptions(allOptions, match.query)
+        : [];
+    return { match, options, isOpen: options.length > 0 };
+  };
+  const { options, isOpen } = menuOf(state);
+
+  const setActiveIndex = (activeIndex: number) =>
+    setState({ ...latestRef.current, activeIndex });
 
   const handleKey = (key: { name: string }) => {
+    const { activeIndex } = latestRef.current;
+    const { match, options, isOpen } = menuOf(latestRef.current);
     if (!isOpen) {
       return false;
     }
 
     if (key.name === "escape") {
-      setClosedFor(match?.ordinal ?? null);
+      setState({ ...latestRef.current, closedFor: match?.ordinal ?? null });
       return true;
     }
 
     if (key.name === "up") {
-      setActiveIndex((index) => (index === 0 ? options.length - 1 : index - 1));
+      setActiveIndex(activeIndex === 0 ? options.length - 1 : activeIndex - 1);
       return true;
     }
 
     if (key.name === "down") {
-      setActiveIndex((index) => (index + 1) % options.length);
+      setActiveIndex((activeIndex + 1) % options.length);
       return true;
     }
 
     return false;
   };
 
-  const updatePrompt = (value: string) => {
-    setPrompt(value);
-    setActiveIndex(0);
-    const ordinal = getActiveMentionMatch(value)?.ordinal;
-    setClosedFor((current) => (current === ordinal ? current : null));
+  const updatePrompt = (prompt: string) => {
+    const latest = latestRef.current;
+    if (prompt === latest.prompt) {
+      return;
+    }
+    const ordinal = getActiveMentionMatch(prompt)?.ordinal;
+    setState({
+      prompt,
+      activeIndex: 0,
+      closedFor: latest.closedFor === ordinal ? latest.closedFor : null,
+    });
   };
 
-  const clearPrompt = () => {
-    setPrompt("");
-    setActiveIndex(0);
-    setClosedFor(null);
-  };
+  const clearPrompt = () => setState(EMPTY);
 
+  /** The prompt with this option in it. Undefined if none is there to pick. */
   const insertOptionAtIndex = (index: number) => {
+    const { prompt } = latestRef.current;
+    const { match, options } = menuOf(latestRef.current);
     const option = options[index];
 
     if (!match || !option) {
@@ -86,19 +106,21 @@ export function useFileMentionMenu() {
     const nextPrompt = `${prompt.slice(0, match.start)}@${option.path} ${prompt.slice(match.start + match.query.length + 1)}`;
     const cursorOffset = match.start + option.path.length + 2;
 
-    setPrompt(nextPrompt);
-    setActiveIndex(0);
     return { cursorOffset, prompt: nextPrompt };
   };
 
+  /** The same for the active option, as Enter picks it. */
+  const insertActiveOption = () =>
+    insertOptionAtIndex(latestRef.current.activeIndex);
+
   return {
-    activeIndex,
+    activeIndex: state.activeIndex,
     clearPrompt,
     handleKey,
+    insertActiveOption,
     insertOptionAtIndex,
     isOpen,
     options,
-    prompt,
     setActiveIndex,
     updatePrompt,
   };
