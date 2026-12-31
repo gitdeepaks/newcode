@@ -104,12 +104,12 @@ Source: a read of `anomalyco/opencode` `dev` @ `dc1a644` (v2.4.6, 2026-12-08). A
 
 ### 2.1 Feature matrix
 
-The newcode column was checked against the code on **2026-12-25** (`c243865`, `v0.7.0`). The opencode column is a snapshot from 2026-12-08 and wasn't checked again. "Closed on" is the day the plan gave it.
+The newcode column was checked against the code on **2026-12-30** (`84a1097`, after `v0.9.0`). The opencode column is a snapshot from 2026-12-08 and wasn't checked again. "Closed on" is the day the plan gave it.
 
-| Capability                            | opencode V2                                                                                             | newcode (2026-12-25) | Closed on                              |
+| Capability                            | opencode V2                                                                                             | newcode (2026-12-30) | Closed on                              |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
 | Agent loop                            | One persisted step per LLM call; crash-recovery claims; durable prompt inbox (steer/queue)              | **Yes.** The CLI drives the loop, and the model gets the whole turn within a token budget. Missing: a prompt inbox, and resuming a turn after a crash | D2 (inbox: backlog)                    |
-| Retries                               | 4 retries, jittered backoff, retry-after, resumes incomplete streams                                    | **Yes**, before a reply starts: up to 3 after a 5xx or 529, 1 after a short 429. Missing: resuming a reply that broke off | D2                                     |
+| Retries                               | 4 retries, jittered backoff, retry-after, resumes incomplete streams                                    | **Yes**, before a reply starts: up to 3 after a 5xx, a 529 or a connection error, 1 after a short 429. Missing: resuming a reply that broke off | D2                                     |
 | Compaction                            | Structured rolling summary, background pre-compaction, tool-output head/tail spooling                   | **Yes.** Automatic and `/compact`, as a stored summary (ADR-0013). Long `bash` output keeps its start and end. Missing: compacting in the background | D4                                     |
 | Token/cost visibility                 | Sidebar context usage, `/usage`, `/stats`                                                               | **Yes.** Context, tokens and credits on screen, and `/usage` for the last week. Missing: statistics over longer times | D4                                     |
 | Billing                               | Zen/Go subscription gateway                                                                             | **Yes.** Measured cost, charged once per turn, and `/budget` (ADR-0005). Partial: the checkout is still in Polar's test mode | D5                                     |
@@ -121,8 +121,8 @@ The newcode column was checked against the code on **2026-12-25** (`c243865`, `v
 | **LSP diagnostics**                   | **None in V2** (TODO in `edit.ts:274`; V1 had it, so it is a regression)                                | **Yes, for TypeScript and JavaScript.** Errors come back with each edit, from `bun check` or `typescript-language-server` (ADR-0019). Missing: other languages | **D9 (a wedge)**                       |
 | Todo / question tools                 | Yes                                                                                                     | **Yes**, both. A model may skip the list on quick jobs | D10                                    |
 | Sessions                              | Fork, rename, export/import, full-text `/find`, move across worktrees                                   | **Partial.** Names, `/rename`, `/fork`, `/export`, delete. Missing: import, full-text search, moving between worktrees | D10 (search: backlog)                  |
-| Subagents                             | Background jobs, follow-ups by sessionID, depth limit                                                   | **Yes.** `explore`, up to 3 at once, and `general`, alone; one level deep, 10 a turn (ADR-0002). Missing: running in the background, follow-ups | D11                                    |
-| Custom agents / commands              | Markdown in `.opencode/` **and `.claude/`, `.agents/`**; skills; goals; automations                     | **No.** Build and Plan modes and two subagents, all built in | D12                                    |
+| Subagents                             | Background jobs, follow-ups by sessionID, depth limit                                                   | **Yes.** `explore`, up to 3 at once, and `general`, alone; one level deep, 10 a turn (ADR-0002). Your own from Markdown files too, such as `@reviewer`, since `v0.9.0`. Missing: running in the background, follow-ups | D11                                    |
+| Custom agents / commands              | Markdown in `.opencode/` **and `.claude/`, `.agents/`**; skills; goals; automations                     | **Yes**, from Markdown files in `~/.config/newcode/` and a project's `.newcode/` (ADR-0020). Your own slash commands since `v0.7.4`; a project's commands, and agents of both, since `v0.8.0`; these agents as subagents since `v0.9.0`. A project's file needs your yes first. Missing: files from `.claude/` and `.agents/`, skills, goals, automations. The built-in workflow agents are planned for D13 | D12                                    |
 | System prompts                        | Per model family (anthropic, gpt…)                                                                      | **Partial.** One for Anthropic and one for OpenAI, with the same rules; not one per model | D3                                     |
 | AGENTS.md                             | Walks up; falls back to CLAUDE.md and `~/.claude/CLAUDE.md`                                             | **Yes.** From the git root down to the folder, with `CLAUDE.md` as the fallback. `~/.claude/CLAUDE.md` only if the user turns it on | D3                                     |
 | MCP                                   | stdio plus HTTP/SSE, OAuth (DPoP), statuses, server instructions                                        | **No** | D13                                    |
@@ -138,7 +138,7 @@ The newcode column was checked against the code on **2026-12-25** (`c243865`, `v
 | Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | **No.** Fixed keys, and a list of slash commands | Backlog                                |
 | Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | **No** | Backlog                                |
 | Desktop / web / mobile pairing        | Yes                                                                                                     | **No** | Backlog (not a priority)               |
-| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 1,722 tests in 91 files, in CI on every PR | D1 onward                              |
+| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,678 tests in 109 files, in CI on every PR | D1 onward                              |
 
 ### 2.2 opencode's weak spots (from source and the issue tracker)
 
@@ -275,6 +275,7 @@ Not found on skills.sh for our stack: MCP client building, CLI release, evals. F
 | Build                        | `/implement` → `/tdd` at the seams listed for the day; use the stack skill for the area (`hono`, `opentui`, `ai-sdk`, `bun`, `prisma-*`); use `writing-for-agents` whenever editing prompts or tool descriptions   |
 | Stuck                        | `/diagnosing-bugs`; never guess-and-patch                                                                                                                                                                          |
 | Finish                       | DoD commands → `/code-review` → `/simplify` → commit → `/handoff` → move it to `docs/handoffs/`                                                                                                                    |
+| Day finished                 | In one commit, update the day table (§5), the day's heading and status line (§6), the status in §5.1 and the comparison table (§2.1). Mark only what is merged; name the version once it is released               |
 | Weekly                       | `/retro` (D5, D10, D15) and update this plan                                                                                                                                                                       |
 | Security days (D6, D13, D15) | `/security-review` on the day's diff                                                                                                                                                                               |
 
@@ -306,7 +307,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 | D9 ✅   | Feedback loops       | Streaming bash output, LSP diagnostics after edits                                       | —              |
 | D10 ✅  | Tasks and sessions   | `todo_write`, `question` tool, title, rename, fork, export; chat-screen refactor         | C11 C12        |
 | D11 🔥 ✅ | Subagents            | `task` tool with child sessions; parallel `explore`, `general` alone                     | —              |
-| D12    | Agents and commands  | Markdown custom agents, subagents and commands (verify gate: done by ADR-0015)           | —              |
+| D12 ✅  | Agents and commands  | Markdown custom agents, subagents and commands (verify gate: done by ADR-0015)           | —              |
 | D13 🔥 | Workflows, MCP, web  | Built-in grill/spec/tickets/tdd/review; MCP client (stdio and HTTP), `webfetch`, dynamic tool registry | —  |
 | D14 🔥 | Local mode           | BYOK plus `DirectChatTransport` plus SQLite `SessionStore`                               | —              |
 | D15    | Ship                 | `newcode run` headless, compiled single binary, eval harness v1, launch                  | —              |
@@ -318,7 +319,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-25 (`v0.7.3`):** items 1 to 5 are done, and item 6 is done for macOS. Days 8 to 11 are done too. In item 7, only Day 12 is left.
+**Status on 2026-12-30 (`v0.9.0`; `v0.9.1` is prepared, not published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. **Next: publish `v0.9.1`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -329,7 +330,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
 4. ✅ **Permissions** (Day 6). Complete: built 2026-12-14, and its acceptance demo passed by hand with `v0.3.0` on 2026-12-15, as decided in `docs/adr/0016-ask-before-what-cannot-be-undone.md`. Ask before destructive commands: `rm -rf`, `git push --force`, `git reset --hard` and similar.
 5. ✅ **Release `v0.2.0`.** Published 2026-12-14. The notes are in `docs/releases/v0.2.0.md`.
 6. **An OS-level sandbox** (✅ macOS; Linux not built) for `bash` and Checks: `sandbox-exec` on macOS, bubblewrap on Linux. Next after the release, because today's permission checks read commands and aren't a sandbox (`day-06.md`, backlog 4). Decided in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`. macOS is built (`packages/ai/src/sandbox`) and released in `v0.3.0` (2026-12-15). Linux isn't built yet; once it is, it stays experimental until `git commit` and `git rebase` work inside bubblewrap; its warning on Ubuntu 24.04 must say how to allow `bwrap`, and a seccomp filter for abstract sockets is version 2. Commits and pushes go through `git_commit` and `git_push` (built); backlog: `git_fetch` and `git_pull` on the same pattern, so fetches over SSH work without leaving the sandbox (2026-12-15).
-7. **Next, in this order** (set 2026-12-25):
+7. ✅ **After `v0.7.0`, in this order** (set 2026-12-25):
    1. ✅ `fix/charge-turn-race`: two charges of one turn at once could lose usage (`day-11.md`, open item 1). Merged in PR #70 (`028083e`) and live on the server.
    2. ✅ `feat/cli-version-and-awake`: `newcode --version`, and keeping a Mac awake while a turn runs (`day-11.md`, open item 8). Merged in PR #68 (`db04b4c`), released in `v0.7.1`.
    3. ✅ `test/flaky-cli-helper`: the CLI test helper that typed too early (`day-10.md`, open item 9) and the diagnostics test that failed under load (`day-11.md`, open item 2). Merged in PR #69 (`ee777fc`).
@@ -337,7 +338,8 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
    6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
    7. ✅ Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 in `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
-8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. The settings of Railway's previews and a Windows test: not confirmed.
+   8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and prepared for `v0.9.1` (`docs/handoffs/day-12.5.md`).
+8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. Railway's PR previews are off since 2026-12-29, until they have their own database and keys (issue #86). A Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
    - a Windows test;
@@ -808,7 +810,7 @@ The first question before the prompt was reworded, without subagents: about 30,2
 
 ---
 
-### Day 12: Custom agents and commands
+### Day 12: Custom agents and commands ✅ Complete
 
 > **Status: complete (2026-12-30).** PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 (#94) in `v0.9.0`. PR 1 is #85, the two fixes are #89 and #90, and PRs 2 to 4 are #91 to #93. The acceptance below passes on the real screen against a scripted server; the parts in Tab and with `@reviewer` also with a real model. What was done, in this order (details in `docs/handoffs/day-12.md`):
 >
@@ -989,14 +991,14 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 14. **More LSPs** (Python/pyright, Go/gopls, Rust/rust-analyzer) and formatter-on-write.
 15. **Repo map / semantic index** for large repos (tree-sitter symbols plus ripgrep) offered to the agent as a tool.
 16. **Desktop/web client** reusing the same server and RPC.
-17. **Done 2026-12-30 in `feat/repeated-tool-calls`**, not yet tried with a real model: the warning comes with the third same call of a turn that gives the same result, and a file change in between starts the count again (`packages/ai/src/tools/repeated-calls.ts`). **Repeated-tool-call detector**: when the agent calls the same tool with the same input 3 times, add a warning to that tool result so the model notices it is looping. In D1.5, Sonnet re-read the same files every 3 requests without noticing.
+17. **Done 2026-12-30 in PR #99 (`84a1097`)**: the warning comes with the third same call of a turn that gives the same result, and a file change in between starts the count again (`packages/ai/src/tools/repeated-calls.ts`). GPT-6 Luna got the warning each time, but still finished a task that asked for 8 same reads, in 2 of 2 tries; no eval measures it yet (`docs/handoffs/day-12.5.md`). **Repeated-tool-call detector**: when the agent calls the same tool with the same input 3 times, add a warning to that tool result so the model notices it is looping. In D1.5, Sonnet re-read the same files every 3 requests without noticing.
 18. ~~**Network-error retries and a request timeout**~~: moved into Day 4, item 5 (2026-12-11).
 19. **Done 2026-12-19 in PR #57 (`fb928ae`), released in `v0.5.0`; launch-lite can start**: `"readClaudeMd": true` in the user's `config.json`, off by default. **Make reading `~/.claude/CLAUDE.md` opt-in. Do this before Day 7's launch-lite, which is deferred until it lands.** In hosted mode D3's project context sends the user's personal Claude Code file to our server and the model provider, which a user installing newcode may not expect. Add a setting, off by default, in newcode's own config (it fits with D6's config files). The user's own config must hold it, because a repo's `newcode.json` is untrusted (D6) and must not be able to turn it on. `~/.config/newcode/AGENTS.md`, which is newcode's own file, stays on by default. Update `discoverProjectContext` (the `~/.claude/CLAUDE.md` fallback) and its test, and say in the README which files are sent.
 20. **A flaky permissions test on macOS.** `bypasses.test.ts`, "rm is found wherever bash would run it", case `echo 'rm y' | source -- /dev/stdin`, fails at times and stops a commit in the pre-commit hook (seen once, 2026-12-19). macOS's bash 3.2 reads nothing from `source /dev/stdin` while the pipe is still empty: 0 of 30 runs worked when it was written late, 30 of 30 when it was filled first. The permission check itself is right. Make the case wait until the pipe is filled, and keep the check on the command as it is.
 21. **Tell users when a newer version exists, and flag security releases** (added 2026-12-19). Nothing in the CLI does, so a fix reaches only those who read the release notes: `v0.2.0` to `v0.4.0` send files that a repository links to, and their users aren't told that `v0.5.0` fixes it. At the start, without delaying it, look up the latest release; if it is newer, say so with the install command, and say it more strongly if a release since the user's own fixed a security problem. The CLI knows its own version since `feat/cli-version-and-awake`: the release build embeds the tag. Decide how a release is marked as a security fix, and how to turn the lookup off. Versions already out can't be reached this way. `newcode upgrade` (Day 15, item 2) then does the upgrade; `/upgrade` is taken by the credit checkout.
 22. **Take text in the prompt while a reply is running** (added 2026-12-25). Today the prompt is off until the reply ends, and keys typed then are lost. It should take text all the time, and Enter should wait until the reply ends. Smaller than item 7, which also sends the message during the turn or queues it.
 23. **Empty lines under the last reply** (seen 2026-12-22, and again 2026-12-30 with a subagent's card in the session, in `v0.8.0` and `v0.9.0`). A reopened session is scrolled too far, with up to half a screen of blank rows and a scrollbar, while its start is cut off.
-24. **Done 2026-12-30 in `fix/keep-text-on-esc`**: with text in the prompt, Esc stays in the session and says how to leave, and the first Esc closes an open `@` or `/` menu. **Esc loses typed text** (added 2026-12-30). With nothing running, Esc goes back to the home screen, and what was typed in the prompt is gone. It is easy to press after an `@`. Keep the text, or let the first Esc only clear or close what is open.
+24. **Done 2026-12-30 in PR #98 (`ec82d38`)**: with text in the prompt, Esc stays in the session and says how to leave, and the first Esc closes an open `@` or `/` menu. **Esc loses typed text** (added 2026-12-30). With nothing running, Esc goes back to the home screen, and what was typed in the prompt is gone. It is easy to press after an `@`. Keep the text, or let the first Esc only clear or close what is open.
 
 ---
 
