@@ -1810,6 +1810,8 @@ describe("a message that can't be sent", () => {
 
     expect(chatRequests).toHaveLength(2);
     expect(output).toContain("Message was not sent");
+    expect(output).toContain("The server can't be reached.");
+    expect(output).not.toContain("verbose");
     // Only in the prompt, not in the chat above it.
     expect(output.slice(output.lastIndexOf("First question"))).toMatch(
       /^((?!Second question)[\s\S])*Second question again((?!Second question)[\s\S])*$/,

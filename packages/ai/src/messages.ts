@@ -4,6 +4,9 @@ import { withoutShownFiles } from "./tools/assert-seen";
 
 const emptyMessageSchema = z.object({ parts: z.array(z.unknown()).length(0) });
 
+/** The longest title a session can have. */
+export const MAX_TITLE_CHARS = 120;
+
 /**
  * True for a UI message with no parts. An assistant turn cancelled before its
  * first chunk leaves one behind, and it says nothing to the model. Malformed messages are not "empty": they stay in place so

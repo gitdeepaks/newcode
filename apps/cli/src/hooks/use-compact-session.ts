@@ -1,10 +1,10 @@
 import type { CodingModelId, Mode } from "newcode-ai";
-import { describeChatError, parseChatError } from "newcode-ai";
 import { validateCodingAgentMessages } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "../components/toast";
 import { client } from "../lib/client";
+import { describeChatFailure, toChatFailure } from "../lib/failure";
 
 /** `/compact`: asks the server to summarize the session's older history. */
 export function useCompactSession({
@@ -36,7 +36,7 @@ export function useCompactSession({
         { init: { signal: abort.signal } },
       );
       if (!res.ok) {
-        toastFailure(await res.text());
+        toastFailure(new Error(await res.text()));
         return;
       }
       const body = await res.json();
@@ -54,7 +54,7 @@ export function useCompactSession({
       }
     } catch (error) {
       if (!abort.signal.aborted) {
-        toastFailure(error instanceof Error ? error.message : String(error));
+        toastFailure(error instanceof Error ? error : new Error(String(error)));
       }
     } finally {
       setCompacting(false);
@@ -72,11 +72,13 @@ function toastNothingToCompact() {
   });
 }
 
-function toastFailure(message: string) {
-  const error = parseChatError(message) ?? { kind: "unknown", message };
-  const { title, description } = describeChatError(error);
-  toast.error(error.kind === "unknown" ? "Could not compact" : title, {
-    description,
-    duration: 9000,
-  });
+function toastFailure(error: Error) {
+  const failure = toChatFailure(error);
+  const { title, description } = describeChatFailure(failure);
+  toast.error(
+    failure.kind === "unknown" || failure.kind === "unreachable"
+      ? "Could not compact"
+      : title,
+    { description, duration: 9000 },
+  );
 }

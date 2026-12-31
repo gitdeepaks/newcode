@@ -10,6 +10,20 @@ const change = {
 };
 
 describe("formatToolSummary", () => {
+  test("an error that an older server stored as JSON is told in its words", () => {
+    expect(
+      formatToolSummary({
+        name: "sudo",
+        state: "output-error",
+        input: {},
+        errorText: JSON.stringify({
+          kind: "unknown",
+          message: "Model tried to call unavailable tool 'sudo'.",
+        }),
+      }),
+    ).toEndWith("failed: Model tried to call unavailable tool 'sudo'.");
+  });
+
   test("an edit says how many lines it added and removed", () => {
     expect(
       formatToolSummary({

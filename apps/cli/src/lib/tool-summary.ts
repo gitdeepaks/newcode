@@ -25,6 +25,7 @@ import {
   listDirectoryInput,
   listDirectoryOutput,
   multiEditInput,
+  parseChatError,
   parsePatch,
   pathsOfPatch,
   questionInput,
@@ -72,10 +73,15 @@ export function formatToolSummary({
     if (errorText?.startsWith("Not run.")) {
       return `[tool: ${name}] ${action}: ${errorText.split("\n")[0]}`;
     }
-    return `[tool: ${name}] ${action} failed: ${withoutShownFiles(errorText ?? "") || "Unknown error"}`;
+    return `[tool: ${name}] ${action} failed: ${withoutShownFiles(inWords(errorText ?? "")) || "Unknown error"}`;
   }
 
   return `[tool: ${name}] ${formatToolResult(name, input, output)}`;
+}
+
+/** In messages stored by an older server, the error is JSON. */
+function inWords(errorText: string): string {
+  return parseChatError(errorText)?.message ?? errorText;
 }
 
 function formatToolAction(name: string, input: unknown) {

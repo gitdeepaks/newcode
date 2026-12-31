@@ -303,6 +303,26 @@ test("the model reads the CLI's warning about a repeated call, after the result"
   expect(lastRequest.messages).toContain("x\\n\\nThird time.");
 });
 
+test("a call of a tool that isn't there fails with the reason, not with JSON", async () => {
+  replies = [
+    () =>
+      streamedReply(
+        { tool: "sudo", toolCallId: "call_1", input: {} },
+        { input: 100, output: 10 },
+      ),
+    says(100, 10),
+  ];
+  const res = await chat([user("m1")]);
+  const chunks = (await res.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => JSON.parse(line.slice("data: ".length)));
+  const failed = chunks.find(({ type }) => type === "tool-input-error");
+  expect(failed.errorText).toStartWith(
+    "Model tried to call unavailable tool 'sudo'.",
+  );
+});
+
 test("a turn that fails before the model answers costs nothing", async () => {
   replies = [refusedRequest];
 

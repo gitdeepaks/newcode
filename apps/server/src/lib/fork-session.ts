@@ -1,12 +1,9 @@
 import { MessageRole, prisma, toJsonPayload } from "@newcode/db";
 import { generateId } from "ai";
-import { isEmptyMessage } from "newcode-ai";
+import { isEmptyMessage, MAX_TITLE_CHARS } from "newcode-ai";
 import { z } from "zod";
 import { ownSession } from "./live-session";
 import { SESSION_TITLE_SELECT, sessionTitle } from "./session-title";
-
-/** The longest title a session can have. */
-export const MAX_TITLE_CHARS = 120;
 
 /** The ids a stored message refers to messages by. */
 const storedIdsSchema = z.looseObject({

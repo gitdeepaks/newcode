@@ -2,6 +2,8 @@ import type { InferResponseType } from "hono/client";
 import { formatCredits } from "newcode-ai";
 import { useEffect, useState } from "react";
 import { client } from "../lib/client";
+import { asSentence } from "../lib/failure";
+import { load } from "../lib/load";
 import { useTheme } from "../lib/theme";
 import { Dialog } from "./dialog";
 
@@ -20,36 +22,16 @@ export function UsageDialog() {
     let cancelled = false;
 
     async function loadUsage() {
-      try {
-        const res = await client.payments.usage.$get();
-        if (cancelled) return;
-
-        if (res.status === 401) {
-          setState({
-            status: "error",
-            message: "Sign in with /login before viewing usage.",
-          });
-          return;
-        }
-
-        if (!res.ok) {
-          setState({
-            status: "error",
-            message: getUsageFailureDescription(res.status),
-          });
-          return;
-        }
-
-        const usage = await res.json();
-        if (cancelled) return;
-        setState({ status: "success", usage });
-      } catch (error) {
-        if (cancelled) return;
-        setState({
-          status: "error",
-          message: `Could not load usage: ${getErrorMessage(error)}`,
-        });
-      }
+      const loaded = await load(
+        (options) => client.payments.usage.$get(undefined, options),
+        async (res) => (res.status === 200 ? await res.json() : null),
+      );
+      if (cancelled) return;
+      setState(
+        loaded.ok
+          ? { status: "success", usage: loaded.value }
+          : { status: "error", message: asSentence(loaded.reason) },
+      );
     }
 
     void loadUsage();
@@ -71,7 +53,6 @@ export function UsageDialog() {
           <text fg={theme.textSecondary} wrapMode="word">
             {state.message}
           </text>
-          <text fg={theme.textMuted}>Run /upgrade to buy more credits.</text>
         </box>
       ) : null}
 
@@ -168,16 +149,4 @@ function UsageLine({ label, value }: { label: string; value: number }) {
       <text fg={theme.text}>{value.toLocaleString()}</text>
     </box>
   );
-}
-
-function getUsageFailureDescription(status: number) {
-  if (status >= 500) {
-    return "Payment service unavailable. Check the server logs and payment environment variables.";
-  }
-
-  return `The server returned HTTP ${status}. Try again or check the server logs.`;
-}
-
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }
