@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -5106,3 +5107,66 @@ test("the prompt grows with a long text, and the end of the chat stays above it"
     expect(screen).toContain(row);
   }
 }, 30_000);
+
+describe("the files that @ finds", () => {
+  test("the last one of 3,000 too", async () => {
+    await mkdir(join(workspace, "a"));
+    await mkdir(join(workspace, "z"));
+    await Promise.all(
+      Array.from({ length: 3_000 }, (_, file) =>
+        Bun.write(join(workspace, "a", `${file}.ts`), ""),
+      ),
+    );
+    await Bun.write(join(workspace, "z", "zebra.ts"), "");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("Saw it")],
+      steps: [
+        { until: "Send a message", gone: "opening…", typeAhead: "Look @zeb" },
+        { until: "z/zebra.ts", keys: ["enter"] },
+        { until: "Look @z/zebra.ts", gone: "@zeb", keys: ["enter"] },
+        { until: "Saw it" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(userTexts(chatRequests[0])).toEqual(["Look @z/zebra.ts "]);
+  }, 30_000);
+
+  test("one that the agent has just made", async () => {
+    const { exitCode } = await runSession({
+      prompt: "Go",
+      replies: [
+        calls(
+          toolCall("call_1", "write_file", { path: "okapi.ts", content: "" }),
+        ),
+        says("Made it"),
+      ],
+      steps: [
+        { until: "Made it", typeAhead: "Look @oka" },
+        { until: "Look @oka", keys: ["enter"] },
+        { until: "Look @okapi.ts" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a folder that can't be read is left out, and newcode opens", async () => {
+    const locked = join(workspace, "locked");
+    await mkdir(locked);
+    await Bun.write(join(workspace, "okapi.ts"), "");
+    await chmod(locked, 0);
+    try {
+      const { exitCode } = await runSession({
+        prompt: null,
+        replies: [],
+        steps: [
+          { until: "Press Enter to open chat", typeAhead: "Look @oka" },
+          { until: "okapi.ts", quit: true },
+        ],
+      });
+      expect(exitCode).toBe(0);
+    } finally {
+      await chmod(locked, 0o755);
+    }
+  }, 30_000);
+});
