@@ -39,11 +39,7 @@ export function DiffDialog({ diff }: { diff: TurnDiff }) {
         <text fg={theme.textSecondary} wrapMode="word">
           {summarize(diff.files)}
         </text>
-        <scrollbox
-          ref={scrollboxRef}
-          height={Math.max(6, height - FRAME_ROWS)}
-          flexDirection="column"
-        >
+        <scrollbox ref={scrollboxRef} height={Math.max(6, height - FRAME_ROWS)}>
           {diff.files.map((file) => (
             <box key={file.path} flexDirection="column" paddingBottom={1}>
               <text>

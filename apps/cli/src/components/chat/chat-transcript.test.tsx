@@ -106,3 +106,37 @@ test("while a reply comes in, the messages before it aren't drawn again", async 
   await act(() => screen.mockMouse.click(8, row));
   expect(clicked).toEqual(['u2 at "one two three"']);
 });
+
+test("the end of a chat that is longer than the screen is at its foot", async () => {
+  const messages = [1, 2, 3, 4, 5].flatMap((turn) => [
+    asks(`u${turn}`, `question ${turn}`),
+    says(`a${turn}`, `answer ${turn}`),
+  ]);
+  const screen = await testRender(
+    <ThemeProvider>
+      <ChatTranscript
+        width={80}
+        height={30}
+        contentWidth={76}
+        messages={messages}
+        agent={{ mode: "build", name: null, modelId: "claude-haiku-5-5" }}
+        streaming={false}
+        turnOpen={false}
+        turns={[]}
+        diffsExpanded={false}
+        busy="Thinking…"
+        onSelectMessage={null}
+      />
+    </ThemeProvider>,
+    { width: 80, height: 30 },
+  );
+  rendered = screen;
+  await screen.renderOnce();
+  await screen.renderOnce();
+
+  const rows = screen.captureCharFrame().split("\n").slice(0, 30);
+  // One blank row is its margin.
+  expect(rows[28]).toContain("Thinking…");
+  // The scrollbar is beside it, all the way down.
+  expect(rows[29]?.trim()).toMatch(/^[█▄▀]$/);
+});
