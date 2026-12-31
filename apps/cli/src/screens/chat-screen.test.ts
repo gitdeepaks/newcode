@@ -2793,6 +2793,27 @@ test("in /sessions, holding ctrl+d deletes nothing", async () => {
   expect(sessionRequests).toEqual([]);
 }, 30_000);
 
+test("/sessions names the folder that a session was used in here", async () => {
+  const { output, exitCode } = await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed it")],
+    sessions: [
+      { id: "other", title: "From another computer" },
+      { id: "test-session", title: "Login loop" },
+    ],
+    steps: [
+      { until: "Fixed it", input: "/sessions" },
+      { until: "Login loop", waitMs: 200 },
+      { until: "Login loop" },
+    ],
+  });
+
+  const rows = output.slice(output.lastIndexOf("Search")).split("\n");
+  expect(rows.find((row) => row.includes("Login loop"))).toContain("repo · ");
+  expect(rows.find((row) => row.includes("From another"))).not.toContain("·");
+  expect(exitCode).toBe(0);
+}, 30_000);
+
 test("/export heads the Markdown with the session's title", async () => {
   await runSession({
     prompt: "Fix the login redirect",
