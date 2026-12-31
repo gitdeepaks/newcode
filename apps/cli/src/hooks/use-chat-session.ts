@@ -31,6 +31,7 @@ import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
 import { sandbox } from "../lib/sandbox";
+import { sessionFolders } from "../lib/session-folders";
 import { loadHistory, type SubagentOf } from "../lib/session-history";
 import { nameSession } from "../lib/sessions";
 import { subagentRuns } from "../lib/subagent-runs";
@@ -495,6 +496,7 @@ export function useChatSession({
     const turn = { id: crypto.randomUUID(), isClosed: false, agent, typed };
     turnRef.current = turn;
     checkpoints.beginTurn(name, turn.id);
+    void sessionFolders.remember(sessionId, workspaceRoot);
     return turn;
   }
 

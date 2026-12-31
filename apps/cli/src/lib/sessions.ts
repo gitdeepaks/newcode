@@ -8,6 +8,7 @@ import { toast } from "../components/toast";
 import { client } from "./client";
 import { asSentence } from "./failure";
 import { type Loaded, load } from "./load";
+import { sessionFolders } from "./session-folders";
 
 /** An export without the title is better than one that waits for it. */
 const TITLE_TIMEOUT_MS = 3_000;
@@ -65,6 +66,7 @@ export async function deleteSession(id: string): Promise<boolean> {
   );
   if (deleted.ok) {
     toast.success("Session deleted");
+    void sessionFolders.forget(id);
   }
   return isDone("Could not delete the session", deleted);
 }
