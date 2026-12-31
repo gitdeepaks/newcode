@@ -32,9 +32,18 @@ function assertCanBePassed(kind: "filter" | "hook", name: string) {
   }
 }
 
+/** Git writes names as they are, not "\\340\\244" for a letter. */
+export const PLAIN_NAMES = ["-c", "core.quotePath=false"];
+
 /** For every command. One that compares files needs `readOnlyGit`. */
 export const QUIET_GIT = {
-  args: [...NO_MONITOR, ...NO_HOOKS, "-c", "log.showSignature=false"],
+  args: [
+    ...NO_MONITOR,
+    ...NO_HOOKS,
+    ...PLAIN_NAMES,
+    "-c",
+    "log.showSignature=false",
+  ],
   /** What a repository is missing isn't fetched. */
   env: {
     GIT_NO_LAZY_FETCH: "1",

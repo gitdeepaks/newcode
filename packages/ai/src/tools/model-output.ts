@@ -54,7 +54,8 @@ export function repeatWarningOf(output: unknown): string | null {
 }
 
 export function describeRead(output: ReadFileOutput): string {
-  const { content, totalLines, truncated, startLine, lineCut } = output;
+  const { content, totalLines, truncated, startLine, lineCut, notUtf8 } =
+    output;
   if (startLine === undefined) {
     return truncated
       ? `${content}\n\n(Part of a file of ${totalLines} lines.)`
@@ -68,7 +69,11 @@ export function describeRead(output: ReadFileOutput): string {
   }
   const lines = content.split("\n");
   const last = startLine + lines.length - 1;
-  const text = numberLines(lines, startLine);
+  const text =
+    numberLines(lines, startLine) +
+    (notUtf8 === true
+      ? "\n\n(This file isn't UTF-8: � stands for what can't be shown. The file tools can't change it; use bash, in its own encoding.)"
+      : "");
   if (!truncated) {
     return text;
   }
@@ -83,9 +88,12 @@ export function describeGrep({
   truncated,
   omitted,
   skipped,
+  unreadable,
 }: GrepOutput): string {
-  const notSearched =
-    skipped === undefined ? [] : [`(${describeSkipped(skipped)})`];
+  const notSearched = [
+    ...(skipped === undefined ? [] : [`(${describeSkipped(skipped)})`]),
+    ...describeUnreadable(unreadable),
+  ];
   if (matches.length === 0) {
     return ["No matches.", ...notSearched].join("\n\n");
   }
@@ -101,9 +109,19 @@ export function describeGrep({
   return [...parts, ...notSearched].join("\n\n");
 }
 
-function describeSkipped({ files, fileCount }: SkippedFiles): string {
+function describeUnreadable(files: SkippedFiles | undefined): string[] {
+  return files === undefined
+    ? []
+    : [`(Can't be read: ${named(files)}. The rest was searched.)`];
+}
+
+function named({ files, fileCount }: SkippedFiles): string {
   const others = fileCount - files.length;
-  return `Not searched: ${files.join(", ")}${others > 0 ? ` and ${others} more` : ""}. They may hold secrets, or the user's rules keep them back. If you need one, read it with read_file, which asks the user. Don't read it another way.`;
+  return `${files.join(", ")}${others > 0 ? ` and ${others} more` : ""}`;
+}
+
+function describeSkipped(files: SkippedFiles): string {
+  return `Not searched: ${named(files)}. They may hold secrets, or the user's rules keep them back. If you need one, read it with read_file, which asks the user. Don't read it another way.`;
 }
 
 function describeOmitted(omitted: GrepOutput["omitted"]): string {

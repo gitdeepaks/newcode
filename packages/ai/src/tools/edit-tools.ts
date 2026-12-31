@@ -1,4 +1,4 @@
-import { readFile as fsReadFile, lstat, mkdir, unlink } from "node:fs/promises";
+import { mkdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import { applyEdits, type Edit, type EditError } from "../edits/edit-engine";
@@ -23,6 +23,11 @@ import type {
   MultiEditInput,
   PatchedFile,
 } from "./specs";
+import {
+  readText,
+  readTextToChange,
+  readTextToChangeOrNull,
+} from "./text-files";
 
 // edit_file and multi_edit -----------------------------------------------------
 
@@ -51,7 +56,7 @@ async function editInPlace(
 ): Promise<EditFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, file);
   return changeFile(abs, async (realPath) => {
-    const original = await fsReadFile(realPath, "utf8");
+    const original = await readTextToChange(realPath, file);
     assertSeen(reads, [{ realPath, content: original, file }]);
     const applied = applyEdits(
       original,
@@ -145,7 +150,7 @@ export async function applyPatch(
     switch (operation.kind) {
       case "add": {
         const { abs } = plan(operation.path, null, operation.content);
-        if ((await readIfFile(abs)) !== null) {
+        if (await exists(abs)) {
           throw new Error(
             `${operation.path} already exists: update it with *** Update File instead. Nothing was changed.`,
           );
@@ -164,7 +169,7 @@ export async function applyPatch(
       }
       case "delete": {
         const abs = resolveWithinWorkspace(workspaceRoot, operation.path);
-        const before = await mustRead(abs, operation.path);
+        const before = await mustReadAny(abs, operation.path);
         plan(operation.path, before, null);
         files.push({
           path: displayPath(workspaceRoot, abs),
@@ -195,7 +200,7 @@ export async function applyPatch(
         }
         plan(operation.path, before, null);
         const { abs: to } = plan(operation.moveTo, null, applied.value);
-        if ((await readIfFile(to)) !== null) {
+        if (await exists(to)) {
           throw new Error(
             `${operation.moveTo} already exists, so ${operation.path} can't move there. Nothing was changed.`,
           );
@@ -234,7 +239,7 @@ async function filesToChange(
     const abs = resolveWithinWorkspace(workspaceRoot, file);
     files.push({
       realPath: realPathOf(abs),
-      content: await mustRead(abs, file),
+      content: await (kind === "delete" ? mustReadAny : mustRead)(abs, file),
       file,
     });
   }
@@ -253,7 +258,11 @@ async function commit(
     await mkdir(path.dirname(abs), { recursive: true });
   }
   await changeFile(abs, async (target) => {
-    if ((await readIfFile(target)) !== before) {
+    const now =
+      after === null
+        ? await mustReadAny(target, shown)
+        : await readTextToChangeOrNull(target, shown);
+    if (now !== before) {
       throw new Error(
         `${shown} changed while the patch was applied, so the patch stopped there: the files before it in the patch were changed. Read ${shown} again.`,
       );
@@ -301,25 +310,30 @@ function lineNumbersMessage(what: string): string {
   return `${what} starts with the line numbers of read_file, which aren't part of a file. Send it without them. If the file should have such numbers, write them with bash. Nothing was changed.`;
 }
 
+/** The text of a file that the patch changes. */
 async function mustRead(abs: string, file: string): Promise<string> {
-  const content = await readIfFile(abs);
+  const content = await readTextToChangeOrNull(abs, file);
   if (content === null) {
     throw new Error(`${file} doesn't exist. Nothing was changed.`);
   }
   return content;
 }
 
-/** The file's text, or null if there is no file there. */
-async function readIfFile(abs: string): Promise<string | null> {
+/** Of one that it deletes, whatever is in it. */
+async function mustReadAny(abs: string, file: string): Promise<string> {
+  if (!(await exists(abs))) {
+    throw new Error(`${file} doesn't exist. Nothing was changed.`);
+  }
+  return (await readText(abs, file)).text;
+}
+
+async function exists(abs: string): Promise<boolean> {
   try {
-    const target = await lstat(abs);
-    if (target.isDirectory()) {
-      throw new Error(`${abs} is a directory`);
-    }
-    return await fsReadFile(abs, "utf8");
+    await stat(abs);
+    return true;
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return null;
+      return false;
     }
     throw error;
   }

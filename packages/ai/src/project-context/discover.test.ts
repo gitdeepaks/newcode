@@ -153,6 +153,19 @@ describe("discoverProjectContext instructions", () => {
     ]);
   });
 
+  test("a pipe or a binary file with that name doesn't stop the start", async () => {
+    await gitInit(repo);
+    Bun.spawnSync(["mkfifo", join(repo, "AGENTS.md")]);
+    await mkdir(join(repo, "app"));
+    await writeFile(join(repo, "app/AGENTS.md"), Buffer.from([1, 0, 2]));
+
+    const context = await discoverProjectContext({
+      workspaceRoot: join(repo, "app"),
+      homeDir: home,
+    });
+    expect(context.instructions).toEqual([]);
+  }, 3_000);
+
   test("skips user files when homeDir is null, and empty files always", async () => {
     await put(join(home, ".claude/CLAUDE.md"), "claude user rules");
     await put(join(repo, "AGENTS.md"), "  \n");
