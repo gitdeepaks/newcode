@@ -16,6 +16,21 @@ function streamOf(chunks: Chunk[]): ReadableStream<Chunk> {
   });
 }
 
+/** Sends the chunks, then breaks, as with a connection that is lost. */
+function breakingAfter(chunks: Chunk[]): ReadableStream<Chunk> {
+  const left = [...chunks];
+  return new ReadableStream({
+    pull(controller) {
+      const chunk = left.shift();
+      if (chunk === undefined) {
+        controller.error(new Error("lost"));
+      } else {
+        controller.enqueue(chunk);
+      }
+    },
+  });
+}
+
 async function readAll(stream: ReadableStream<Chunk>): Promise<Chunk[]> {
   const chunks: Chunk[] = [];
   for await (const chunk of stream) {
@@ -32,6 +47,7 @@ describe("openChatStream", () => {
         { type: "error", errorText: '{"kind":"overloaded","message":"x"}' },
         { type: "finish" },
       ]),
+      String,
     );
 
     expect(opened).toEqual({
@@ -50,12 +66,36 @@ describe("openChatStream", () => {
       { type: "finish" },
     ];
 
-    const opened = await openChatStream(streamOf(chunks));
+    const opened = await openChatStream(streamOf(chunks), String);
 
     expect(opened.ok).toBe(true);
     if (opened.ok) {
       expect(await readAll(opened.stream)).toEqual(chunks);
     }
+  });
+
+  test("a stream that breaks after content ends with an error chunk", async () => {
+    const chunks: Chunk[] = [
+      { type: "start" },
+      { type: "text-start", id: "t1" },
+      { type: "text-delta", id: "t1", delta: "Hello" },
+    ];
+
+    const opened = await openChatStream(breakingAfter(chunks), String);
+
+    expect(opened.ok).toBe(true);
+    if (opened.ok) {
+      expect(await readAll(opened.stream)).toEqual([
+        ...chunks,
+        { type: "error", errorText: "Error: lost" },
+      ]);
+    }
+  });
+
+  test("one that breaks before any content is reported", async () => {
+    expect(
+      await openChatStream(breakingAfter([{ type: "start" }]), String),
+    ).toEqual({ ok: false, errorText: "Error: lost" });
   });
 });
 

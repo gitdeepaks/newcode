@@ -301,7 +301,7 @@ export const work: Scenario[] = [
       });
       const window = await lab.newcode();
       await window.say("go [[cut]]");
-      await window.waitFor("The reply was cut off", 30);
+      await window.waitFor("The model provider stopped", 30);
       await window.waitFor("A part of");
       await window.say("and now?");
       await window.waitFor("Echo: and now?");

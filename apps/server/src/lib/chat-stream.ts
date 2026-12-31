@@ -17,11 +17,16 @@ export type OpenedChatStream =
  * the route can answer with a typed JSON error and a real HTTP status
  * instead of a 200 stream. Otherwise the returned stream replays what was
  * read, then the rest.
+ *
+ * The AI SDK makes a chunk of an error that the provider sends. A connection
+ * that breaks breaks the stream instead, and the CLI would take that for the
+ * server's own. `toErrorText` gives the text for the chunk that ends it.
  */
 export async function openChatStream(
   stream: ReadableStream<CodingAgentChunk>,
+  toErrorText: (error: unknown) => string,
 ): Promise<OpenedChatStream> {
-  const reader = stream.getReader();
+  const reader = readerWithErrors(stream, toErrorText);
   const buffered: CodingAgentChunk[] = [];
   for (;;) {
     const next = await reader.read();
@@ -111,6 +116,40 @@ export function chatErrorStatus(error: ChatError) {
     case "unknown":
       return 500;
   }
+}
+
+type ChunkReader = {
+  read: () => Promise<
+    { done: false; value: CodingAgentChunk } | { done: true; value?: undefined }
+  >;
+  cancel: (reason: unknown) => Promise<void>;
+};
+
+/** Reads `stream`; one that breaks gives an error chunk, then ends. */
+function readerWithErrors(
+  stream: ReadableStream<CodingAgentChunk>,
+  toErrorText: (error: unknown) => string,
+): ChunkReader {
+  const reader = stream.getReader();
+  let isBroken = false;
+  return {
+    async read() {
+      if (isBroken) {
+        return { done: true };
+      }
+      try {
+        const { done, value } = await reader.read();
+        return done ? { done } : { done, value };
+      } catch (error) {
+        isBroken = true;
+        return {
+          done: false,
+          value: { type: "error", errorText: toErrorText(error) },
+        };
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  };
 }
 
 async function drain(read: () => Promise<{ done: boolean }>) {
