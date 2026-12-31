@@ -1,10 +1,12 @@
-import { readdirSync } from "node:fs";
-import { join, relative } from "node:path";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { FileMentionOption } from "../components/file-mention-popover";
 import { agentFiles } from "../lib/definition-files";
 import { TRUST_MARKS } from "../lib/trusted-files";
-import { workspaceRoot } from "../lib/workspace-root";
+import {
+  findFiles,
+  type WorkspaceFile,
+  workspaceFiles,
+} from "../lib/workspace-files";
 import { useLatestState } from "./use-latest-state";
 
 type MentionMatch = {
@@ -14,14 +16,7 @@ type MentionMatch = {
   query: string;
 };
 
-const ignoredDirectoryNames = new Set([
-  ".git",
-  ".turbo",
-  "dist",
-  "node_modules",
-]);
-
-const maxMentionOptions = 2_000;
+const MAX_FILE_OPTIONS = 100;
 
 type MenuState = {
   prompt: string;
@@ -35,16 +30,14 @@ const EMPTY: MenuState = { prompt: "", activeIndex: 0, closedFor: null };
 export function useFileMentionMenu() {
   const [state, setState, latestRef] = useLatestState(EMPTY);
   const { items } = agentFiles.use();
-  const files = useMemo(() => getWorkspaceFileOptions(), []);
-  const allOptions = useMemo(
-    () => [...subagentOptions(items), ...files],
-    [items, files],
-  );
+  const agents = useMemo(() => subagentOptions(items), [items]);
+  const files = workspaceFiles.use();
+  useEffect(() => workspaceFiles.refresh(), []);
   const menuOf = ({ prompt, closedFor }: MenuState) => {
     const match = getActiveMentionMatch(prompt);
     const options =
       match && match.ordinal !== closedFor
-        ? filterOptions(allOptions, match.query)
+        ? optionsFor(agents, files, match.query)
         : [];
     return { match, options, isOpen: options.length > 0 };
   };
@@ -84,6 +77,13 @@ export function useFileMentionMenu() {
       return;
     }
     const ordinal = getActiveMentionMatch(prompt)?.ordinal;
+    if (
+      ordinal !== undefined &&
+      ordinal !== getActiveMentionMatch(latest.prompt)?.ordinal
+    ) {
+      // The agent, or the user elsewhere, may have made some since.
+      workspaceFiles.refresh();
+    }
     setState({
       prompt,
       activeIndex: 0,
@@ -139,64 +139,17 @@ function subagentOptions(
     }));
 }
 
-function getWorkspaceFileOptions() {
-  const options: FileMentionOption[] = [];
-
-  collectWorkspaceFileOptions(workspaceRoot, options);
-
-  return options.sort((first, second) => {
-    if (first.type !== second.type) {
-      return first.type === "directory" ? -1 : 1;
-    }
-
-    return first.path.localeCompare(second.path);
-  });
-}
-
-function collectWorkspaceFileOptions(
-  directory: string,
-  options: FileMentionOption[],
-) {
-  if (options.length >= maxMentionOptions) {
-    return;
-  }
-
-  const entries = readdirSync(directory, { withFileTypes: true });
-
-  for (const entry of entries) {
-    if (options.length >= maxMentionOptions) {
-      return;
-    }
-
-    if (entry.isDirectory() && ignoredDirectoryNames.has(entry.name)) {
-      continue;
-    }
-
-    const absolutePath = join(directory, entry.name);
-    const relativePath = relative(workspaceRoot, absolutePath);
-
-    if (entry.isDirectory()) {
-      options.push({ path: `${relativePath}/`, type: "directory" });
-      collectWorkspaceFileOptions(absolutePath, options);
-      continue;
-    }
-
-    if (entry.isFile()) {
-      options.push({ path: relativePath, type: "file" });
-    }
-  }
-}
-
-function filterOptions(options: readonly FileMentionOption[], query: string) {
-  const normalizedQuery = query.toLowerCase();
-
-  if (!normalizedQuery) {
-    return options;
-  }
-
-  return options.filter((option) =>
-    option.path.toLowerCase().includes(normalizedQuery),
-  );
+/** Agents first, and no more than anyone would go through. */
+function optionsFor(
+  agents: readonly FileMentionOption[],
+  files: readonly WorkspaceFile[],
+  query: string,
+): FileMentionOption[] {
+  const wanted = query.toLowerCase();
+  return [
+    ...agents.filter(({ path }) => path.toLowerCase().includes(wanted)),
+    ...findFiles(files, query, MAX_FILE_OPTIONS),
+  ];
 }
 
 function getActiveMentionMatch(prompt: string): MentionMatch | undefined {
