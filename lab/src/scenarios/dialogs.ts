@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { brightness } from "../colours";
 import type { Scenario } from "../scenario";
 import type { Scripts } from "../script";
+import type { Terminal } from "../terminal";
 
 const REMOVES: Scripts = {
   rm: [
@@ -9,7 +11,54 @@ const REMOVES: Scripts = {
   ],
 };
 
+const DIALOGS = [
+  ["/usage", "Credits remaining"],
+  ["/model", "Select model"],
+  ["/theme", "Search themes"],
+  ["/sessions", "Sessions"],
+  ["/permissions", "Permissions"],
+] as const;
+
+/** What is behind the dialog is dark, and so is the dialog. */
+async function assertDark(window: Terminal, where: string) {
+  const cells = await window.backgrounds();
+  const middle = Math.floor(cells.length / 2);
+  for (const [name, cell] of [
+    ["the top left corner", cells[0]?.[0]],
+    ["the left edge", cells[middle]?.[0]],
+    ["the middle", cells[middle]?.[50]],
+  ] as const) {
+    assert.ok(cell, `${where}: ${name} has no colour of its own`);
+    assert.ok(brightness(cell) < 60, `${where}: ${name} is ${cell}`);
+  }
+}
+
 export const dialogs: Scenario[] = [
+  ...(["truecolor", "256 colours"] as const).map(
+    (colours): Scenario => ({
+      name: `what is behind a dialog is dark, in ${colours}`,
+      async run(lab) {
+        const env =
+          colours === "truecolor"
+            ? {}
+            : { TERM: "xterm-256color", COLORTERM: "" };
+        const window = await lab.newcode({ env, width: 100, height: 30 });
+        for (const [command, shows] of DIALOGS) {
+          await window.say(command);
+          await window.waitFor(shows);
+          await assertDark(window, `${command} on the home screen`);
+          await window.keys("Escape");
+          await window.waitUntilGone(shows);
+        }
+        await window.say("Hello");
+        await window.waitFor("Add a test for it");
+        await window.keys("C-u");
+        await window.say("/usage");
+        await window.waitFor("Credits remaining");
+        await assertDark(window, "/usage in a chat");
+      },
+    }),
+  ),
   {
     name: "a command that deletes: Enter alone allows nothing, Esc is no",
     async run(lab) {
