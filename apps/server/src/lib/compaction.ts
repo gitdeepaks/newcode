@@ -1,6 +1,7 @@
 import {
   MessageRole,
   type Mode,
+  type Prisma,
   prisma,
   SessionEventKind,
   toJsonPayload,
@@ -9,9 +10,11 @@ import { generateId, type ModelMessage } from "ai";
 import type {
   ChatError,
   CodingModelConfig,
+  CodingModelId,
   HistoryAnchor,
   ModelCost,
   Mode as NewcodeMode,
+  TokenUsage,
 } from "newcode-ai";
 import {
   type CodingAgentUIMessage,
@@ -89,7 +92,13 @@ export type StoreCompactionResult =
       cost: ModelCost;
     }
   | { ok: false; reason: "nothing_to_compact" }
-  | { ok: false; reason: "failed"; error: ChatError };
+  | {
+      ok: false;
+      reason: "failed";
+      error: ChatError;
+      /** The same for one that can't be used; null if none was written. */
+      cost: ModelCost | null;
+    };
 
 /**
  * Summarizes a session's older history and stores the result. For a
@@ -123,6 +132,12 @@ export async function compactStoredSession({
     if (result.reason === "nothing_to_compact") {
       return result;
     }
+    const { cost } = result;
+    if (cost !== null) {
+      await prisma.$transaction((db) =>
+        recordCompaction(db, session.id, paidBy, cost),
+      );
+    }
     const error = toChatError(result.error);
     if (!abortSignal.aborted) {
       await prisma.sessionEvent.create({
@@ -137,7 +152,15 @@ export async function compactStoredSession({
         },
       });
     }
-    return { ok: false, reason: "failed", error };
+    return {
+      ok: false,
+      reason: "failed",
+      error,
+      cost:
+        cost === null
+          ? null
+          : { modelId: cost.modelId, costUsd: cost.usage.costUsd },
+    };
   }
 
   const keepFrom = history.anchors[result.compaction.keepFrom];
@@ -166,17 +189,7 @@ export async function compactStoredSession({
   };
   await prisma.$transaction(async (db) => {
     // First, also for the order of locks: see `recordChildUsage`.
-    if (paidBy === null) {
-      await recordSideUsage(db, session.id, "compaction", result);
-    } else {
-      await recordChildUsage(
-        db,
-        { sessionId: session.id, parentTurnId: paidBy.turnId },
-        "compaction",
-        result.modelId,
-        [{ usage: result.usage, estimated: false }],
-      );
-    }
+    await recordCompaction(db, session.id, paidBy, result);
     // A session deleted meanwhile still pays for its summary, but keeps none.
     if (!(await lockIfLive(db, session.id))) {
       return;
@@ -199,6 +212,26 @@ export async function compactStoredSession({
     message,
     cost,
   };
+}
+
+/** What a summary cost, also one that can't be used. */
+async function recordCompaction(
+  db: Prisma.TransactionClient,
+  sessionId: string,
+  paidBy: { turnId: string } | null,
+  { modelId, usage }: { modelId: CodingModelId; usage: TokenUsage },
+): Promise<void> {
+  if (paidBy === null) {
+    await recordSideUsage(db, sessionId, "compaction", { modelId, usage });
+    return;
+  }
+  await recordChildUsage(
+    db,
+    { sessionId, parentTurnId: paidBy.turnId },
+    "compaction",
+    modelId,
+    [{ usage, estimated: false }],
+  );
 }
 
 /**

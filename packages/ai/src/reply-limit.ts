@@ -1,4 +1,4 @@
-import { creditsForUsage, USD_PER_CREDIT } from "./credits";
+import { exactCredits, USD_PER_CREDIT } from "./credits";
 import type { CodingModelConfig } from "./models";
 import { usageCostUsd } from "./usage";
 
@@ -23,12 +23,17 @@ type Call = {
 };
 
 /** Credits that cover a call with a reply of up to `replyTokens`. */
-export function creditsForCall({
+export function creditsForCall(call: Call & { replyTokens: number }): number {
+  return Math.ceil(exactCreditsForCall(call));
+}
+
+/** The same before rounding up, as a turn's calls are charged together. */
+export function exactCreditsForCall({
   model,
   contextTokens,
   replyTokens,
 }: Call & { replyTokens: number }): number {
-  return creditsForUsage([
+  return exactCredits([
     {
       modelId: model.id,
       costUsd: callCostUsd({ model, contextTokens }, replyTokens),

@@ -1,7 +1,9 @@
 import {
   generateText,
   type LanguageModel,
+  type LanguageModelUsage,
   type ModelMessage,
+  NoObjectGeneratedError,
   Output,
 } from "ai";
 import { z } from "zod";
@@ -81,7 +83,13 @@ export type CompactionResult =
       usage: TokenUsage;
     }
   | { ok: false; reason: "nothing_to_compact" }
-  | { ok: false; reason: "failed"; error: unknown };
+  | {
+      ok: false;
+      reason: "failed";
+      error: unknown;
+      /** What the summary cost that can't be used; null if there was none. */
+      cost: { modelId: CodingModelId; usage: TokenUsage } | null;
+    };
 
 /** The cheap model that summarizes a session. */
 export function compactionModel(
@@ -132,6 +140,7 @@ export async function compactSession({
   }
 
   const summarizer = compactionModel(model);
+  let used: LanguageModelUsage | undefined;
   try {
     const result = await generateText({
       model:
@@ -156,6 +165,8 @@ export async function compactSession({
       },
       ...(abortSignal === undefined ? {} : { abortSignal }),
     });
+    // Before `output`, which throws for a summary that was cut off.
+    used = result.usage;
     return {
       ok: true,
       compaction: { summary: formatSummary(result.output), keepFrom },
@@ -163,7 +174,18 @@ export async function compactSession({
       usage: toTokenUsage(result.usage, summarizer),
     };
   } catch (error) {
-    return { ok: false, reason: "failed", error };
+    if (NoObjectGeneratedError.isInstance(error)) {
+      used ??= error.usage;
+    }
+    return {
+      ok: false,
+      reason: "failed",
+      error,
+      cost:
+        used === undefined
+          ? null
+          : { modelId: summarizer.id, usage: toTokenUsage(used, summarizer) },
+    };
   }
 }
 
