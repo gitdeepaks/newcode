@@ -79,7 +79,12 @@ import {
   compactStoredSession,
   loadSessionHistory,
 } from "../lib/compaction";
-import { liveSession, ownSession, writeIfLive } from "../lib/live-session";
+import {
+  forgetRefusedMessage,
+  liveSession,
+  ownSession,
+  writeIfLive,
+} from "../lib/live-session";
 import { toDbMode } from "../lib/mode-mapping";
 import { reportedContextTokens } from "../lib/stored-compaction";
 import { createUsageMeter } from "../lib/usage-meter";
@@ -513,6 +518,12 @@ export const chatRoutes = new Hono<AuthVariables>()
       // with a real status; later failures stay in the stream.
       const opened = await openChatStream(stream);
       if (!opened.ok) {
+        // The CLI takes the message out of its chat and gives the text back.
+        // Kept here, it would be in the next request once the session is
+        // opened again.
+        if (child === null && validation.data.at(-1)?.id === turnId) {
+          await forgetRefusedMessage(session.id, turnId);
+        }
         const chatError = parseChatError(opened.errorText) ?? {
           kind: "unknown",
           message: opened.errorText,

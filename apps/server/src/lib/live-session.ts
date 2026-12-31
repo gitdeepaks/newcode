@@ -50,6 +50,21 @@ export function writeIfLive<T>(
 }
 
 /**
+ * Takes a user message out of the history that the model refused before any
+ * reply. One whose turn has begun stays: it was answered, and is paid for.
+ */
+export async function forgetRefusedMessage(
+  sessionId: string,
+  messageId: string,
+): Promise<void> {
+  await writeIfLive(sessionId, async (db) => {
+    if ((await db.turn.count({ where: { id: messageId } })) === 0) {
+      await db.message.deleteMany({ where: { id: messageId, sessionId } });
+    }
+  });
+}
+
+/**
  * Deletes a session for its user: its messages and title go, and it is found
  * no more. Its turns and usage stay, as what they cost is the user's to pay:
  * its open turns are charged now, and any Polar misses, with the user's next
