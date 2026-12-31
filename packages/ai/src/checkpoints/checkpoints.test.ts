@@ -1295,3 +1295,17 @@ describe("diff", () => {
     expect(await agent.diff({ messageId: "unknown" })).toBeNull();
   });
 });
+
+test("a project folder that is deleted meanwhile costs only its record", async () => {
+  const checkpoints = openAgent();
+  await rm(root, { recursive: true });
+  // Nothing may fail beside this: an error that nobody catches ends the test.
+  checkpoints.beginTurn("Go");
+  const result = await checkpoints.record("bash", { command: "ls" }, () =>
+    Promise.resolve("ran"),
+  );
+  await Bun.sleep(100);
+
+  expect(result).toBe("ran");
+  expect(notices).toContain("snapshot-failed");
+});

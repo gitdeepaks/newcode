@@ -1061,6 +1061,20 @@ describe("the calls of one step", () => {
     sessionId: "child",
   });
 
+  test("a call in a project that is gone is answered, or the turn would wait for ever", async () => {
+    await rm(workspace, { recursive: true });
+    const [answer, ...others] = await runStep(
+      [{ id: "1", tool: "read_file", input: { path: "a.txt" } }],
+      { runTask: () => Promise.reject(new Error("no task was called")) },
+    );
+
+    expect(answer).toEqual({
+      id: "1",
+      result: expect.stringContaining("no such file or directory"),
+    });
+    expect(others).toEqual([]);
+  });
+
   test("explores overlap, and an edit after them waits for both", async () => {
     let running = 0;
     let most = 0;

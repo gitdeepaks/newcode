@@ -144,8 +144,6 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
   watchCall?: (toolCallId: string) => ToolCallWatch & { done(): void };
   getAddToolOutput: () => ChatAddToolOutputFunction<UI_MESSAGE>;
 }): ChatOnToolCallCallback<UI_MESSAGE> {
-  const runTool = createGuardedRunTool(options);
-
   return async function onToolCall({ toolCall }) {
     // Required for type narrowing per AI SDK docs — without this,
     // toolCall.toolName widens to string and addToolOutput rejects it.
@@ -160,6 +158,9 @@ export function createOnToolCall<UI_MESSAGE extends UIMessage>({
           if (watch?.signal?.aborted === true) {
             throw new Error(STOPPED_BEFORE_RUN);
           }
+          // In here, as it fails if the project is gone: a call without an
+          // answer leaves the turn waiting for ever.
+          const runTool = createGuardedRunTool(options);
           return runTool(toolName, input, { ...watch, toolCallId });
         });
         // No await — avoids potential deadlocks per AI SDK guidance.
