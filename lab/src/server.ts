@@ -202,4 +202,5 @@ const server = Bun.serve({
   fetch: lab.fetch,
 });
 process.env.APP_URL = server.url.href;
+process.env.NODE_ENV = "development";
 console.log(JSON.stringify({ port: server.port }));

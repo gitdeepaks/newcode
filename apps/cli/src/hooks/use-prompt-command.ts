@@ -121,7 +121,8 @@ export function usePromptCommand(sessionId: string | null = null) {
   async function upgrade() {
     const checkout = await load(
       (options) => client.payments.checkout.$post({ json: {} }, options),
-      async (res) => (res.ok ? (await res.json()).url : null),
+      async (res) => (res.status === 200 ? (await res.json()).url : null),
+      { 500: "the server can't take payments right now. You paid nothing." },
     );
     if (!checkout.ok) {
       toast.error("Could not start checkout", {

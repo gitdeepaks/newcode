@@ -183,6 +183,7 @@ test("a checkout is for the one product, and comes back to newcode", async () =>
     await service().createCreditCheckout({
       externalCustomerId: "user_asha",
       successUrl: "https://newcode.example.invalid/success",
+      cancelUrl: "https://newcode.example.invalid/cancel",
     }),
   ).toEqual({
     id: "checkout_1",
@@ -192,6 +193,7 @@ test("a checkout is for the one product, and comes back to newcode", async () =>
     products: ["product_credits"],
     external_customer_id: "user_asha",
     success_url: "https://newcode.example.invalid/success",
+    return_url: "https://newcode.example.invalid/cancel",
   });
 });
 

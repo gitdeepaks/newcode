@@ -41,6 +41,10 @@ export const commands: Scenario[] = [
       }
       await window.say("/upgrade");
       await window.waitFor("Checkout opened");
+      await lab.fail({ match: "POST /payments/checkout", status: 500 });
+      await window.say("/upgrade");
+      const screen = await window.waitFor("Could not start checkout");
+      assert.match(screen, /You[\s│]+paid[\s│]+nothing/);
     },
   },
   {
