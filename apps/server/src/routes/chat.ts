@@ -5,6 +5,7 @@ import {
   prisma,
   SessionEventKind,
   toJsonPayload,
+  withStorableText,
 } from "@newcode/db";
 import {
   consumeStream,
@@ -128,7 +129,7 @@ export const chatRoutes = new Hono<AuthVariables>()
     async (c) => {
       const { sessionId } = c.req.valid("param");
       const { messages, projectContext, runsChecks, runsSubagents, ...asked } =
-        c.req.valid("json");
+        withStorableText(c.req.valid("json"));
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
@@ -570,7 +571,7 @@ export const chatRoutes = new Hono<AuthVariables>()
     zValidator("json", placeholderRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages } = c.req.valid("json");
+      const { messages } = withStorableText(c.req.valid("json"));
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
@@ -641,7 +642,7 @@ export const chatRoutes = new Hono<AuthVariables>()
     zValidator("json", compactRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages, mode, modelId } = c.req.valid("json");
+      const { messages, mode, modelId } = withStorableText(c.req.valid("json"));
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({

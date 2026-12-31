@@ -1497,3 +1497,35 @@ test("a provider that breaks off is told as that, not as a broken server", async
   ]);
   expect(lines.join("")).toContain("A part of the answer");
 });
+
+test("a NUL and half an emoji in a tool's result: the turn is saved and goes on", async () => {
+  const half = "😀".slice(0, 1);
+  const step = {
+    type: "tool-bash",
+    toolCallId: "call_1",
+    state: "output-available",
+    input: { command: "find . -print0" },
+    output: {
+      stdout: `./a.ts\0./b.ts\0${half}`,
+      stderr: "",
+      exitCode: 0,
+      truncated: false,
+      timedOut: false,
+    },
+  };
+  replies = [says(1_000, 10)];
+
+  const res = await chat([
+    user("u1", `Look: ${half}`),
+    { id: "a1", role: "assistant", parts: [{ type: "step-start" }, step] },
+  ]);
+  expect(await res.text()).not.toContain('"type":"error"');
+
+  expect(JSON.stringify(await storedReply("a1"))).toContain(
+    "./a.ts\uFFFD./b.ts\uFFFD\uFFFD",
+  );
+  expect(await prisma.usageRecord.count()).toBe(1);
+  // Providers refuse a request with half a character in it.
+  expect(lastRequest.messages).not.toMatch(/\\u0000|\\ud[89a-f]/i);
+  expect(lastRequest.messages).toContain("./a.ts\uFFFD./b.ts");
+});
