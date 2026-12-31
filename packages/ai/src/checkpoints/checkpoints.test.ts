@@ -1309,3 +1309,37 @@ test("a project folder that is deleted meanwhile costs only its record", async (
   expect(result).toBe("ran");
   expect(notices).toContain("snapshot-failed");
 });
+
+describe("a file that the system refuses to look at", () => {
+  test("a name that is too long doesn't cost the turn its undo", async () => {
+    const agent = openAgent();
+    agent.beginTurn("Go");
+    await agent.write("a.ts", "new");
+    const tooLong = `${"x".repeat(300)}.ts`;
+    await expect(agent.write(tooLong, "x")).rejects.toThrow("ENAMETOOLONG");
+    await agent.write("b.ts", "new");
+
+    await agent.undo();
+
+    expect(await readdir(root)).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  test("a folder that can't be entered doesn't cost the turn its undo", async () => {
+    await put("closed/in.ts", "old");
+    const agent = openAgent();
+    agent.beginTurn("Go");
+    await agent.write("a.ts", "new");
+    await chmod(inRoot("closed"), 0o000);
+    try {
+      await expect(agent.remove("closed/in.ts")).rejects.toThrow();
+      await agent.write("b.ts", "new");
+      await agent.undo();
+    } finally {
+      await chmod(inRoot("closed"), 0o700);
+    }
+
+    expect(await readdir(root)).toEqual(["closed"]);
+    expect(await readFile(inRoot("closed/in.ts"), "utf8")).toBe("old");
+  });
+});
