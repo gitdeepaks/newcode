@@ -60,7 +60,7 @@ export class Lab {
     for (const folder of [home, join(dir, "project"), join(dir, "tmp")]) {
       await mkdir(folder, { recursive: true });
     }
-    const signIn = startSignIn(run.certificate);
+    const signIn = startSignIn(run.certificate, freePort());
     const ports = {
       server: freePort(),
       signIn: signIn.port,
@@ -382,7 +382,13 @@ function toolResultsIn(messages: string): string[] {
   );
 }
 
-/** One that nothing listens on right now. */
+/** Given out in this run. Each counts once, also between scenarios. */
+const givenPorts = new Set<number>();
+
+/**
+ * One that nothing listens on right now, and that no other part of the lab was
+ * given: `localhost` can be two addresses, and a port free on just one.
+ */
 function freePort(): number {
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -394,5 +400,9 @@ function freePort(): number {
   if (port === undefined) {
     throw new Error("no free port");
   }
+  if (givenPorts.has(port)) {
+    return freePort();
+  }
+  givenPorts.add(port);
   return port;
 }

@@ -18,7 +18,10 @@ const LIFETIME_S = 86_400;
  * Stands in for the pages and the endpoints of the sign-in provider. A
  * refresh token counts once, as a careful provider has it.
  */
-export function startSignIn(certificate: { key: string; cert: string }) {
+export function startSignIn(
+  certificate: { key: string; cert: string },
+  port: number,
+) {
   let mode: SignInMode = "ok";
   let renewalDelayMs = 0;
   let nonce = "";
@@ -29,7 +32,7 @@ export function startSignIn(certificate: { key: string; cert: string }) {
 
   const server = Bun.serve({
     hostname: "localhost",
-    port: 0,
+    port,
     tls: {
       key: Bun.file(certificate.key),
       cert: Bun.file(certificate.cert),
@@ -54,7 +57,7 @@ export function startSignIn(certificate: { key: string; cert: string }) {
       }
     },
   });
-  const issuer = `https://localhost:${server.port}`;
+  const issuer = `https://localhost:${port}`;
 
   function authorize({ searchParams }: URL): Response {
     nonce = searchParams.get("nonce") ?? "";
@@ -112,7 +115,7 @@ export function startSignIn(certificate: { key: string; cert: string }) {
   }
 
   return {
-    port: server.port ?? 0,
+    port,
     renewals,
     set(next: { mode?: SignInMode; renewalDelayMs?: number }) {
       mode = next.mode ?? mode;
