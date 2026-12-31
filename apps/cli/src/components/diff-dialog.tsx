@@ -76,7 +76,8 @@ export function DiffDialog({ diff }: { diff: TurnDiff }) {
   );
 }
 
-const SCROLL_KEYS: Partial<Record<string, number>> = {
+/** How many rows each key moves what a dialog shows. */
+export const SCROLL_KEYS: Partial<Record<string, number>> = {
   up: -1,
   down: 1,
   pageup: -PAGE_ROWS,

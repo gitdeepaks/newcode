@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { Scenario } from "../scenario";
+import { IDLE, type Scenario } from "../scenario";
 
 export const failures: Scenario[] = [
   {
@@ -21,6 +21,8 @@ export const failures: Scenario[] = [
       const window = await lab.newcode();
       await window.say("remember me");
       await window.waitFor("Echo: remember me");
+      // Until then, Esc stops the turn instead of leaving the session.
+      await window.waitFor(IDLE);
       await window.keys("Escape");
       await window.waitFor("Press Enter to open chat");
       await window.say("/sessions");
@@ -38,6 +40,8 @@ export const failures: Scenario[] = [
       const window = await lab.newcode();
       await window.say("remember me");
       await window.waitFor("Echo: remember me");
+      // Until then, Esc stops the turn instead of leaving the session.
+      await window.waitFor(IDLE);
       await window.keys("Escape");
       await window.waitFor("Press Enter to open chat");
       await window.say("/sessions");

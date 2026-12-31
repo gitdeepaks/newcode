@@ -48,6 +48,25 @@ export const commands: Scenario[] = [
     },
   },
   {
+    name: "/usage in a small window: each row can be read, and the account is named",
+    async run(lab) {
+      await lab.setLogin({
+        accessToken: "oat_1.0",
+        user: { sub: "user_lab", email: "asha@example.invalid" },
+      });
+      const window = await chat(lab, "hi", { width: 80, height: 24 });
+      await window.keys("Escape");
+      await window.waitFor("Press Enter to open chat");
+      await window.say("/usage");
+      const screen = await window.waitFor("Credits granted");
+      assert.match(screen, / Account: asha@example\.invalid *$/m);
+      assert.match(screen, / user_lab *$/m);
+      assert.match(screen, / Credits remaining: +99,999 *$/m);
+      assert.match(screen, / Claude Haiku 5\.5 +1 credit/);
+      assert.match(screen, /\/upgrade/);
+    },
+  },
+  {
     name: "/budget takes a number or off, and says what is wrong with the rest",
     async run(lab) {
       const window = await chat(lab);
