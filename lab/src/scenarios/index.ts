@@ -11,6 +11,7 @@ import { signIn } from "./sign-in";
 import { strange } from "./strange";
 import { stubborn } from "./stubborn";
 import { trouble } from "./trouble";
+import { undo } from "./undo";
 import { work } from "./work";
 
 export const scenarios: readonly Scenario[] = [
@@ -27,4 +28,5 @@ export const scenarios: readonly Scenario[] = [
   ...rough,
   ...strange,
   ...stubborn,
+  ...undo,
 ];
