@@ -437,7 +437,7 @@ Optional:
 | --- | --- |
 | `PORT` | Server port. Defaults to `3000`. |
 | `SERVER_URL` | CLI API base URL. Defaults to `http://localhost:3000`. |
-| `APP_URL` | Base URL used for Polar checkout success and cancel redirects. Defaults to `http://localhost:3000`. |
+| `APP_URL` | The server's public address, where the browser returns after a checkout. On Railway it defaults to the service's public domain, and with `bun run dev:server` to `http://localhost:3000`. Elsewhere it has to be set, or `/upgrade` fails. |
 | `XDG_CONFIG_HOME` | Where the CLI keeps its settings and sign-in, instead of `~/.config`. |
 | `XDG_DATA_HOME` | Where the CLI keeps the `/undo` snapshots, instead of `~/.local/share`. |
 
