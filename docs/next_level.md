@@ -319,7 +319,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-31 (`v0.9.1` is published; `v0.9.2` is prepared, not published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. All 14 bugs of the full test (`docs/testing/full-test-2026-12-31.md`) are fixed, and those that six more rounds of tests found (`docs/testing/`), except items 35 to 39 of the backlog. **Next: `v0.9.2`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
+**Status on 2026-12-31 (`v0.9.2` is published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. All 14 bugs of the full test (`docs/testing/full-test-2026-12-31.md`) are fixed, and those that six more rounds of tests found (`docs/testing/`), except items 35 to 39 of the backlog. **Next: `v0.9.3`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -340,7 +340,8 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    7. ✅ Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 in `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
    8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and released in `v0.9.1` (`docs/handoffs/day-12.5.md`).
    9. ✅ Bugs 1 to 5 of the full test: the prompt (#102, `bc891e6`), the installer (#103, `a49a622`) and opening a session (#104, `c017220`). Released in `v0.9.1`, with #105 (`docs/handoffs/fixes-v0.9.1.md`).
-   10. ✅ A dependable `v0.9.2`, before Day 13: bugs 6 to 14 and items 22, 23 and 34 of the backlog, a lab that runs the packaged CLI in a real terminal (`lab/README.md`), and six rounds of tests, the last two without a high or medium bug. PRs #108 to #155, prepared for `v0.9.2` (`docs/handoffs/fixes-v0.9.2.md`).
+   10. ✅ A dependable `v0.9.2`, before Day 13: bugs 6 to 14 and items 22, 23 and 34 of the backlog, a lab that runs the packaged CLI in a real terminal (`lab/README.md`), and six rounds of tests, the last two without a high or medium bug. PRs #108 to #155, released in `v0.9.2` (`docs/handoffs/fixes-v0.9.2.md`).
+   11. `v0.9.3`, before Day 13: `/help`, hints on screen that do nothing, and better suggestions (items 36, 40 and 41 of the backlog).
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. Railway's PR previews are off since 2026-12-29, until they have their own database and keys (issue #86). A Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -1017,11 +1018,16 @@ Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which
 
 Items 35 to 39 were seen in the six rounds of tests for `v0.9.2` and left as they are (added 2026-12-31).
 
-35. **Who pays for a reply that the provider breaks off.** It costs the user nothing now, though the provider may bill it. A decision, not a bug.
-36. **`/help`** isn't a command, so it goes to the model as a message and costs credits. Decide whether newcode should have one.
+35. **Who pays for a reply that the provider breaks off.** **Decided 2026-12-31**: it stays free for the user, though the provider may bill it.
+36. **For `v0.9.3`: `/help`** isn't a command, so it goes to the model as a message and costs credits. Add it.
 37. **What others save while a command runs** counts as the agent's, and `/undo` puts it back too (ADR-0014). A command's change of a file's rights, other than whether it can be executed, isn't undone.
 38. **No release for Linux on ARM.** The installer says so.
 39. **Small windows** still give rows to space that the chat could use.
+
+Items 40 and 41 were seen by the owner in `v0.9.2` (added 2026-12-31).
+
+40. **For `v0.9.3`: hints on screen that do nothing.** `/model` shows "Connect provider ctrl+a" and "Favorite ctrl+f" (`apps/cli/src/components/model-dialog.tsx`), and neither key does anything. Remove both until they exist, and look for others.
+41. **For `v0.9.3`: suggestions that have nothing to do with the work.** After "Say hello in one line", the suggested next prompt was "Please explain the distinction between your public replies and private reasoning." A suggestion should be about the user's project or task, or not be shown.
 
 ---
 
