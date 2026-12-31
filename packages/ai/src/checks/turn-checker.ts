@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { Checkpoints } from "../checkpoints/checkpoints";
+import { REBUILT_FOLDERS } from "../checkpoints/precious-files";
 import { listFiles } from "../checkpoints/undo-note";
 import type { Sandbox } from "../sandbox/sandbox";
 import { type FoundCheck, findChecks } from "./find-checks";
@@ -24,6 +25,13 @@ export const CHECKS_TIME_LIMIT_MS = 2 * 60_000;
 export const MAX_FIX_ROUNDS = 2;
 
 const TEXT_FILE = /\.(?:md|txt)$/i;
+
+/**
+ * A package's file, which a project without a .gitignore has among its own.
+ * The scripts of packages aren't the project's checks.
+ */
+const isDownloaded = (file: string) =>
+  file.split("/").some((folder) => REBUILT_FOLDERS.includes(folder));
 
 /** pytest's exit code for finding no test. */
 const PYTEST_NO_TESTS = 5;
@@ -128,8 +136,9 @@ export function createTurnChecker({
       signal: AbortSignal;
       onRun?: (command: string) => void;
     }): Promise<Checks | null> {
-      const { turnId, files, mayHaveMissed, version } =
+      const { turnId, mayHaveMissed, version, ...changes } =
         await checkpoints.turnChanges();
+      const files = changes.files.filter((file) => !isDownloaded(file));
       const isChecked =
         checked.turnId === turnId && checked.version === version;
       if (files.length === 0 || isChecked) {
