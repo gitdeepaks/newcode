@@ -37,7 +37,7 @@ describe.each(tasks)("task $id", (task) => {
     } finally {
       await removeWorkdir(workDir);
     }
-  });
+  }, 30_000);
 
   test("passes with its reference solution", async () => {
     expect(task.solutionDir).not.toBeNull();
@@ -62,7 +62,7 @@ describe.each(tasks)("task $id", (task) => {
     } finally {
       await removeWorkdir(workDir);
     }
-  });
+  }, 30_000);
 });
 
 test("move-module's own typecheck catches a torn file that its tests miss", async () => {

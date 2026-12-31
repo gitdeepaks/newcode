@@ -26,6 +26,7 @@ import {
 import { z } from "zod";
 import type { AuthVariables } from "../middleware/auth";
 import { createFakePolar } from "../testing/fake-polar";
+import { until } from "../testing/until";
 
 // The real routes and database queries; only the model provider, Polar and
 // sign-in are stood in for.
@@ -414,7 +415,7 @@ test("stopping a turn charges its finished calls and the one cut off", async () 
   await reader?.read();
   await Bun.sleep(50);
   abort.abort();
-  await Bun.sleep(200);
+  await until(() => polar.events.length > 0);
 
   const records = await prisma.usageRecord.findMany({
     orderBy: { createdAt: "asc" },
