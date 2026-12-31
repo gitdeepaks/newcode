@@ -431,10 +431,19 @@ export function openCheckpoints({
       return false;
     }
     const { recording, uncovered, headMoves } = await compare(before, after);
-    if (recording.changes.length > 0) {
-      entry.calls.push(recording);
+    // A file tool changes only what it names. The rest was saved by somebody
+    // else while it ran: the user, or another newcode.
+    const names = new Set(files.map(sameName));
+    const isOurs = (file: string) => anything || names.has(sameName(file));
+    const changes = recording.changes.filter(({ repo, path }) =>
+      isOurs(joinPath(repo, path)),
+    );
+    if (changes.length > 0) {
+      entry.calls.push({ ...recording, changes });
     }
-    entry.uncovered.push(...uncovered);
+    entry.uncovered.push(
+      ...uncovered.filter((file) => file.endsWith("/") || isOurs(file)),
+    );
     entry.headMoves.push(...headMoves);
     return anything
       ? after.coversAll && skippedRepos.size === 0
@@ -1336,4 +1345,9 @@ function joinPath(repo: string, file: string): string {
 function isWithin(folder: string, file: string): boolean {
   const relative = path.relative(folder, file);
   return !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+/** Alike for names that some disks, as on macOS, take for the same file. */
+function sameName(file: string): string {
+  return file.normalize("NFC").toLowerCase();
 }

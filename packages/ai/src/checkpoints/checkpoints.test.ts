@@ -1343,3 +1343,69 @@ describe("a file that the system refuses to look at", () => {
     expect(await readFile(inRoot("closed/in.ts"), "utf8")).toBe("old");
   });
 });
+
+describe("somebody else works in the folder at the same time", () => {
+  test("what they save during a file tool isn't the agent's", async () => {
+    await put("mine.ts", "old");
+    await put("theirs.ts", "old");
+    const agent = openAgent();
+    agent.beginTurn("Go");
+    await agent.record(
+      "write_file",
+      { path: "mine.ts", content: "new" },
+      async () => {
+        await put("mine.ts", "new");
+        await put("theirs.ts", "saved by them");
+        await put("their-new.ts", "saved by them");
+      },
+    );
+
+    const { restored, deleted } = undone(await agent.undo());
+
+    expect({ restored, deleted }).toEqual({
+      restored: ["mine.ts"],
+      deleted: [],
+    });
+    expect(await readFile(inRoot("theirs.ts"), "utf8")).toBe("saved by them");
+    expect(existsSync(inRoot("their-new.ts"))).toBe(true);
+  });
+
+  test("a file named in other letters is still the agent's", async () => {
+    await put("Readme.md", "old");
+    const agent = openAgent();
+    agent.beginTurn("Go");
+    // Where the disk doesn't tell them apart, as on macOS, it is the same file.
+    await agent.record(
+      "write_file",
+      { path: "README.md", content: "new" },
+      () => put("Readme.md", "new"),
+    );
+
+    await agent.undo();
+
+    expect(await readFile(inRoot("Readme.md"), "utf8")).toBe("old");
+  });
+
+  test("files that come and go cost no call its record", async () => {
+    const agent = openAgent();
+    agent.beginTurn("Go");
+    const build = Bun.spawn(
+      [
+        "bash",
+        "-c",
+        "while :; do for i in 1 2 3 4 5 6 7 8; do echo x > out$i.tmp; done; rm -f out*.tmp; done",
+      ],
+      { cwd: root },
+    );
+    try {
+      for (let i = 0; i < 40; i++) {
+        await agent.write(`a${i}.ts`, "new");
+      }
+    } finally {
+      build.kill();
+      await build.exited;
+    }
+
+    expect(notices).toEqual([]);
+  }, 60_000);
+});
