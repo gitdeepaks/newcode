@@ -26,11 +26,14 @@ const SUMMARY = {
   relevantFiles: [{ path: "src/b.ts", note: "still uses floats" }],
 };
 
-function summarizer(text = JSON.stringify(SUMMARY)) {
+function summarizer(
+  text = JSON.stringify(SUMMARY),
+  finishReason: "stop" | "length" = "stop",
+) {
   return new MockLanguageModelV4({
     doGenerate: async () => ({
       content: [{ type: "text", text }],
-      finishReason: { unified: "stop", raw: "end_turn" },
+      finishReason: { unified: finishReason, raw: finishReason },
       usage: {
         inputTokens: {
           total: 10_000,
@@ -167,7 +170,40 @@ Migrate src/b.ts.
       languageModel: summarizer("Sorry, I can't do that."),
     });
 
-    expect(outcome).toMatchObject({ ok: false, reason: "failed" });
+    expect(outcome).toMatchObject({
+      ok: false,
+      reason: "failed",
+      // The model wrote it, so it was paid for.
+      cost: { modelId: "claude-haiku-5-5", usage: { costUsd: 0.0015 } },
+    });
+  });
+
+  test("a summary that was cut off costs what the model wrote", async () => {
+    const outcome = await compactSession({
+      messages: [user("go"), ...steps("s", 10, 1_000)],
+      model: SONNET,
+      budgetTokens: 12_000,
+      languageModel: summarizer('{"objective": "Migr', "length"),
+    });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      reason: "failed",
+      cost: { usage: { outputTokens: 1_000, costUsd: 0.0015 } },
+    });
+  });
+
+  test("a model that never answered costs nothing", async () => {
+    const outcome = await compactSession({
+      messages: [user("go"), ...steps("s", 10, 1_000)],
+      model: SONNET,
+      budgetTokens: 12_000,
+      languageModel: new MockLanguageModelV4({
+        doGenerate: () => Promise.reject(new Error("overloaded")),
+      }),
+    });
+
+    expect(outcome).toMatchObject({ ok: false, reason: "failed", cost: null });
   });
 });
 

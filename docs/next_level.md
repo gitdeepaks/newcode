@@ -1010,8 +1010,8 @@ Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which
 29. **Fixed 2026-12-31**. **Medium: a login that can't be saved** (bug 10) shows a debug console every 5 seconds. Write `auth.json` only when it changed, and say once that it can't be saved.
 30. **Fixed 2026-12-31**: every message of the chat was drawn again for every piece of a reply. Now 100 turns take 109 MB instead of 165 (macOS's footprint; `ps` also counts what was given back, and says 253 instead of 397). About 0.3 MB a turn stays, most of it for the messages on screen. **Medium: memory grows by about 2.5 MB a turn** (bug 11).
 31. **Fixed 2026-12-31**, also for the edit tools and an `AGENTS.md`. **Low: `read_file` on a named pipe hangs**, and Esc doesn't stop it (bug 12). Refuse what isn't a regular file.
-32. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
-33. **Low: smaller things** (bug 14): raw JSON and advice for programmers in error texts (fixed 2026-12-31), "Openai" (fixed 2026-12-31), a long `/rename` (fixed 2026-12-31), only two lines of a long prompt (fixed 2026-12-31), names in Hindi from the git tools (fixed 2026-12-31), `git_commit` with a missing file (fixed 2026-12-31), the last credit, two windows in one session, and others.
+32. **Fixed 2026-12-31**. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
+33. **Low: smaller things** (bug 14): raw JSON and advice for programmers in error texts (fixed 2026-12-31), "Openai" (fixed 2026-12-31), a long `/rename` (fixed 2026-12-31), only two lines of a long prompt (fixed 2026-12-31), names in Hindi from the git tools (fixed 2026-12-31), `git_commit` with a missing file (fixed 2026-12-31), the last credit (fixed 2026-12-31), two windows in one session, and others.
 34. **Low: `NEWCODE_INSTALL_DIR` that names a folder of something else** (seen 2026-12-31). The installer replaces that folder, as it always did. Refuse unless it is empty or newcode's own.
 
 ---

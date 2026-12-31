@@ -25,7 +25,12 @@ export {
 export { type ChecksRule, checksRuleSchema } from "./checks/rule";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
 export { withCallsAnswered } from "./context/unanswered-calls";
-export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
+export {
+  creditsForUsage,
+  exactCredits,
+  formatCredits,
+  type ModelCost,
+} from "./credits";
 export {
   AGENT_HEADER,
   type AgentDefinition,
@@ -99,6 +104,7 @@ export {
 export {
   affordableReplyTokens,
   creditsForCall,
+  exactCreditsForCall,
   FRESH_CONTEXT_TOKENS,
   MIN_CONTINUED_REPLY_TOKENS,
   MIN_REPLY_TOKENS,
