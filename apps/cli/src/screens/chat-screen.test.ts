@@ -1555,6 +1555,28 @@ test.each([
 );
 
 describe("keys that arrive in one write", () => {
+  test("a paste keeps its lines and tabs, and nothing that a terminal would obey", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("Read it")],
+      steps: [
+        {
+          until: "Send a message",
+          gone: "opening…",
+          write:
+            "\x1b[200~one\x07 two\x08\r\n\tthree\u009b1m\rनमस्ते\x7f\x1b[31m end\x1b[201~",
+        },
+        { until: "end", write: "\r" },
+        { until: "Read it" },
+      ],
+    });
+
+    expect(userTexts(chatRequests.at(-1))).toEqual([
+      "one two\n\tthree\nनमस्ते end",
+    ]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
   test("the last ones and Enter: the message is sent whole", async () => {
     const { exitCode, chatRequests } = await runSession({
       prompt: "",

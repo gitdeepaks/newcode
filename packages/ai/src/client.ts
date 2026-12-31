@@ -34,6 +34,7 @@ export type { FileProblem, UnreadFile } from "./definitions/definition-files";
 export { projectFolder } from "./definitions/definition-places";
 export { type LoadedAgent, loadAgents } from "./definitions/load-agents";
 export { type LoadedCommand, loadCommands } from "./definitions/load-commands";
+export { plainText } from "./definitions/plain-line";
 export {
   type CommandRunner,
   type RenderError,
