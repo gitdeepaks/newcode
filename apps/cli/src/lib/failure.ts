@@ -24,9 +24,14 @@ export function asSentence(reason: string): string {
 
 /** The same for an answer that says no. */
 export function reasonOfStatus(status: number): string {
-  return status === 401
-    ? "you are signed out. Run /login on the home screen."
-    : `the server answered ${status}.`;
+  switch (status) {
+    case 401:
+      return "you are signed out. Run /login on the home screen.";
+    case 503:
+      return "the server isn't ready right now. Try again in a moment.";
+    default:
+      return `the server answered ${status}.`;
+  }
 }
 
 export type ChatFailure =
