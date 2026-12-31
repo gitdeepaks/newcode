@@ -314,7 +314,7 @@ export const chatRoutes = new Hono<AuthVariables>()
       const isBehind =
         child === null &&
         validation.data.at(-1)?.id === turnId &&
-        (await hasOtherMessages(session.id, validation.data));
+        (await hasOtherMessages(session.id, messages));
 
       await prisma.sessionEvent.create({
         data: {

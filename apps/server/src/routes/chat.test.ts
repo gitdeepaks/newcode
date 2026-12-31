@@ -350,6 +350,52 @@ test("a window that misses what another one sent is told so", async () => {
   await readReply(behind);
 });
 
+test("a window that misses only a reply is told so too", async () => {
+  replies = [says(100, 10), says(100, 10)];
+  // Opened while the reply ran, or its connection broke off before it came.
+  await readReply(await chat([user("m1")]));
+
+  const behind = await chat([user("m1"), user("m2")]);
+  expect(behind.headers.get(BEHIND_HEADER)).toBe("1");
+  await readReply(behind);
+});
+
+test("a window that stopped a reply before its first word misses nothing", async () => {
+  replies = [says(100, 10), says(100, 10)];
+  const id = await readReply(await chat([user("m1")]));
+
+  // It knows of the reply, and has nothing of it.
+  const next = await chat([
+    user("m1"),
+    { id, role: "assistant", parts: [] },
+    user("m2"),
+  ]);
+  expect(next.headers.get(BEHIND_HEADER)).toBeNull();
+  await readReply(next);
+});
+
+test("the start of a reply that was stopped before it reached the window is nothing missed", async () => {
+  const abort = new AbortController();
+  replies = [
+    (init) => unfinishedReply("Some words", init?.signal),
+    says(100, 10),
+  ];
+  const stopped = await chat([user("m1")], { signal: abort.signal });
+  await stopped.body?.getReader().read();
+  await Bun.sleep(50);
+  abort.abort();
+  const isStored = async () =>
+    (await prisma.message.count({ where: { sessionId } })) === 2;
+  while (!(await isStored())) {
+    await Bun.sleep(10);
+  }
+
+  const next = await chat([user("m1"), user("m2")]);
+
+  expect(next.headers.get(BEHIND_HEADER)).toBeNull();
+  await readReply(next);
+});
+
 test("a turn that fails before the model answers costs nothing", async () => {
   replies = [refusedRequest];
 
