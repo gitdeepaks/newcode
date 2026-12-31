@@ -293,6 +293,16 @@ export class Lab {
       .join("\n");
   }
 
+  /**
+   * What the tools of the last turn gave the model, in order: each is JSON, or
+   * the text of an error.
+   */
+  async toolResults(): Promise<string[]> {
+    const { modelCalls } = await this.state();
+    const last = modelCalls.findLast(({ kind }) => kind === "chat");
+    return last === undefined ? [] : toolResultsIn(last.messages);
+  }
+
   /** What the terminals show now, for the report of a failure. */
   async screens(): Promise<string> {
     const screens = await Promise.all(
@@ -306,6 +316,32 @@ export class Lab {
     await this.stopServer();
     this.signIn.stop();
   }
+}
+
+const resultPartSchema = z.object({
+  type: z.literal("tool_result"),
+  content: z.union([z.string(), z.array(z.object({ text: z.string() }))]),
+});
+
+/** From a conversation in Anthropic's form. */
+function toolResultsIn(messages: string): string[] {
+  const conversation = z
+    .array(z.object({ content: z.unknown() }))
+    .parse(JSON.parse(messages));
+  return conversation.flatMap(({ content }) =>
+    (Array.isArray(content) ? content : []).flatMap((part) => {
+      const result = resultPartSchema.safeParse(part);
+      if (!result.success) {
+        return [];
+      }
+      const said = result.data.content;
+      return [
+        typeof said === "string"
+          ? said
+          : said.map(({ text }) => text).join("\n"),
+      ];
+    }),
+  );
 }
 
 /** One that nothing listens on right now. */

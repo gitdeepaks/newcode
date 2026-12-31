@@ -85,7 +85,15 @@ const SIDE_STEPS = {
   title: { text: "Lab session", usage: { input: 100, output: 5 } },
   suggestion: { text: "Add a test for it", usage: { input: 100, output: 5 } },
   compaction: {
-    text: "## Objective\nLab summary of the earlier work",
+    // The form that newcode asks for.
+    text: JSON.stringify({
+      objective: "Lab summary of the earlier work",
+      requirements: [],
+      decisions: [],
+      workState: [],
+      nextMove: "Go on",
+      relevantFiles: [],
+    }),
     usage: { input: 5_000, output: 200 },
   },
 } satisfies Record<string, Step>;

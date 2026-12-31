@@ -1,10 +1,20 @@
 import type { Scenario } from "../scenario";
+import { commands } from "./commands";
+import { dialogs } from "./dialogs";
 import { failures } from "./failures";
+import { files } from "./files";
+import { keys } from "./keys";
 import { prompt } from "./prompt";
 import { signIn } from "./sign-in";
+import { work } from "./work";
 
 export const scenarios: readonly Scenario[] = [
   ...prompt,
+  ...commands,
+  ...keys,
+  ...dialogs,
+  ...files,
+  ...work,
   ...failures,
   ...signIn,
 ];
