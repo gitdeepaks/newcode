@@ -266,8 +266,8 @@ export function SearchListDialog<TId extends string = string>({
                       </>
                     ) : (
                       <>
-                        <box width={16}>
-                          <text>
+                        <box minWidth={16} flexShrink={0} marginRight={2}>
+                          <text wrapMode="none">
                             <span fg={textColor}>
                               {selected
                                 ? `• ${option.label}`
@@ -275,8 +275,13 @@ export function SearchListDialog<TId extends string = string>({
                             </span>
                           </text>
                         </box>
-                        <box width={24}>
-                          <text>
+                        <box
+                          flexGrow={1}
+                          flexShrink={1}
+                          flexBasis={0}
+                          overflow="hidden"
+                        >
+                          <text wrapMode="none">
                             {option.description ? (
                               <span fg={descriptionColor}>
                                 {option.description}
@@ -284,11 +289,15 @@ export function SearchListDialog<TId extends string = string>({
                             ) : null}
                           </text>
                         </box>
-                        <text>
-                          {option.metadata ? (
-                            <span fg={descriptionColor}>{option.metadata}</span>
-                          ) : null}
-                        </text>
+                        {option.metadata ? (
+                          <box flexShrink={0} marginLeft={1}>
+                            <text wrapMode="none">
+                              <span fg={descriptionColor}>
+                                {option.metadata}
+                              </span>
+                            </text>
+                          </box>
+                        ) : null}
                       </>
                     )}
                   </box>
