@@ -9,6 +9,7 @@ import { prompt } from "./prompt";
 import { rough } from "./rough";
 import { signIn } from "./sign-in";
 import { strange } from "./strange";
+import { stubborn } from "./stubborn";
 import { trouble } from "./trouble";
 import { work } from "./work";
 
@@ -25,4 +26,5 @@ export const scenarios: readonly Scenario[] = [
   ...trouble,
   ...rough,
   ...strange,
+  ...stubborn,
 ];

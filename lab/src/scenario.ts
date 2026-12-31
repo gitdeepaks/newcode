@@ -26,7 +26,12 @@ export const RUNS_COMMANDS = process.platform === "darwin" ? [] : ["--yolo"];
 export async function chat(
   lab: Lab,
   message = "say hi",
-  options: { args?: string[]; width?: number; height?: number } = {},
+  options: {
+    args?: string[];
+    env?: Record<string, string>;
+    width?: number;
+    height?: number;
+  } = {},
 ): Promise<Terminal> {
   const window = await lab.newcode(options);
   await window.say(message);
