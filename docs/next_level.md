@@ -104,7 +104,7 @@ Source: a read of `anomalyco/opencode` `dev` @ `dc1a644` (v2.4.6, 2026-12-08). A
 
 ### 2.1 Feature matrix
 
-The newcode column was checked against the code on **2026-12-30** (`84a1097`, after `v0.9.0`). The opencode column is a snapshot from 2026-12-08 and wasn't checked again. "Closed on" is the day the plan gave it.
+The newcode column was checked against the code on **2026-12-30** (`84a1097`, after `v0.9.0`), and the tests on 2026-12-31. The opencode column is a snapshot from 2026-12-08 and wasn't checked again. "Closed on" is the day the plan gave it.
 
 | Capability                            | opencode V2                                                                                             | newcode (2026-12-30) | Closed on                              |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
@@ -138,7 +138,7 @@ The newcode column was checked against the code on **2026-12-30** (`84a1097`, af
 | Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | **No.** Fixed keys, and a list of slash commands | Backlog                                |
 | Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | **No** | Backlog                                |
 | Desktop / web / mobile pairing        | Yes                                                                                                     | **No** | Backlog (not a priority)               |
-| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,678 tests in 109 files, in CI on every PR | D1 onward                              |
+| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,722 tests in 109 files, in CI on every PR | D1 onward                              |
 
 ### 2.2 opencode's weak spots (from source and the issue tracker)
 
@@ -319,7 +319,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-30 (`v0.9.0`; `v0.9.1` is prepared, not published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. **Next: publish `v0.9.1`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
+**Status on 2026-12-31 (`v0.9.0`; `v0.9.1` is prepared, not published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. A full test before `v0.9.1` found 14 bugs (`docs/testing/full-test-2026-12-31.md`); 1 to 5 are fixed, and 6 to 14 are items 25 to 33 of the backlog. **Next: publish `v0.9.1`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -339,6 +339,7 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
    7. ✅ Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 in `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
    8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and prepared for `v0.9.1` (`docs/handoffs/day-12.5.md`).
+   9. ✅ Bugs 1 to 5 of the full test: the prompt (#102, `bc891e6`), the installer (#103, `a49a622`) and opening a session (#104, `c017220`). Prepared for `v0.9.1` (`docs/handoffs/fixes-v0.9.1.md`).
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. Railway's PR previews are off since 2026-12-29, until they have their own database and keys (issue #86). A Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -999,6 +1000,19 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 22. **Take text in the prompt while a reply is running** (added 2026-12-25). Today the prompt is off until the reply ends, and keys typed then are lost. It should take text all the time, and Enter should wait until the reply ends. Smaller than item 7, which also sends the message during the turn or queues it.
 23. **Empty lines under the last reply** (seen 2026-12-22, and again 2026-12-30 with a subagent's card in the session, in `v0.8.0` and `v0.9.0`). A reopened session is scrolled too far, with up to half a screen of blank rows and a scrollbar, while its start is cut off.
 24. **Done 2026-12-30 in PR #98 (`ec82d38`)**: with text in the prompt, Esc stays in the session and says how to leave, and the first Esc closes an open `@` or `/` menu. **Esc loses typed text** (added 2026-12-30). With nothing running, Esc goes back to the home screen, and what was typed in the prompt is gone. It is easy to press after an `@`. Keep the text, or let the first Esc only clear or close what is open.
+
+Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which has the steps and causes (added 2026-12-31). Its order for the PRs: sign-in (25, 26, 29), file tools (27, 28, 31), memory (30), texts and billing (32, 33).
+
+25. **Medium: sign in without a browser** (bug 6). Over SSH, `/login` shows no address, and a second try says that port 8976 is in use. Keep the address on screen, and let a second `/login` start over.
+26. **Medium: an expired login right after the start** (bug 7). A message sent at once is refused, and the same refresh token is used twice. One renewal that all wait for, and another text when the sign-in server can't be reached.
+27. **Medium: one unreadable file makes every `grep` fail** (bug 8). Give the hits, and say what was skipped.
+28. **Medium: editing a file that isn't UTF-8 destroys its other characters** (bug 9). Refuse, and say why.
+29. **Medium: a login that can't be saved** (bug 10) shows a debug console every 5 seconds. Write `auth.json` only when it changed, and say once that it can't be saved.
+30. **Medium: memory grows by about 2.5 MB a turn** (bug 11). The cause isn't known: take a heap snapshot first.
+31. **Low: `read_file` on a named pipe hangs**, and Esc doesn't stop it (bug 12). Refuse what isn't a regular file.
+32. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
+33. **Low: smaller things** (bug 14): raw JSON and advice for programmers in error texts, names in Hindi from the git tools, `git_commit` with a missing file, the last credit, two windows in one session, and others.
+34. **Low: `NEWCODE_INSTALL_DIR` that names a folder of something else** (seen 2026-12-31). The installer replaces that folder, as it always did. Refuse unless it is empty or newcode's own.
 
 ---
 
