@@ -84,6 +84,15 @@ export function describeChatFailure(
           failure.message.trim() ||
           "The server gave no reason. Try again in a moment.",
       };
+    case "overloaded":
+    case "timeout":
+      return isReply
+        ? {
+            title,
+            description:
+              "The model provider stopped in the middle of it. Ask newcode to go on, or switch models with /model.",
+          }
+        : describeChatError(failure);
     default:
       return describeChatError(failure);
   }

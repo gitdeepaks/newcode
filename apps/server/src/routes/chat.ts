@@ -417,6 +417,29 @@ export const chatRoutes = new Hono<AuthVariables>()
         abortSignal,
       });
 
+      // The error text is a ChatError as JSON, which the CLI parses.
+      const toErrorText = (error: unknown): string => {
+        // A mistake in a tool call: the model reads it, and goes on.
+        if (
+          NoSuchToolError.isInstance(error) ||
+          InvalidToolInputError.isInstance(error)
+        ) {
+          return error.message;
+        }
+        const chatError = toChatError(error);
+        // onError must return a string synchronously; fire-and-forget the log.
+        prisma.sessionEvent
+          .create({
+            data: {
+              sessionId: session.id,
+              kind: SessionEventKind.stream_error,
+              payload: { message: chatError.message, kind: chatError.kind },
+            },
+          })
+          .catch(() => {});
+        return JSON.stringify(chatError);
+      };
+
       const stream = result.toUIMessageStream<CodingAgentUIMessage>({
         originalMessages: validation.data,
         sendReasoning: true,
@@ -510,33 +533,12 @@ export const chatRoutes = new Hono<AuthVariables>()
             await chargeTurn(turnId);
           }
         },
-        // The error text is a ChatError as JSON, which the CLI parses.
-        onError: (error) => {
-          // A mistake in a tool call: the model reads it, and goes on.
-          if (
-            NoSuchToolError.isInstance(error) ||
-            InvalidToolInputError.isInstance(error)
-          ) {
-            return error.message;
-          }
-          const chatError = toChatError(error);
-          // onError must return a string synchronously; fire-and-forget the log.
-          prisma.sessionEvent
-            .create({
-              data: {
-                sessionId: session.id,
-                kind: SessionEventKind.stream_error,
-                payload: { message: chatError.message, kind: chatError.kind },
-              },
-            })
-            .catch(() => {});
-          return JSON.stringify(chatError);
-        },
+        onError: toErrorText,
       });
 
       // A failure before the first content chunk gets a typed JSON reply
       // with a real status; later failures stay in the stream.
-      const opened = await openChatStream(stream);
+      const opened = await openChatStream(stream, toErrorText);
       if (!opened.ok) {
         // The CLI takes the message out of its chat and gives the text back.
         // Kept here, it would be in the next request once the session is

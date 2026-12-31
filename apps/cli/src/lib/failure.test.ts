@@ -107,3 +107,16 @@ test("a server that can't check sign-ins right now doesn't look like a sign-out"
       "The sign-in service doesn't answer right now. Try again in a moment.",
   });
 });
+
+test("a model provider that stops in the middle of a reply", () => {
+  for (const kind of ["overloaded", "timeout"] as const) {
+    const failure = { kind, message: "ECONNRESET" };
+    // The part that is there stays, so there is nothing to send again.
+    expect(describeChatFailure(failure, { isReply: true })).toEqual({
+      title: "The reply was cut off",
+      description:
+        "The model provider stopped in the middle of it. Ask newcode to go on, or switch models with /model.",
+    });
+    expect(describeChatFailure(failure).title).toStartWith("Model provider");
+  }
+});

@@ -11,6 +11,7 @@ import {
   type Checks,
   type CodingModelId,
   type Mode,
+  parseChatError,
 } from "newcode-ai";
 import {
   createFileReads,
@@ -59,7 +60,7 @@ const providerRequestSchema = z.object({
     .transform((tools) => tools.map(({ name }) => name)),
 });
 
-type Reply = (init: RequestInit | undefined) => Response;
+type Reply = (init: RequestInit | undefined) => Response | Promise<Response>;
 let replies: Reply[] = [];
 let modelCalls = 0;
 /** What the last call to the provider sent. */
@@ -1207,8 +1208,8 @@ test("a conversation with a subagent the server doesn't know goes on", async () 
 
 /** `reply`, its body held back until `gate` opens. */
 function heldBack(reply: Reply, gate: Promise<void>): Reply {
-  return (init) => {
-    const res = reply(init);
+  return async (init) => {
+    const res = await reply(init);
     const body = res.body;
     if (body === null) {
       return res;
@@ -1445,4 +1446,54 @@ test("a session closed during a tool call opens again, and goes on", async () =>
     }),
   );
   expect(lastRequest.messages).toContain("No result was recorded.");
+});
+
+/**
+ * A provider whose connection drops in the middle of a reply, over a real
+ * socket: what `fetch` throws then is nothing a made-up stream shows.
+ */
+async function breakingProvider(text: string) {
+  const whole = await streamedReply({ text }, { input: 10, output: 1 }).text();
+  const [begun = ""] = whole.split("event: content_block_stop");
+  const server = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      async data(socket) {
+        socket.write(
+          `HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n${Buffer.byteLength(begun).toString(16)}\r\n${begun}\r\n`,
+        );
+        await Bun.sleep(50);
+        socket.terminate();
+      },
+    },
+  });
+  return {
+    reply: () => realFetch(`http://127.0.0.1:${server.port}`),
+    [Symbol.dispose]: () => server.stop(true),
+  };
+}
+
+const errorChunkSchema = z.object({
+  type: z.literal("error"),
+  errorText: z.string(),
+});
+
+test("a provider that breaks off is told as that, not as a broken server", async () => {
+  using provider = await breakingProvider("A part of the answer");
+  replies = [provider.reply];
+
+  const res = await chat([user("u1")]);
+  expect(res.status).toBe(200);
+  // It ends as every reply does: only a broken server breaks off itself.
+  const lines = (await res.text()).split("\n");
+
+  const errors = lines
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => errorChunkSchema.safeParse(JSON.parse(line.slice(6))).data)
+    .filter((chunk) => chunk !== undefined);
+  expect(errors.map((chunk) => parseChatError(chunk.errorText)?.kind)).toEqual([
+    "overloaded",
+  ]);
+  expect(lines.join("")).toContain("A part of the answer");
 });

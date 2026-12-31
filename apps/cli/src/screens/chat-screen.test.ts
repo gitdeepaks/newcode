@@ -1763,7 +1763,11 @@ describe("keys that arrive in one write", () => {
       steps: [
         { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
         { until: "sends after the reply", touch: go },
-        { until: "stopped responding", gone: "sends after", waitMs: 500 },
+        {
+          until: "The model provider stopped",
+          gone: "sends after",
+          waitMs: 500,
+        },
         { until: "And the second" },
       ],
     });
