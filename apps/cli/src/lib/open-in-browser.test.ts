@@ -62,7 +62,7 @@ test("the browser and tmux are started, but not from the project", async () => {
     }
     expect(
       (await Array.fromAsync(new Bun.Glob("*").scan(marks))).sort(),
-    ).toEqual([`user-${opener}`, "user-tmux"]);
+    ).toEqual([`user-${opener}`, "user-tmux"].sort());
     expect(await started.text()).toBe("http://127.0.0.1/x\n");
   } finally {
     await rm(base, { recursive: true, force: true });
