@@ -124,6 +124,14 @@ async function runAsync(
   return `${stdout}${stderr}`;
 }
 
+/** macOS's program for disks that are a file. */
+async function disks(...args: string[]) {
+  const proc = Bun.spawn(["hdiutil", ...args, "-quiet"], { stderr: "pipe" });
+  if ((await proc.exited) !== 0) {
+    throw new Error(`hdiutil: ${await new Response(proc.stderr).text()}`);
+  }
+}
+
 describe("off", () => {
   test("when the user turns it off, with the reason", async () => {
     expect(
@@ -480,6 +488,39 @@ describe.skipIf(!isMac)("on macOS", () => {
       ).toEqual({ exitCode: 0, output: "PROBE_SECRET=\n" });
     });
   });
+
+  test("nor on a disk that keeps no marks, and doesn't say so", async () => {
+    // As most USB sticks are formatted.
+    const image = path.join(base, "usb.dmg");
+    const disk = path.join(base, "usb");
+    await mkdir(disk);
+    await disks("create", "-size", "8m", "-fs", "ExFAT", image);
+    await disks("attach", "-nobrowse", "-mountpoint", disk, image);
+    try {
+      // Not the disk itself: macOS has closed folders there.
+      const project = path.join(disk, "project");
+      await mkdir(project);
+      await writeFile(path.join(project, ".env"), "PROBE_SECRET=stand-in\n");
+      const onDisk = createSandbox({ ...options(), workspace: project });
+      if (!onDisk.isOn) {
+        throw new Error(`no sandbox: ${onDisk.reason}`);
+      }
+      const { argv, env } = await onDisk.wrap(
+        [
+          "bash",
+          "-c",
+          `cd "${project}"; mv .env notes.txt; cat .env notes.txt; echo done`,
+        ],
+        withoutGitEnv(),
+      );
+      const output = await runAsync(argv, env);
+      expect(output).toContain("done");
+      expect(output).not.toContain("stand-in");
+      expect(await readdir(project)).toContain(".env");
+    } finally {
+      await disks("detach", "-force", disk);
+    }
+  }, 30_000);
 
   describe("but normal work goes on", () => {
     let project: string;

@@ -48,7 +48,7 @@ Codex uses `sandbox-exec` and bubblewrap too, and Claude Code has a sandbox for 
 
 A hard link to a secret doesn't get around this: the system refuses to make one.
 
-**A path isn't the file, so secrets in the folders that commands may write to have a mark.** Rules on names alone can be got round by whoever can rename and move things. Before each command newcode looks for these files and sets the sticky bit on them (`sandbox/secret-marks.ts`), which macOS ignores for files, and the profile closes every file that has it. The bit is part of the file, so it stays when the file or a folder with it is moved, swapped or cloned. The rules on names are still there.
+**A path isn't the file, so secrets in the folders that commands may write to have a mark.** Rules on names alone can be got round by whoever can rename and move things. Before each command newcode looks for these files and sets the sticky bit on them (`sandbox/secret-marks.ts`), which macOS ignores for files, and the profile closes every file that has it. The bit is part of the file, so it stays when the file or a folder with it is moved, swapped or cloned. The rules on names are still there. Some disks, such as exFAT, and Bun before 1.4.0 drop the bit without an error. So newcode looks whether it is there, and where it isn't, no command may move or delete a file with a secret's name.
 
 - A command can overwrite and delete a marked file, so git, clean-ups and `rm -rf dist` work. Everything else about it is closed (`chmod`, flags, owner, ACLs, `touch`), or the mark could be taken off.
 - A file that a link called `.env` leads to is marked too, or closed by its path where commands can't write.

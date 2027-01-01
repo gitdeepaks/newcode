@@ -254,6 +254,10 @@ function settle(
     if (isOpen === isMarked) {
       const rest = mode & PERMISSIONS;
       fchmodSync(fd, isOpen ? rest : rest | SECRET_MARK);
+      // Some disks, such as exFAT, and Bun before 1.4.0 drop it without a word.
+      if (!isOpen && (fstatSync(fd).mode & SECRET_MARK) === 0) {
+        return "failed";
+      }
     }
     return isOpen ? "open" : "marked";
   } catch {
