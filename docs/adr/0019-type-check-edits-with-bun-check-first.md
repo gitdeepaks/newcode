@@ -44,7 +44,7 @@ The plan for Day 9 had only the second.
 
 ## Consequences
 
-- Users with a Bun older than 1.5 and no language server get no errors after an edit, as before. newcode still runs on Bun 1.3.3, and CI runs the tools and the built CLI on it.
+- Users with a Bun older than 1.5 and no language server get no errors after an edit, as before. newcode still runs on Bun 1.4.0 (1.3.3 until `v0.9.2`), and CI runs the tools and the built CLI on it.
 - Only TypeScript and JavaScript are covered. Another language needs another provider.
 - A file is checked by itself, so errors an edit causes in other files don't show until `diagnostics` or a Check looks at them.
 

@@ -31,7 +31,7 @@ const ownEnv = () =>
 
 /**
  * Whether other programs can still read the user's variables from this
- * process. Bun can't start again in place before 1.3.14.
+ * process: it couldn't start again without them.
  */
 export const keepsSecrets = (): boolean => ownEnv() !== null;
 
@@ -48,12 +48,12 @@ const FLAGS = ["--no-env-file", "--config=/dev/null"];
  */
 export function restartWithoutSecrets(): void {
   const env = ownEnv();
-  if (env === null || process.execve === undefined) {
+  if (env === null) {
     return;
   }
   const flags = new Set([...FLAGS, ...process.execArgv]);
   try {
-    process.execve(
+    process.execve?.(
       process.execPath,
       [process.execPath, ...flags, ...process.argv.slice(1)],
       env,

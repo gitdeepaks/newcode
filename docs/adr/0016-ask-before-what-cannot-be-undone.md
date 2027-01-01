@@ -60,7 +60,8 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 **newcode itself runs without those variables too** (added 2027-01-01). The system shows any program of the user's what another one was started with, and no rule of the sandbox closes that. So before it reads anything of the project, newcode starts again in the same process (`process.execve`, `apps/cli/src/lib/own-env.ts`) with what commands get, `passEnv` and what it needs itself. It stays the same process, so the terminal, its keys, the folder and the exit code are as before. It leaves the names that are missing, with its process id, which also stops it from doing so twice.
 
 - A name added to `passEnv` counts from the next start: newcode doesn't have the value any more.
-- **Still open:** the same variables in the user's other programs, such as the shell that started newcode, and a proxy address with a password, without which newcode can't reach its server. Bun before 1.3.14 can't do this; `/permissions` says so there.
+- **Still open:** the same variables in the user's other programs, such as the shell that started newcode, and a proxy address with a password, without which newcode can't reach its server. If the restart fails, newcode goes on, and `/permissions` says so.
+- **This needs Bun 1.3.14,** the first with `process.execve`. newcode asks for 1.4.0, since the marks of ADR-0017 need that.
 
 **newcode's own settings are always asked about**, also when the home folder is the project. Who can write `config.json` can allow anything.
 

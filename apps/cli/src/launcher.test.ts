@@ -19,15 +19,19 @@ let start: string;
 // The real one: it starts newcode again, which must be as safe as the first
 // time.
 beforeAll(async () => {
-  const built = await Bun.build({
-    entrypoints: [path.join(import.meta.dir, "start.ts")],
-    target: "bun",
-  });
-  const [output] = built.outputs;
-  if (output === undefined) {
-    throw new Error("start.ts can't be built");
-  }
-  start = await output.text();
+  // In a process of its own: before 1.5, Bun's bundler breaks the imports of
+  // the tests that run after it in the same one.
+  const proc = Bun.spawn(
+    [
+      process.execPath,
+      "build",
+      "--target=bun",
+      path.join(import.meta.dir, "start.ts"),
+    ],
+    { stdout: "pipe", stderr: "inherit" },
+  );
+  start = await new Response(proc.stdout).text();
+  expect(await proc.exited).toBe(0);
 });
 
 beforeEach(async () => {
@@ -56,7 +60,7 @@ afterEach(async () => {
   await rm(sandbox, { recursive: true, force: true });
 });
 
-test("a Bun that would read the repository's .env is refused", async () => {
+test("a Bun that can't protect secrets is refused, with what to do", async () => {
   const old = path.join(sandbox, "old-bun.ts");
   // `Bun.version` can't be changed, but what compares it can.
   await writeFile(old, "Bun.semver.satisfies = () => false;");
@@ -78,7 +82,8 @@ test("a Bun that would read the repository's .env is refused", async () => {
 
   expect(exitCode).toBe(1);
   expect(stdout).toBe("");
-  expect(stderr).toContain("needs Bun 1.3.3");
+  expect(stderr).toContain("newcode needs Bun 1.4.0 or newer");
+  expect(stderr).toContain("bun upgrade");
 });
 
 test.each([

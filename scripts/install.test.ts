@@ -84,13 +84,13 @@ async function install(
   return { stderr, exitCode };
 }
 
-test.each(["1.3.2", "1.2.23", "0.9.9", "1.3", "", "what"])(
+test.each(["1.3.14", "1.3.3", "1.2.23", "0.9.9", "1.3", "", "what"])(
   "Bun %p is refused before anything is downloaded",
   async (version) => {
     const { stderr, exitCode } = await install(version);
 
     expect(exitCode).toBe(1);
-    expect(stderr).toContain("newcode needs Bun 1.3.3 or newer");
+    expect(stderr).toContain("newcode needs Bun 1.4.0 or newer");
     expect(stderr).toContain(`You have Bun ${version || "unknown"}`);
     expect(stderr).toContain("bun upgrade");
     expect(stderr).not.toContain("downloading");
@@ -98,7 +98,7 @@ test.each(["1.3.2", "1.2.23", "0.9.9", "1.3", "", "what"])(
   },
 );
 
-test.each(["1.3.3", "1.3.13", "1.4.0", "2.0.0", "1.10.0", "1.3.14-canary.1"])(
+test.each(["1.4.0", "1.4.1", "1.5.0", "2.0.0", "1.10.0", "1.4.1-canary.1"])(
   "Bun %s is accepted",
   async (version) => {
     const { stderr } = await install(version);

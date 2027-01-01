@@ -53,10 +53,10 @@ jobs:
       - name: Setup the oldest Bun users may have
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.3
+          bun-version: 1.4.0
 
       - name: Test the tools and the built CLI on it
         run: |
-          test "$(bun --version)" = 1.3.3
-          bun test packages/ai/src/definitions packages/ai/src/diagnostics packages/ai/src/processes packages/ai/src/tools
+          test "$(bun --version)" = 1.4.0
+          bun test packages/ai/src/definitions packages/ai/src/diagnostics packages/ai/src/processes packages/ai/src/tools packages/ai/src/sandbox/secret-files.test.ts apps/cli/src/launcher.test.ts apps/cli/src/lib/own-env.test.ts
           bun apps/cli/bin/newcode --help

@@ -298,14 +298,14 @@ describe("a check on demand", () => {
   });
 });
 
-// Users may have any Bun from 1.3.3 on. CI also runs this file on that one.
+// Users may have any Bun from 1.4.0 on. CI also runs this file on that one.
 describe("on a Bun without a type checker", () => {
   const onOldBun = (sandbox: Sandbox, afterEditMs?: number) =>
     createDiagnostics({
       workspaceRoot: workspace,
       sandbox,
       mayRunProjectCode: () => true,
-      bunVersion: "1.3.3",
+      bunVersion: "1.4.0",
       ...(afterEditMs === undefined ? {} : { afterEditMs }),
     });
 
@@ -335,7 +335,7 @@ describe("on a Bun without a type checker", () => {
     await expect(
       onOldBun(NO_SANDBOX).check(workspace, AbortSignal.timeout(1_000)),
     ).rejects.toThrow(
-      "type checking needs Bun 1.5 or newer, and this is 1.3.3",
+      "type checking needs Bun 1.5 or newer, and this is 1.4.0",
     );
   });
 
@@ -481,14 +481,14 @@ describe.skipIf(!hasBunCheck)("bun check", () => {
   });
 
   test("an older Bun can't tell", async () => {
-    const old = bunCheckProvider({ sandbox: NO_SANDBOX, bunVersion: "1.3.3" });
+    const old = bunCheckProvider({ sandbox: NO_SANDBOX, bunVersion: "1.4.0" });
     const result = await old.check(
       { tsconfig: path.join(workspace, "tsconfig.json"), files: null },
       AbortSignal.timeout(1_000),
     );
     expect(result).toEqual({
       ok: false,
-      reason: "type checking needs Bun 1.5 or newer, and this is 1.3.3",
+      reason: "type checking needs Bun 1.5 or newer, and this is 1.4.0",
     });
   });
 });

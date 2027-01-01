@@ -21,7 +21,7 @@ newcode is young. Read [Limits](#limits) before you rely on it.
 
 ## Install
 
-You need macOS (Apple silicon or Intel) or Linux (x64), git for `/undo`, and [Bun](https://bun.sh) 1.3.3 or newer. Bun 1.5 or newer is recommended: type errors after edits need it, and before 1.3.14 newcode can't start without your other environment variables.
+You need macOS (Apple silicon or Intel) or Linux (x64), git for `/undo`, and [Bun](https://bun.sh) 1.4.0 or newer: run `bun upgrade` if yours is older. Bun 1.5 or newer is recommended, since type errors after edits need it.
 
 ```bash
 curl -fsSL https://bun.sh/install | bash

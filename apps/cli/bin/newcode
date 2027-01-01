@@ -2,10 +2,12 @@
 // Those flags are a safety measure: without them Bun loads `.env` and
 // `bunfig.toml` from the folder newcode is started in, so a cloned repository
 // could run code, or point newcode at another config, before the first prompt.
-// Bun before 1.3.3 ignores the first flag without a word, so it isn't enough.
-if (!Bun.semver.satisfies(Bun.version, ">=1.3.3")) {
+// Bun before 1.3.3 ignores the first flag without a word, before 1.3.14 it
+// can't start newcode again without the user's other variables, and before 1.4.0
+// it can't mark a secret.
+if (!Bun.semver.satisfies(Bun.version, ">=1.4.0")) {
   console.error(
-    `newcode needs Bun 1.3.3 or newer, and this is ${Bun.version}. Run "bun upgrade".`,
+    `newcode needs Bun 1.4.0 or newer, and this is ${Bun.version}. Run "bun upgrade".`,
   );
   process.exit(1);
 }

@@ -147,7 +147,8 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
         )}
         {keepsSecrets() ? (
           <text fg={theme.warn} wrapMode="word">
-            {`A program that a command starts can still read them from newcode itself: Bun ${Bun.version} can't start it without them. "bun upgrade" helps.`}
+            A program that a command starts can still read them from newcode
+            itself, which couldn't start again without them.
           </text>
         ) : null}
         <text fg={theme.textMuted} wrapMode="word">
