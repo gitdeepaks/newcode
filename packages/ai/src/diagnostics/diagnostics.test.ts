@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import { bunCheckProvider } from "./bun-check";
 import { createDiagnostics } from "./diagnostics";
 import type {
@@ -528,5 +530,30 @@ describe("typescript-language-server", () => {
         }),
       { timeoutMs: 30_000 },
     );
+
+    test("never gets a secret that was given a source file's name", async () => {
+      await write("a.ts", "const count: number = nowhere;\n");
+      await write("b.ts", "const key: string = stand_in_secret;\n");
+      const file = path.join(workspace, "b.ts");
+      await chmod(file, 0o600 | SECRET_MARK);
+      const provider = typescriptServerProvider({
+        workspaceRoot: workspace,
+        mayRunProjectCode: () => true,
+        sandbox: realSandbox(),
+      });
+      try {
+        const result = await provider.check(
+          {
+            tsconfig: path.join(workspace, "tsconfig.json"),
+            files: [path.join(workspace, "a.ts"), file],
+          },
+          AbortSignal.timeout(30_000),
+        );
+        expect(JSON.stringify(result)).toContain("nowhere");
+        expect(JSON.stringify(result)).not.toContain("stand_in_secret");
+      } finally {
+        provider.close();
+      }
+    }, 40_000);
   });
 });

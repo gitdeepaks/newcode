@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { hasSecretMark } from "../sandbox/secret-files";
 
 export type ReadTextResult =
   | {
@@ -70,8 +71,13 @@ export async function readTextWithin({
       constants.O_RDONLY | constants.O_NONBLOCK,
     );
     try {
-      if (!(await handle.stat()).isFile()) {
+      const info = await handle.stat();
+      if (!info.isFile()) {
         return failed("not_a_file");
+      }
+      // A secret that a command gave another name.
+      if (hasSecretMark(info)) {
+        return failed("private");
       }
       // One more than allowed shows that there is more.
       const buffer = Buffer.alloc(maxBytes + 1);

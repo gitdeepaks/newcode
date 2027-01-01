@@ -11,6 +11,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { isHiddenFile } from "../sandbox/hidden-files";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 
 /** The last change queued for each file, settled or not. */
 const lastChanges = new Map<string, Promise<void>>();
@@ -84,11 +85,13 @@ async function swapIn(
 ): Promise<void> {
   const permissions =
     existing === null ? newFilePermissions : existing.mode & 0o7777;
+  const isSecret =
+    isHiddenFile(filePath) || ((permissions ?? 0) & SECRET_MARK) !== 0;
   // In the same folder, because a rename can't cross file systems.
   const temporary = path.join(
     path.dirname(filePath),
     // The sandbox knows a secret by its name, also while it is written.
-    `${isHiddenFile(filePath) ? ".env" : ""}.newcode-${randomUUID()}.tmp`,
+    `${isSecret ? ".env" : ""}.newcode-${randomUUID()}.tmp`,
   );
   try {
     await writeFile(temporary, content, {

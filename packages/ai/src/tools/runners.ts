@@ -4,7 +4,7 @@ import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
 import { describeChange } from "../edits/file-diff";
 import { readOnlyGit } from "../git/read-only-git";
-import { createSecretCheck } from "../sandbox/hidden-files";
+import { createSecretCheck, isMarked } from "../sandbox/secret-files";
 import { resolveWithinWorkspace } from "../workspace";
 import { assertSeen } from "./assert-seen";
 import type { ToolOptions } from "./definition";
@@ -38,10 +38,10 @@ import { readText, readTextToChangeOrNull } from "./text-files";
 export async function readFile(
   workspaceRoot: string,
   input: ReadFileInput,
-  { reads }: ToolOptions = {},
+  { reads, mayShow }: ToolOptions = {},
 ): Promise<ReadFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
-  const { text, encoding } = await readText(abs, input.path);
+  const { text, encoding } = await readText(abs, input.path, mayShow);
   // Part of a file counts: the edit itself has to match what is there. So
   // does one that can't be shown, which a patch may delete.
   reads?.saw(realPathOf(abs), text);
@@ -64,12 +64,16 @@ export async function readFile(
 export async function writeFile(
   workspaceRoot: string,
   input: WriteFileInput,
-  { reads }: ToolOptions = {},
+  { reads, mayShow }: ToolOptions = {},
 ): Promise<WriteFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, input.path);
   await mkdir(path.dirname(abs), { recursive: true });
   const before = await changeFile(abs, async (realPath) => {
-    const existing = await readTextToChangeOrNull(realPath, input.path);
+    const existing = await readTextToChangeOrNull(
+      realPath,
+      input.path,
+      mayShow,
+    );
     // Creating a file needs no read; replacing one does, as an edit does.
     if (existing !== null) {
       assertSeen(reads, [{ realPath, content: existing, file: input.path }]);
@@ -331,7 +335,7 @@ export async function grep(
   const realTarget = realPathOf(target);
   function isSkipped(file: string): boolean {
     const real = path.join(realTarget, path.relative(target, file));
-    return isKeptBack(file) || isKeptBack(real);
+    return isKeptBack(file) || (real !== file && isKeptBack(real));
   }
   const scope = [
     "--no-follow",
@@ -404,6 +408,18 @@ export async function grep(
     proc.exited,
     list(),
   ]);
+
+  // Again, now that they were read: a command can move a secret meanwhile.
+  const moved = new Set(
+    [...perFile.keys()].filter((file) =>
+      isSkipped(path.resolve(workspaceRoot, file)),
+    ),
+  );
+  if (moved.size > 0) {
+    throw new Error(
+      `${[...moved].join(", ")} changed during the search. Search again.`,
+    );
+  }
 
   const unreadable = unreadableIn(stderr, exitCode, target).filter(
     (file) => !isSkipped(file),
@@ -630,7 +646,7 @@ const GIT_DIFF_MAX_BYTES = 64 * 1024;
 export async function gitDiff(
   workspaceRoot: string,
   input: GitDiffInput,
-  { isKeptBack = secretsOf(workspaceRoot) }: ToolOptions = {},
+  { isKeptBack = secretsOf(workspaceRoot), mayShow = [] }: ToolOptions = {},
 ): Promise<GitDiffOutput> {
   const named = input.path
     ? resolveWithinWorkspace(workspaceRoot, input.path)
@@ -658,13 +674,17 @@ export async function gitDiff(
   const root = top.replace(/\n$/, "");
   const isSkipped = (file: string) => {
     const absolute = path.join(root, file);
-    // The file that was named has been asked about.
-    return absolute !== named && isKeptBack(absolute);
+    // The file that was named has been asked about, as what it was then.
+    return absolute === named
+      ? isMarked(absolute) && !mayShow.includes(absolute)
+      : isKeptBack(absolute);
   };
   // A renamed file shows its content under both names.
-  const skipped = changedFiles(changed).flatMap((files) =>
-    files.some(isSkipped) ? files : [],
-  );
+  const findSkipped = () =>
+    changedFiles(changed).flatMap((files) =>
+      files.some(isSkipped) ? files : [],
+    );
+  const skipped = findSkipped();
 
   const { stdout } = await runGit(workspaceRoot, [
     "diff",
@@ -673,6 +693,10 @@ export async function gitDiff(
     scope,
     ...skipped.map((file) => `:(top,literal,exclude)${file}`),
   ]);
+  // A command can have put a secret in a file's place meanwhile.
+  if (findSkipped().length > skipped.length) {
+    throw new Error("Files changed while git compared them. Try again.");
+  }
   return {
     ...capGitDiffBytes(stdout),
     ...skippedOf(

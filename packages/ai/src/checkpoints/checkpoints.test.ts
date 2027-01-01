@@ -395,6 +395,29 @@ describe("ignored files", () => {
     },
   );
 
+  test("the mark goes with the content, not with the name", async () => {
+    const isMarked = async (file: string) =>
+      ((await stat(inRoot(file))).mode & SECRET_MARK) !== 0;
+    await writeFile(inRoot("renamed.txt"), "KEY=old\n");
+    await chmod(inRoot("renamed.txt"), 0o600 | SECRET_MARK);
+    await writeFile(inRoot("plain.txt"), "plain\n");
+    const agent = openAgent();
+
+    agent.beginTurn("Clean up");
+    await agent.bash("rm renamed.txt");
+    expect(undone(await agent.undo()).restored).toEqual(["renamed.txt"]);
+    expect(await readFile(inRoot("renamed.txt"), "utf8")).toBe("KEY=old\n");
+    expect(await isMarked("renamed.txt")).toBe(true);
+
+    agent.beginTurn("Put it in another's place");
+    await agent.bash("mv renamed.txt plain.txt");
+    expect(await isMarked("plain.txt")).toBe(true);
+    await agent.undo();
+    expect(await readFile(inRoot("plain.txt"), "utf8")).toBe("plain\n");
+    expect(await isMarked("plain.txt")).toBe(false);
+    expect(await isMarked("renamed.txt")).toBe(true);
+  });
+
   test("any file that a file tool names comes back", async () => {
     const agent = openAgent();
     agent.beginTurn("Patch the build");

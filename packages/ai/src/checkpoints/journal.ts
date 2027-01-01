@@ -10,6 +10,7 @@ const fileStateSchema = z
     mode: z.enum(["100644", "100755", "120000"]),
     oid: z.string().regex(/^[0-9a-f]{40,64}$/),
     permissions: z.number().int().optional(),
+    isSecret: z.literal(true).optional(),
   })
   .nullable();
 

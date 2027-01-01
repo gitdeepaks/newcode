@@ -9,8 +9,8 @@ import {
   withoutHooksInSettings,
 } from "../git/read-only-git";
 import { shellEnv } from "../permissions/shell-env";
-import { isHiddenFile } from "../sandbox/hidden-files";
 import type { Sandbox } from "../sandbox/sandbox";
+import { isSecretFile } from "../sandbox/secret-files";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
 import {
@@ -109,15 +109,20 @@ export async function gitCommit(
       : []),
     ...(input.all ? await git.files(["--modified"], [":/"]) : []),
   ];
-  const left = [...new Set(toStage.filter(isHiddenFile))];
+  const left = [...new Set(await git.secretsOf(toStage))];
   if (left.length > 0) {
     log.note(
       `Left out ${left.join(", ")}: newcode's sandbox hides ${left.length === 1 ? "it" : "them"}, as ${left.length === 1 ? "it" : "they"} may hold a secret. If ${left.length === 1 ? "it belongs" : "they belong"} in the commit, tell the user, who can commit ${left.length === 1 ? "it" : "them"} themselves.`,
     );
   }
-  const stage = [...new Set(toStage.filter((file) => !isHiddenFile(file)))];
+  const stage = [...new Set(toStage)].filter((file) => !left.includes(file));
   if (stage.length > 0 && !log.add(await git.stage(stage))) {
     return log.failed();
+  }
+  // Another may have taken a file's place before git read it.
+  const stagedNow = await refuseHidden(git);
+  if (stagedNow !== null) {
+    return log.failed(stagedNow);
   }
   if (sandbox?.isOn !== true) {
     // No sandbox: git runs the hooks itself, as in a terminal.
@@ -229,7 +234,7 @@ export async function gitPush(
 async function refuseHidden(
   git: ReturnType<typeof startGit>,
 ): Promise<string | null> {
-  const hidden = (await git.staged()).filter(isHiddenFile);
+  const hidden = await git.secretsOf(await git.staged());
   if (hidden.length === 0) {
     return null;
   }
@@ -269,6 +274,7 @@ function startGit(
   passEnv: readonly string[],
   sandbox: Sandbox | undefined,
 ) {
+  let top: string | undefined;
   // Git never waits for a password nobody can type.
   const env = { ...shellEnv(passEnv), GIT_TERMINAL_PROMPT: "0" };
 
@@ -283,6 +289,17 @@ function startGit(
       env,
       workspaceRoot,
     );
+  }
+
+  async function topLevel(): Promise<string | null> {
+    if (top === undefined) {
+      const ran = await outside(["rev-parse", "--show-toplevel"]);
+      if (!ran.ok) {
+        return null;
+      }
+      top = ran.stdout.replace(/\n$/, "");
+    }
+    return top;
   }
 
   return {
@@ -340,18 +357,27 @@ function startGit(
         ? `${shown} is an empty folder, which git can't commit.`
         : `${shown} doesn't exist, and git doesn't know it.`;
     },
+    /**
+     * Those that the sandbox hides, by their name or by the mark on what is
+     * there now. Named from the repository's root.
+     */
+    async secretsOf(files: string[]): Promise<string[]> {
+      const root = await topLevel();
+      return files.filter((file) =>
+        isSecretFile(root === null ? file : path.join(root, file)),
+      );
+    },
     /** Stages files named from the repository's root, as they are. */
     async stage(files: string[]): Promise<Ran> {
-      const root = await outside(["rev-parse", "--show-toplevel"]);
-      if (!root.ok) {
-        return root;
+      const root = await topLevel();
+      if (root === null) {
+        return outside(["rev-parse", "--show-toplevel"]);
       }
-      const top = root.stdout.trim();
       return outside([
         "--literal-pathspecs",
         "add",
         "--",
-        ...files.map((file) => path.join(top, file)),
+        ...files.map((file) => path.join(root, file)),
       ]);
     },
     /** What is staged, but deletions: they show nothing of a file. */

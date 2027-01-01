@@ -1,5 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+} from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -12,6 +19,7 @@ import { z } from "zod";
 import { shellEnv } from "../permissions/shell-env";
 import { holdGroup } from "../processes/process-group";
 import type { Sandbox } from "../sandbox/sandbox";
+import { hasSecretMark } from "../sandbox/secret-files";
 import {
   type DiagnosticsProvider,
   type DiagnosticsTarget,
@@ -343,10 +351,22 @@ function languageOf(file: string): string {
   return `${isTypescript ? "typescript" : "javascript"}${isJsx ? "react" : ""}`;
 }
 
+/** Null for a secret too: the server's errors would quote it. */
 function readText(file: string): string | null {
+  let fd: number;
   try {
-    return readFileSync(file, "utf8");
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch {
     return null;
+  }
+  try {
+    const info = fstatSync(fd);
+    return info.isFile() && !hasSecretMark(info)
+      ? readFileSync(fd, "utf8")
+      : null;
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
   }
 }

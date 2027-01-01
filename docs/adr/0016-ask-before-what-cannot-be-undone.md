@@ -68,6 +68,8 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 - Rules for it name the tool `read_file`. **A `deny` wins over every other rule there**, also one that comes later, and counts for a link by either name. An `allow` counts only for the file itself. A search leaves out what a rule denies or asks about.
 - **Where nobody can answer, it isn't read.** `--yolo` runs what can be undone or repeated, but it doesn't send a secret. Only a rule that the user wrote or saved allows that. The evals say no too, unless a task sets `allowsSecretFiles`.
 - `@file` still refuses these files, since there nothing is asked.
+- **A secret that a command gave another name still is one** (added 2027-01-01), where the sandbox marked it (ADR-0017). All of the above goes for it under its new name, and `git_commit` leaves it out as it does `.env`. An "always" counts for the name it has then.
+- **A yes counts for what was asked about.** If a marked file took the place of another after the question, the tool refuses it, and the next call asks.
 
 **A command that prints such a file is asked about too** (added 2026-12-27), since the model gets what a command prints (`secret-commands.ts`).
 
@@ -95,7 +97,7 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
   - git run by a script or an alias, also in the sandbox, and commits that no branch, tag, stash or reflog entry leads to
   - a file that was renamed in git: it is known by the names on the list only
   - a recursive search of a folder with more than 50,000 entries, after those
-- **Secrets in other files,** such as a password in `config.ts`, a copy of `.env` under another name, or `~/.npmrc`. The list goes by name.
+- **Secrets in other files,** such as a password in `config.ts` or `~/.npmrc`, and a copy of `.env` under another name. In the sandbox a command can't make such a copy, and a `.env` that it renames is still known. Without one, it can do both.
 - **The variables of other programs.** `ps` and `/proc` are asked about, but a program can read them in other ways. The user's shell has the same variables.
 - **Edits when `/undo` can't cover them.** Without git installed there are no Checkpoints, and edits still run unasked.
 

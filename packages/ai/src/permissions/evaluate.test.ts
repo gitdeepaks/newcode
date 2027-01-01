@@ -985,11 +985,14 @@ describe("reading a file that may hold secrets", () => {
     ["docs/id_ed25519", "../.ssh/id_ed25519"],
     // Named as a secret, but it leads to a file that isn't.
     [".env.shared", ".env.shared"],
-  ])("%s is asked about, by name", (file, named) => {
+  ])("%s is asked about, by name", async (file, named) => {
+    const absolute = path.join(secrets.root, file);
     expect(read(file)).toEqual({
       effect: "ask",
       tool: "read_file",
       subject: named,
+      // A yes is for this file, and no other that takes its place.
+      secrets: [absolute, await realpath(absolute)],
       questions: [
         {
           text: named,

@@ -55,7 +55,10 @@ A hard link to a secret doesn't get around this: the system refuses to make one.
 - **Where a file might have no mark, names have to stick:** none with a secret's name can be moved, which the system can't tell from deleting, keys in packages are closed, and folders can't be cloned. That is so when a folder can't be read, when the search takes over 5 seconds, when the project is the home folder, for a `.env` that is a pipe, and for what keeps running, such as a dev server: the user can make a new `.env` meanwhile.
 - **A file that git has exactly like that is open**, such as a committed `.envrc`: git shows it anyway, and has to read it for `status`, `switch` and `rebase`. newcode compares the content itself. Once changed, it is closed.
 - The start of the sandbox is tried with a profile that nothing in the project has a part in, and lists in a profile have a limit: a project can't make it too big to load.
-- `/undo` doesn't take the mark for a change.
+- `/undo` doesn't take the mark for a change, and a file that it puts back has the mark if it had it before.
+- **newcode's own tools run outside the sandbox, so they ask for the mark themselves** (added 2027-01-01). `sandbox/secret-files.ts` is the one place that decides whether a file may hold a secret: by its name, by where it is, or by its mark. ADR-0016 says what each tool then does.
+- **A file is looked at again once it is open**, since a command that still runs can put another in its place after the question. `grep`, `git_diff` and `git_commit` start other programs, which open the files themselves: they look before and after.
+- **Without a sandbox there are no new marks:** on Linux, and with `"sandbox": false`. There only names and places tell, so a secret that got another name is shown and committed like any file. Marks from before the sandbox was turned off still count.
 
 The price: `ls -l` shows a `T` on these files, which stays (`chmod -t` takes it off), and `chmod` and `touch` on them fail in the sandbox. The search takes about 10 ms, 45 ms with 15,000 files, 0.3 s with 200,000. Not covered: a secret that the user makes while a command in the foreground runs.
 

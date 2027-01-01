@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import { bash } from "./bash";
 import { commandOfGitTool, gitCommit, gitPush } from "./git-tools";
 import { gitDiff, gitStatus } from "./runners";
@@ -303,6 +304,65 @@ describe("files the sandbox hides are never committed", () => {
     expect(git(workspace, "diff", "--cached", "--name-only")).toBe(
       ".env.local",
     );
+  });
+
+  /** A secret with another name: the sandbox's mark is how it is known. */
+  async function addMarked(file: string) {
+    await rm(file, { force: true });
+    await writeFile(file, "KEY=secret\n");
+    await chmod(file, 0o600 | SECRET_MARK);
+  }
+
+  test("also under another name, by their mark", async () => {
+    const { workspace } = await makeRepo();
+    await addMarked(path.join(workspace, "notes.txt"));
+    await addMarked(path.join(workspace, "a.ts"));
+    await writeFile(path.join(workspace, "b.ts"), "new\n");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "everything", files: ["."], all: true },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(true);
+    expect(filesOf(workspace, "HEAD")).toBe("b.ts");
+    expect(result.output).toContain("Left out notes.txt, a.ts");
+  });
+
+  test("one with a mark that is staged already stops the commit", async () => {
+    const { workspace } = await makeRepo();
+    await addMarked(path.join(workspace, "notes.txt"));
+    git(workspace, "add", "notes.txt");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second" },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("notes.txt is staged");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  test.if(isMac)("also when a hook puts one in a file's place", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    await writeFile(path.join(workspace, ".env"), "KEY=secret\n");
+    await addHook(workspace, "pre-commit", "mv .env a.ts");
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("a.ts is staged");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
   });
 
   test.if(isMac)("also when a hook in the sandbox stages one", async () => {

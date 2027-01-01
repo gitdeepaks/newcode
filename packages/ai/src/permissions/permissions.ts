@@ -47,6 +47,12 @@ export class PermissionDeniedError extends Error {
   }
 }
 
+export type Allowed = {
+  outsideSandbox: boolean;
+  /** Absolute paths, as they were named and as they really are. */
+  secrets?: readonly string[];
+};
+
 /**
  * Decides whether a tool call may run, asking the user where the rules and
  * newcode's own list say to.
@@ -54,13 +60,14 @@ export class PermissionDeniedError extends Error {
 export type Permissions = {
   /**
    * Throws `PermissionDeniedError` if the call must not run. Says whether it
-   * runs outside the sandbox: only after a yes or a rule of the user's.
+   * runs outside the sandbox, and which files it may show though they hold
+   * secrets: both only after a yes or a rule of the user's.
    */
   check(
     tool: string,
     input: unknown,
     askedBy?: string | null,
-  ): Promise<{ outsideSandbox: boolean }>;
+  ): Promise<Allowed>;
   /**
    * Which files a search leaves out, by their absolute paths, under the rules
    * as they are now.
@@ -231,6 +238,8 @@ export function createPermissions({
           "With --yolo, no command leaves the sandbox",
         );
       }
+      const mayShow =
+        permission.secrets === undefined ? {} : { secrets: permission.secrets };
       const programs = await findNewPrograms(tool, input, env);
       const request = withPrograms(
         toAsk(permission, leaving),
@@ -254,12 +263,13 @@ export function createPermissions({
         }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
         // sandbox, also not by a rule.
-        return { outsideSandbox: false };
+        return { outsideSandbox: false, ...mayShow };
       }
       if (request === null) {
         return {
           outsideSandbox:
             permission.effect === "allow" && permission.outside === true,
+          ...mayShow,
         };
       }
       const answer = await ask({ ...request, askedBy });
@@ -284,6 +294,7 @@ export function createPermissions({
       }
       return {
         outsideSandbox: leaving !== null || permission.outside === true,
+        ...mayShow,
       };
     },
   };

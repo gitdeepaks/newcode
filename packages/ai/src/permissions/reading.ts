@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
-import { createSecretCheck } from "../sandbox/hidden-files";
+import { createSecretCheck } from "../sandbox/secret-files";
 import type { Place } from "./command-risk";
 import type { Permission } from "./evaluate";
 import { contains } from "./risk";
@@ -59,12 +59,17 @@ export function evaluateReading(
       ? secret === undefined && !leadsOut
       : rule.effect === "allow"
   ) {
-    return { effect: "allow" };
+    return {
+      effect: "allow",
+      ...(rule === undefined ? {} : { secrets: [file, real] }),
+    };
   }
   return {
     effect: "ask",
     tool: "read_file",
     subject,
+    // A yes to another question isn't one to a secret that takes its place.
+    ...(secret === undefined ? {} : { secrets: [file, real] }),
     questions: [
       {
         text: subject,

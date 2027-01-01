@@ -58,6 +58,11 @@ export type ToolOptions = ToolCallWatch & {
    * may hold secrets.
    */
   isKeptBack?: (file: string) => boolean;
+  /**
+   * Files that this call may show though the sandbox marked them as secrets,
+   * by absolute path. Without it, none.
+   */
+  mayShow?: readonly string[];
   /** Keeps what `bash` leaves running. Without it, `bash` can't. */
   background?: BackgroundCommands;
   /** Finds type errors. Without it, edits don't report any. */

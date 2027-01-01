@@ -35,6 +35,8 @@ export type PermissionQuestion = {
 export type Permission =
   | {
       effect: "allow";
+      /** Real and named paths that may be shown even if they hold secrets. */
+      secrets?: readonly string[];
       /** It runs outside the sandbox: see `runsOutside`. */
       outside?: true;
     }
@@ -46,6 +48,8 @@ export type Permission =
       questions: PermissionQuestion[];
       /** After a yes it runs outside the sandbox. */
       outside?: true;
+      /** The same as for "allow", after a yes. */
+      secrets?: readonly string[];
     }
   | { effect: "deny"; text: string; reason: string };
 
@@ -231,13 +235,18 @@ function allOf(permissions: readonly Permission[]): Permission {
       asks.push(permission);
     }
   }
+  const secrets = permissions.flatMap((permission) =>
+    permission.effect === "deny" ? [] : (permission.secrets ?? []),
+  );
+  const mayShow = secrets.length === 0 ? {} : { secrets };
   const [first] = asks;
   if (first === undefined) {
-    return { effect: "allow" };
+    return { effect: "allow", ...mayShow };
   }
   return {
     effect: "ask",
     tool: first.tool,
+    ...mayShow,
     subject: [...new Set(asks.map(({ subject }) => subject))].join(", "),
     // A remembered answer is a rule for one tool: the first one's.
     questions: asks.flatMap(({ tool, questions }) =>

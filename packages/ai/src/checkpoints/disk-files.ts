@@ -10,6 +10,8 @@ import {
   symlink,
 } from "node:fs/promises";
 import path from "node:path";
+import { isHiddenFile } from "../sandbox/hidden-files";
+import { hasSecretMark } from "../sandbox/secret-files";
 import { PERMISSIONS, SECRET_MARK } from "../sandbox/secret-marks";
 import { changeFile, replaceFile } from "../tools/file-writes";
 import type { FileState } from "./shadow-repo";
@@ -81,8 +83,15 @@ export async function restoreFile(
   }
   const current =
     existing?.isFile() === true ? existing.mode & PERMISSIONS : null;
-  // newcode's own, for the sandbox.
-  const mark = current === null ? 0 : (existing?.mode ?? 0) & SECRET_MARK;
+  // The sandbox's mark goes with the content, so one that came with what the
+  // agent put there goes again. Not by a secret's name: a snapshot doesn't see
+  // a mark that was added while the content stayed the same.
+  const isSecret =
+    state.isSecret === true ||
+    (existing !== null &&
+      hasSecretMark(existing) &&
+      (isHiddenFile(filePath) || left?.isSecret !== true));
+  const mark = isSecret ? SECRET_MARK : 0;
   const permissions =
     current === null || left === null || current === permissionsOf(left)
       ? permissionsOf(state)
@@ -92,7 +101,7 @@ export async function restoreFile(
       // The agent may have made it read-only.
       await chmod(target, permissions | mark | 0o200);
     }
-    await replaceFile(target, content, permissions);
+    await replaceFile(target, content, permissions | mark);
     await chmod(target, permissions | mark);
   });
 }

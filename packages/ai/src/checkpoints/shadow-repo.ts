@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { QUIET_GIT } from "../git/read-only-git";
+import { hasSecretMark } from "../sandbox/secret-files";
 import { PERMISSIONS } from "../sandbox/secret-marks";
 import { isBehindLink } from "./disk-files";
 import { findPreciousFiles, REBUILT_FOLDERS } from "./precious-files";
@@ -29,6 +30,8 @@ export type FileState = {
   oid: string;
   /** Set when they aren't the usual 0644 or 0755, which git doesn't keep. */
   permissions?: number | undefined;
+  /** Whether the sandbox had marked it as a secret (ADR-0017). */
+  isSecret?: true | undefined;
 } | null;
 
 export type FileChange = {
@@ -53,6 +56,8 @@ export type Snapshot = {
   /** Repositories inside this one, which need a shadow of their own. */
   nested: readonly string[];
   permissions: ReadonlyMap<string, number>;
+  /** Files that the sandbox had marked as secrets. */
+  secrets: ReadonlySet<string>;
   /** The commit the user's own repository is at. */
   head: string | null;
   /** How much was read, so at most this much was added to the disk. */
@@ -101,6 +106,7 @@ export async function openShadowRepo({
     : null;
   const indexFile = path.join(dir, `index-${randomUUID()}`);
   const permissions = new Map<string, number>();
+  const secrets = new Set<string>();
   let permissionsRead = false;
   let emptyBlob: Promise<string> | undefined;
 
@@ -209,6 +215,11 @@ export async function openShadowRepo({
     tooBig: Map<string, string>,
   ): Promise<number> {
     const stats = await lstat(path.join(root, file)).catch(() => null);
+    if (stats !== null && hasSecretMark(stats)) {
+      secrets.add(file);
+    } else {
+      secrets.delete(file);
+    }
     if (stats === null || !stats.isFile()) {
       permissions.delete(file);
       return 0;
@@ -384,6 +395,7 @@ export async function openShadowRepo({
         tooBig,
         nested,
         permissions: new Map(permissions),
+        secrets: new Set(secrets),
         head: await head,
         bytes,
       };
@@ -403,6 +415,7 @@ export async function openShadowRepo({
         tooBig,
         nested: [],
         permissions: new Map(permissions),
+        secrets: new Set(secrets),
         head: await readHead(root),
         bytes,
       };
@@ -434,8 +447,8 @@ export async function openShadowRepo({
           .split(" ");
         const change = {
           path: file,
-          before: fileState(oldMode, oldOid, before.permissions.get(file)),
-          after: fileState(newMode, newOid, after.permissions.get(file)),
+          before: fileState(oldMode, oldOid, before, file),
+          after: fileState(newMode, newOid, after, file),
         };
         const isTooBig = before.tooBig.has(file) || after.tooBig.has(file);
         const wasThere =
@@ -749,15 +762,18 @@ async function filesStoredConverted(root: string): Promise<string[]> {
 function fileState(
   mode: string,
   oid: string,
-  permissions: number | undefined,
+  { permissions, secrets }: Snapshot,
+  file: string,
 ): FileState {
+  const own = permissions.get(file);
   switch (mode) {
     case "100644":
     case "100755":
       return {
         mode,
         oid,
-        ...(permissions === undefined ? {} : { permissions }),
+        ...(own === undefined ? {} : { permissions: own }),
+        ...(secrets.has(file) ? { isSecret: true } : {}),
       };
     case "120000":
       return { mode, oid };
