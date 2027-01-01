@@ -4,6 +4,8 @@
  * own environment can hold API keys (ADR-0016).
  */
 
+import { z } from "zod";
+
 /** Their names, in capitals: Windows ignores case. */
 const PASSED = new Set(
   `
@@ -73,21 +75,90 @@ export function shellEnv(
   return passed;
 }
 
+/**
+ * The names that newcode left out when it started again, as JSON. With its
+ * process id, which the restart keeps: what another newcode left is no sign
+ * that this one did it.
+ */
+const LEFT_BEHIND = "NEWCODE_LEFT_BEHIND";
+
+const leftBehindSchema = z.object({
+  pid: z.number(),
+  names: z.array(z.string()),
+});
+
+function leftBehind(env: NodeJS.ProcessEnv): string[] | null {
+  try {
+    const left = leftBehindSchema.parse(JSON.parse(env[LEFT_BEHIND] ?? ""));
+    return left.pid === process.pid ? left.names : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The environment for newcode itself: any program of the user's can read what
+ * a process was started with, also from the sandbox (ADR-0016). Has what
+ * commands get, and what `isOwn` says that newcode needs. Null if there is
+ * nothing to leave out, or if that was done already, so it can't go on
+ * forever.
+ */
+export function withoutSecrets(
+  {
+    passEnv,
+    isOwn,
+  }: {
+    passEnv: readonly string[];
+    isOwn: (name: string) => boolean;
+  },
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> | null {
+  if (leftBehind(env) !== null) {
+    return null;
+  }
+  const kept: Record<string, string> = {};
+  const names: string[] = [];
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined) {
+      continue;
+    }
+    if (
+      isPassed(name, value, passEnv) ||
+      isOwn(name) ||
+      SET_BY_BASH.test(name) ||
+      // newcode can't reach its server without it, password or not.
+      PROXIES.test(name.toUpperCase())
+    ) {
+      kept[name] = value;
+    } else if (name !== LEFT_BEHIND) {
+      names.push(name);
+    }
+  }
+  return names.length === 0
+    ? null
+    : {
+        ...kept,
+        [LEFT_BEHIND]: JSON.stringify({ pid: process.pid, names }),
+      };
+}
+
 /** Bash sets these by itself, whatever it is given. */
 const SET_BY_BASH = /^(?:PWD|OLDPWD|SHLVL|_)$/;
 
-/** The names that `shellEnv` leaves out. */
+/** The names that `shellEnv` leaves out, or that newcode started without. */
 export function withheldNames(
   extra: readonly string[] = [],
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const passed = shellEnv(extra, env);
-  return Object.keys(env)
-    .filter(
-      (name) =>
-        env[name] !== undefined && !(name in passed) && !SET_BY_BASH.test(name),
-    )
-    .sort();
+  const names = Object.keys(env).filter(
+    (name) =>
+      env[name] !== undefined &&
+      !(name in passed) &&
+      !SET_BY_BASH.test(name) &&
+      name !== LEFT_BEHIND,
+  );
+  return [...names, ...(leftBehind(env) ?? [])].sort();
 }
 
 /** Names in what is said about them, so a long list doesn't hide the rest. */
@@ -190,6 +261,6 @@ export function missingEnv(
 /** What the model is told about them. */
 export function missingEnvNote(names: readonly string[]): string {
   return names.length === 0
-    ? `[This may be because newcode keeps variables that could be secrets from commands. Only the user can pass one on, with "passEnv" in newcode's config.json.]`
-    : `[newcode kept ${names.join(", ")} from this command, since it may be a secret. Only the user can change that, by adding the name to "passEnv" in newcode's config.json.]`;
+    ? `[This may be because newcode keeps variables that could be secrets from commands. Only the user can pass one on, with "passEnv" in newcode's config.json and a new start of newcode.]`
+    : `[newcode kept ${names.join(", ")} from this command, since it may be a secret. Only the user can change that, by adding the name to "passEnv" in newcode's config.json and starting newcode again.]`;
 }

@@ -6,7 +6,7 @@ import { getModeConfig, type Mode } from "../modes";
 import type { Permissions } from "../permissions/permissions";
 import type { Sandbox } from "../sandbox/sandbox";
 import type { BackgroundCommands } from "./background-commands";
-import type { ToolCallWatch, ToolOutput } from "./definition";
+import type { ToolCallWatch, ToolOptions, ToolOutput } from "./definition";
 import { withDiagnostics } from "./diagnostics-tool";
 import type { AskUser } from "./question";
 import { getCodingToolHandlersForMode } from "./registry";
@@ -17,13 +17,16 @@ import type { RunTask } from "./task";
 /** What a call says that was made, but stopped before it ran. */
 export const STOPPED_BEFORE_RUN = "Not run. The user stopped the turn.";
 
+/** What one call is run with. */
+type CallOptions = ToolCallWatch & Pick<ToolOptions, "mayShow" | "programs">;
+
 export type RunTool = {
   <T extends ToolName>(
     name: T,
     input: unknown,
-    watch?: ToolCallWatch,
+    options?: CallOptions,
   ): Promise<ToolOutput<(typeof toolSpecs)[T]>>;
-  (name: string, input: unknown, watch?: ToolCallWatch): Promise<unknown>;
+  (name: string, input: unknown, options?: CallOptions): Promise<unknown>;
 };
 
 // Capture the canonical (realpath'd) workspace root once at CLI startup.
@@ -75,17 +78,17 @@ export function createRunTool({
   function runTool<T extends ToolName>(
     name: T,
     input: unknown,
-    watch?: ToolCallWatch,
+    options?: CallOptions,
   ): Promise<ToolOutput<(typeof toolSpecs)[T]>>;
   function runTool(
     name: string,
     input: unknown,
-    watch?: ToolCallWatch,
+    options?: CallOptions,
   ): Promise<unknown>;
   async function runTool(
     name: string,
     input: unknown,
-    watch: ToolCallWatch = {},
+    options: CallOptions = {},
   ): Promise<unknown> {
     if (!isToolName(name)) {
       throw new Error(`Unknown tool: ${name}`);
@@ -105,7 +108,7 @@ export function createRunTool({
     }
 
     return toolHandler(root, input, {
-      ...watch,
+      ...options,
       passEnv: getPassEnv(),
       sandbox,
       reads,
@@ -148,7 +151,11 @@ export function createGuardedRunTool({
   const inside = createRunTool(options);
   const outside = createRunTool({
     ...options,
-    sandbox: { isOn: false, reason: "the user let this command out" },
+    sandbox: {
+      isOn: false,
+      reason: "the user let this command out",
+      ...(options.sandbox?.isOn === true ? { isLetOut: true } : {}),
+    },
   });
   const { tools } = options;
   const allowedTools: readonly string[] = getModeConfig(
@@ -162,7 +169,11 @@ export function createGuardedRunTool({
   ): Promise<unknown> {
     // A tool this mode lacks is refused by itself; there is nothing to ask.
     // Before recording: what the user saves while deciding is theirs.
-    const { outsideSandbox } = allowedTools.includes(name)
+    const {
+      outsideSandbox,
+      secrets = [],
+      programs = [],
+    } = allowedTools.includes(name)
       ? await permissions.check(name, input, askedBy)
       : { outsideSandbox: false };
     const { signal } = watch;
@@ -172,7 +183,7 @@ export function createGuardedRunTool({
     // Only bash leaves: the git tools run their hooks in the sandbox anyway.
     const runTool = outsideSandbox && name === "bash" ? outside : inside;
     const output = await checkpoints.record(name, input, () =>
-      runTool(name, input, watch),
+      runTool(name, input, { ...watch, mayShow: secrets, programs }),
     );
     // After recording too: what the user saves meanwhile is theirs.
     return withDiagnostics(

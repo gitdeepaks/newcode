@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { getToolName, isToolUIPart } from "ai";
 import { codingModelIdSchema, getCodingModel } from "newcode-ai";
+import { writeFresh } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
 import { describeChecks } from "./checks-summary";
 import { formatToolSummary } from "./tool-summary";
@@ -122,7 +123,8 @@ export async function exportSession(
     folder,
     `newcode-session-${sessionId.slice(0, 12)}.${format === "json" ? "json" : "md"}`,
   );
-  await Bun.write(
+  // A command could have put a link there: the name is known beforehand.
+  await writeFresh(
     path,
     format === "json"
       ? sessionJson(messages, options)

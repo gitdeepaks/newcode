@@ -57,6 +57,12 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 
 **`bash` gets an allow-list of environment variables.** `PATH`, `HOME`, the language and the toolchain paths pass; everything else is kept back, since no pattern knows every secret's name. Checks get the same list. The user adds names with `"passEnv"` in `config.json`. When a command fails and seems to miss a variable that was kept back, the user sees a hint that names it, `passEnv` and the file, and the model is told the name too. Neither is shown the value. A project can print any name to get such a hint, so it also says who would see the value.
 
+**newcode itself runs without those variables too** (added 2027-01-01). The system shows any program of the user's what another one was started with, and no rule of the sandbox closes that. So before it reads anything of the project, newcode starts again in the same process (`process.execve`, `apps/cli/src/lib/own-env.ts`) with what commands get, `passEnv` and what it needs itself. It stays the same process, so the terminal, its keys, the folder and the exit code are as before. It leaves the names that are missing, with its process id, which also stops it from doing so twice.
+
+- A name added to `passEnv` counts from the next start: newcode doesn't have the value any more.
+- **Still open:** the same variables in the user's other programs, such as the shell that started newcode, and a proxy address with a password, without which newcode can't reach its server. If the restart fails, newcode goes on, and `/permissions` says so.
+- **This needs Bun 1.3.14,** the first with `process.execve`. newcode asks for 1.4.0, since the marks of ADR-0017 need that.
+
 **newcode's own settings are always asked about**, also when the home folder is the project. Who can write `config.json` can allow anything.
 
 **A file that may hold secrets is asked about before the model gets it** (added 2026-12-27). What was sent to the model provider can't be taken back, and `/undo` doesn't cover it.
@@ -68,6 +74,8 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
 - Rules for it name the tool `read_file`. **A `deny` wins over every other rule there**, also one that comes later, and counts for a link by either name. An `allow` counts only for the file itself. A search leaves out what a rule denies or asks about.
 - **Where nobody can answer, it isn't read.** `--yolo` runs what can be undone or repeated, but it doesn't send a secret. Only a rule that the user wrote or saved allows that. The evals say no too, unless a task sets `allowsSecretFiles`.
 - `@file` still refuses these files, since there nothing is asked.
+- **A secret that a command gave another name still is one** (added 2027-01-01), where the sandbox marked it (ADR-0017). All of the above goes for it under its new name, and `git_commit` leaves it out as it does `.env`. An "always" counts for the name it has then.
+- **A yes counts for what was asked about.** If a marked file took the place of another after the question, the tool refuses it, and the next call asks.
 
 **A command that prints such a file is asked about too** (added 2026-12-27), since the model gets what a command prints (`secret-commands.ts`).
 
@@ -95,8 +103,8 @@ Both the CLI and the eval runner go through `createGuardedRunTool`, so the eval 
   - git run by a script or an alias, also in the sandbox, and commits that no branch, tag, stash or reflog entry leads to
   - a file that was renamed in git: it is known by the names on the list only
   - a recursive search of a folder with more than 50,000 entries, after those
-- **Secrets in other files,** such as a password in `config.ts`, a copy of `.env` under another name, or `~/.npmrc`. The list goes by name.
-- **The variables of other programs.** `ps` and `/proc` are asked about, but a program can read them in other ways. The user's shell has the same variables.
+- **Secrets in other files,** such as a password in `config.ts` or `~/.npmrc`, and a copy of `.env` under another name. In the sandbox a command can't make such a copy, and a `.env` that it renames is still known. Without one, it can do both.
+- **The variables of the user's other programs,** such as the shell that started newcode. `ps` and `/proc` are asked about, but a program can read them in other ways.
 - **Edits when `/undo` can't cover them.** Without git installed there are no Checkpoints, and edits still run unasked.
 
 ## How it was tested

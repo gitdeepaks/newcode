@@ -58,6 +58,17 @@ export type ToolOptions = ToolCallWatch & {
    * may hold secrets.
    */
   isKeptBack?: (file: string) => boolean;
+  /**
+   * Files that this call may show though the sandbox marked them as secrets,
+   * by absolute path. Without it, none.
+   */
+  mayShow?: readonly string[];
+  /**
+   * The programs of the project's that git may start for this call, by their
+   * digests: the user knows of these. Null when they can't be known, and the
+   * user said yes. Without it, nothing is checked.
+   */
+  programs?: readonly string[] | null;
   /** Keeps what `bash` leaves running. Without it, `bash` can't. */
   background?: BackgroundCommands;
   /** Finds type errors. Without it, edits don't report any. */

@@ -11,6 +11,7 @@ import {
 import { type ProgramSetting, programSettingSchema } from "newcode-ai/client";
 import { z } from "zod";
 import { getConfigRoot } from "./config-paths";
+import { passEnvSchema } from "./pass-env";
 import { replaceFile } from "./replace-file";
 import { type ThemeName, themeNames } from "./theme-names";
 
@@ -31,8 +32,7 @@ const configSchema = z.looseObject({
   // An unknown model must not cost the other settings.
   modelId: savedCodingModelIdSchema.optional().catch(undefined),
   themeName: z.enum(themeNames).optional().catch(undefined),
-  /** Variables of the user's environment that commands may see, by name. */
-  passEnv: z.array(z.string()).optional().catch(undefined),
+  passEnv: passEnvSchema,
   /** Only `false` turns the sandbox off (ADR-0017); a mistake leaves it on. */
   sandbox: z.boolean().optional().catch(undefined),
   /**

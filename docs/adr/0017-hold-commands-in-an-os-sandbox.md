@@ -43,16 +43,40 @@ Codex uses `sandbox-exec` and bubblewrap too, and Claude Code has a sandbox for 
 
 - in every folder, the Workspace included: `.env*`, but not templates such as `.env.example`, `.env.sample` or `.env.template`, which hold no secrets;
 - in the Workspace and the home folder: `*.pem`, `*.key`, `*.p12` and `*.pfx`, but not in `node_modules` or `site-packages`. Elsewhere they are the system's certificates (`/etc/ssl/cert.pem`), and there they are the certificates that packages bring (`certifi`): HTTPS needs both;
-- in the home folder: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.pgpass`, and newcode's own config and Checkpoints;
+- in the home folder: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker/config.json`, `~/.git-credentials`, `~/.netrc`, `~/.pgpass`, the histories of shells and the like (the list is `HOME_SECRETS`), and newcode's own config and Checkpoints;
 - the clipboard, on macOS.
 
 A hard link to a secret doesn't get around this: the system refuses to make one.
+
+**A path isn't the file, so secrets in the folders that commands may write to have a mark.** Rules on names alone can be got round by whoever can rename and move things. Before each command newcode looks for these files and sets the sticky bit on them (`sandbox/secret-marks.ts`), which macOS ignores for files, and the profile closes every file that has it. The bit is part of the file, so it stays when the file or a folder with it is moved, swapped or cloned. The rules on names are still there. Some disks, such as exFAT, and Bun before 1.4.0 drop the bit without an error. So newcode looks whether it is there, and where it isn't, no command may move or delete a file with a secret's name.
+
+- A command can overwrite and delete a marked file, so git, clean-ups and `rm -rf dist` work. Everything else about it is closed (`chmod`, flags, owner, ACLs, `touch`), or the mark could be taken off.
+- A file that a link called `.env` leads to is marked too, or closed by its path where commands can't write.
+- **Where a file might have no mark, names have to stick:** none with a secret's name can be moved, which the system can't tell from deleting, keys in packages are closed, and folders can't be cloned. That is so when a folder can't be read, when the search takes over 5 seconds, when the project is the home folder, for a `.env` that is a pipe, and for what keeps running, such as a dev server: the user can make a new `.env` meanwhile.
+- **A file that git has exactly like that is open**, such as a committed `.envrc`: git shows it anyway, and has to read it for `status`, `switch` and `rebase`. newcode compares the content itself. Once changed, it is closed.
+- The start of the sandbox is tried with a profile that nothing in the project has a part in, and lists in a profile have a limit: a project can't make it too big to load.
+- `/undo` doesn't take the mark for a change, and a file that it puts back has the mark if it had it before.
+- **newcode's own tools run outside the sandbox, so they ask for the mark themselves** (added 2027-01-01). `sandbox/secret-files.ts` is the one place that decides whether a file may hold a secret: by its name, by where it is, or by its mark. ADR-0016 says what each tool then does.
+- **A file is looked at again once it is open**, since a command that still runs can put another in its place after the question. `grep`, `git_diff` and `git_commit` start other programs, which open the files themselves: they look before and after.
+- **Without a sandbox there are no new marks:** on Linux, and with `"sandbox": false`. There only names and places tell, so a secret that got another name is shown and committed like any file. Marks from before the sandbox was turned off still count.
+
+The price: `ls -l` shows a `T` on these files, which stays (`chmod -t` takes it off), and `chmod` and `touch` on them fail in the sandbox. The search takes about 10 ms, 45 ms with 15,000 files, 0.3 s with 200,000. Not covered: a secret that the user makes while a command in the foreground runs.
+
+We first tried to make every name stick, and listed the folders with secrets in the profile. It broke `git merge`, clean-ups and builds, and the list could be got round and made too long.
 
 Closing everything else would break toolchains in ways that are hard to explain. The price: a command can read other projects' code.
 
 **Bun is told not to load `.env`** (`BUN_OPTIONS=--no-env-file`). Otherwise every `bun` command in a folder with a `.env` fails, since Bun reads it before anything else. A test that needs a value from `.env` gets it through `passEnv` instead, and the hint for a missing variable says so.
 
-**In `.git`, the hooks, `config` and the folder's own name are closed.** Hooks and `config` can make git run something later, outside the sandbox. Without the name, a command renames `.git`, makes a new one and puts a hook in it. On Linux `.git` becomes a mount point of its own, which can't be renamed; on macOS the profile forbids it. The price: `git remote add` fails, and a new branch isn't linked to its remote.
+**In `.git`, the hooks, `config`, `commondir` and the folder's own name are closed.** Hooks and `config` can make git run something later, outside the sandbox. `commondir` names another folder for git to read both in; git only makes one for a worktree. Without the name, a command renames `.git`, makes a new one and puts a hook in it. On Linux `.git` becomes a mount point of its own, which can't be renamed; on macOS the profile forbids it. The price: `git remote add` fails, and a new branch isn't linked to its remote.
+
+**A `.git` file opens only a folder that is git's** (added 2027-01-01). In a worktree or submodule, git's folder is outside the project, and commands may write there. The file that names it can come with a download, and `commondir` in it from an earlier command. So newcode opens it only if it has what a git folder has, and for a worktree, only if it lies in `worktrees` of the other. Otherwise git in the sandbox can't write to it. Not covered: a file that names another real repository, whose branches and files in `.git` commands could then change, but not its hooks and settings.
+
+**What newcode writes outside the sandbox never goes through a link** (added 2027-01-01). A command can put a link where newcode, or git that it runs outside, writes next.
+
+- newcode removes what is there and makes a new file, or stops (`tools/fresh-file.ts`): the commit message, which hooks may still change, the input of a pre-push hook, and `/export`.
+- Git itself writes through links in its index, refs and logs, and a log has the commit message in it. `git_commit` and `git_push` look at the files that git is about to write, and stop at one that leads elsewhere (`git/redirected-files.ts`).
+- Not covered: a command that still runs and puts the link there between that look and git.
 
 **Other apps are out of reach.** On macOS, `osascript`, `open`, `automator` and `shortcuts` can't be started, Launch Services can't be reached, so a command can't start an app that would run outside the sandbox, and no Apple Event can be sent, also not by a program that calls the system directly. Local sockets are closed too, so a command can't hand its work to a program that is already running, such as `tmux` or Docker. On macOS the profile closes them, except the one that looks up names. On Linux the sandbox gets a `/tmp` of its own and doesn't see `/run`, which hides the usual ones; sockets without a file need a filter on system calls (seccomp), as Codex has. `localhost` stays open, for test servers.
 
@@ -94,7 +118,27 @@ When `git commit` or `git push` fails in `bash` in the sandbox, the model is tol
 
 `git_commit` uses no file monitor, and in the sandbox refuses when nothing is staged. It keeps the repository's filters and signing program: without them it would commit something else than `git commit` does, such as a file that `git-crypt` should have encrypted.
 
-**A program that the project's own git settings name needs a yes** (`packages/ai/src/git/repository-programs.ts`): before `git_commit` starts it outside the sandbox, and before `git status` and other git commands that read do where there is no sandbox. In the sandbox those aren't asked about, as the program stays in it. The question shows the program and the setting. As with a project's files (ADR-0020), a yes for the project is kept in the user's config, by a hash of exactly that setting, or of a hook's content; another value is asked about again, and nothing in the Workspace can answer. The user's own global settings, such as signing and Git LFS, are never asked about, and neither is a setting that says the same as the user's own, or Husky's hooks, which run in the sandbox. So do hooks in the settings (`hook.*.command`, since git 2.54): git outside it runs with each of them off. With `--yolo` such a commit is refused, since nothing leaves the sandbox then. A yes is for the setting: a script in the project that it names can still change.
+**A program that the project's own git settings name needs a yes** (`packages/ai/src/git/repository-programs.ts`): before `git_commit` or `git_push` starts it outside the sandbox, and before `git status` and other git commands that read do where there is no sandbox. In the sandbox those aren't asked about, as the program stays in it. The question shows the program and the setting. As with a project's files (ADR-0020), a yes for the project is kept in the user's config, by a hash of exactly that setting, or of a hook's content; another value is asked about again, and nothing in the Workspace can answer. The user's own global settings, such as signing and Git LFS, are never asked about, and neither is a setting that says the same as the user's own, or Husky's hooks, which run in the sandbox. So do hooks in the settings (`hook.*.command`, since git 2.54): git outside it runs with each of them off. With `--yolo` such a commit or push is refused, since nothing leaves the sandbox then. A yes is for the setting: a script in the project that it names can still change.
+
+**For a push, more settings name one** (added 2027-01-01, `packages/ai/src/git/push-programs.ts`), by git's manuals: `core.sshCommand`, `core.gitProxy`, `core.askPass`, credential helpers, the remote's `receivepack`, `uploadpack` and `vcs`, and the signing programs.
+
+- **The address can be one too,** as `ext::command` or `name://…`. newcode takes the addresses from git itself, after `insteadOf` and `pushInsteadOf`, as two settings can make one together.
+- **A remote on this computer runs its own hooks and settings.** They are asked about when commands can write to it.
+- **A submodule isn't pushed along** (`push.recurseSubmodules`), since commands can write its settings. Git then stops when the remote lacks one of its commits, and says which.
+- **newcode looks again right before git starts,** for a commit too: a hook runs after the question, and settings can include a file of the project's. What the user didn't see stops it, and the next try asks.
+- Not covered: a change between that last look and git's start, and `git push` in `bash` after a yes. That runs outside with the project's hooks and settings, as before; the model is told to use the tool.
+
+### Programs that newcode starts outside the sandbox
+
+Added 2027-01-01. With an active `.venv`, or `node_modules/.bin` on the PATH, the first folder that is searched for `git` is one that commands in the sandbox can write to. So newcode never leaves it to the system to find a program that it starts outside (`outsideProgram` in `packages/ai/src/processes/outside-program.ts`).
+
+- **It starts the full path of the first one that commands can't have put there.** Left out are the project, the temporary folders and newcode's cache, also where a link leads there or only passes through, and folders on the PATH without a full path. Folders are compared by what they are on the disk, as one can be spelled in many ways. `createSandbox` says where commands can write, so there is one list.
+- **Git gets a PATH without those folders,** as it starts `ssh`, `gpg` and credential helpers by their names.
+- **When no other one is left, newcode says so and starts none.** `/undo` is off then, and git's history can't be searched for secrets, so commands that print from it are asked about.
+- **In the sandbox nothing changes:** commands, Checks and the project's hooks get the PATH as the user has it.
+- **A command that the user lets out of the sandbox gets the PATH without those folders too:** the user said yes to `git`, not to what a command may have put in its place. A program of the project's has to be named by its path there, such as `.venv/bin/python`.
+- **Without a sandbox,** newcode's own programs are found the same way, but git's hooks run in git itself, and commands run as they are, so those two keep the PATH.
+- Not covered: a link that the user made themselves, in a folder that is safe, to a program in the project (`bun link`): newcode won't start it, but git could, if it has the name of one that git looks for.
 
 ### Linux
 
@@ -138,7 +182,7 @@ On Linux, with bubblewrap 0.6 and 0.9 on GitHub's Ubuntu 22.04 and 24.04 runners
 ## Still to find out
 
 - On Linux: `git commit` and `git rebase` inside bubblewrap, and why the in-memory Postgres fails inside it on Ubuntu 24.04.
-- Whether `~/.npmrc` can stay readable: installs from a private registry need it, and it holds a token. Claude Code leaves it readable for that reason. It is readable now.
+- Whether `~/.npmrc` and `~/.config/gh` can stay readable: npm and `gh` fail without them, and they can hold a token. Claude Code leaves `~/.npmrc` readable for that reason. Both are readable now.
 - What breaks with other tools: Xcode, Gradle, Docker Compose, pnpm's shared store, and a fetch over SSH.
 
 ## Consequences

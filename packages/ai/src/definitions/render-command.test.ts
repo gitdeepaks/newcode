@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
   link,
   mkdir,
   mkdtemp,
@@ -20,6 +21,7 @@ import {
   openCheckpoints,
   type PermissionAnswer,
 } from "../client";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import { loadCommands } from "./load-commands";
 import { renderCommand } from "./render-command";
 import { allowFile } from "./trust";
@@ -238,8 +240,12 @@ describe("files that aren't included", () => {
       join(workspace, "shared/settings"),
       join(workspace, "app/.env"),
     );
+    // Renamed by a command, which the sandbox's mark tells.
+    await put("notes.txt", "KEY=1");
+    await chmod(join(workspace, "notes.txt"), 0o600 | SECRET_MARK);
     for (const file of [
       ".env",
+      "notes.txt",
       "app/.env.local",
       "certs/server.pem",
       ".git/config",

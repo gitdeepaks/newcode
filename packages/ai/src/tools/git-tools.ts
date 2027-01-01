@@ -1,18 +1,28 @@
 import { constants, existsSync } from "node:fs";
-import { open, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { plainLine } from "../definitions/plain-line";
+import { pushPrograms } from "../git/push-programs";
 import {
   NO_HOOKS,
   NO_MONITOR,
   PLAIN_NAMES,
   withoutHooksInSettings,
 } from "../git/read-only-git";
+import { redirectedFile } from "../git/redirected-files";
+import {
+  type ProgramSetting,
+  repositoryPrograms,
+} from "../git/repository-programs";
 import { shellEnv } from "../permissions/shell-env";
-import { isHiddenFile } from "../sandbox/hidden-files";
+import { outsideProgram } from "../processes/outside-program";
 import type { Sandbox } from "../sandbox/sandbox";
+import { isSecretFile } from "../sandbox/secret-files";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
+import { displayPath } from "./edit-tools";
+import { writeFresh } from "./fresh-file";
 import {
   type GitCommitInput,
   type GitPushInput,
@@ -78,13 +88,17 @@ export function gitToolNote(command: string): string | null {
 export async function gitCommit(
   workspaceRoot: string,
   input: GitCommitInput,
-  { passEnv = [], sandbox }: ToolOptions = {},
+  { passEnv = [], sandbox, programs }: ToolOptions = {},
 ): Promise<GitRunOutput> {
   const files = (input.files ?? []).map((file) =>
     resolveWithinWorkspace(workspaceRoot, file),
   );
   const git = startGit(workspaceRoot, passEnv, sandbox);
   const log = new Output();
+  const redirected = await git.whyNotSafe(["HEAD"]);
+  if (redirected !== null) {
+    return log.failed(redirected);
+  }
 
   // Git runs outside the sandbox, so it could commit, and `git_push` publish,
   // what the sandbox hides. It stages none of those, and commits none.
@@ -109,15 +123,20 @@ export async function gitCommit(
       : []),
     ...(input.all ? await git.files(["--modified"], [":/"]) : []),
   ];
-  const left = [...new Set(toStage.filter(isHiddenFile))];
+  const left = [...new Set(await git.secretsOf(toStage))];
   if (left.length > 0) {
     log.note(
       `Left out ${left.join(", ")}: newcode's sandbox hides ${left.length === 1 ? "it" : "them"}, as ${left.length === 1 ? "it" : "they"} may hold a secret. If ${left.length === 1 ? "it belongs" : "they belong"} in the commit, tell the user, who can commit ${left.length === 1 ? "it" : "them"} themselves.`,
     );
   }
-  const stage = [...new Set(toStage.filter((file) => !isHiddenFile(file)))];
+  const stage = [...new Set(toStage)].filter((file) => !left.includes(file));
   if (stage.length > 0 && !log.add(await git.stage(stage))) {
     return log.failed();
+  }
+  // Another may have taken a file's place before git read it.
+  const stagedNow = await refuseHidden(git);
+  if (stagedNow !== null) {
+    return log.failed(stagedNow);
   }
   if (sandbox?.isOn !== true) {
     // No sandbox: git runs the hooks itself, as in a terminal.
@@ -133,7 +152,10 @@ export async function gitCommit(
   }
   // Where git keeps the message too; the hooks may change it.
   const messageFile = path.join(gitDir, "COMMIT_EDITMSG");
-  await writeFile(messageFile, `${input.message}\n`);
+  const unsafe = await whyNotWritten(messageFile, `${input.message}\n`);
+  if (unsafe !== null) {
+    return log.failed(unsafe);
+  }
   const steps = [
     ["pre-commit"],
     ["prepare-commit-msg", "--", messageFile, "message"],
@@ -160,6 +182,20 @@ export async function gitCommit(
       "Nothing is staged, so there is nothing to commit. Name the files to commit, or set `all`.",
     );
   }
+  // Git writes the message there again, and a hook could have left a link.
+  const stillUnsafe =
+    (await git.whyNotSafe(["HEAD"])) ??
+    (await whyNotWritten(messageFile, message));
+  if (stillUnsafe !== null) {
+    return log.failed(stillUnsafe);
+  }
+  const startsMore = await whyProgramsAreNew(
+    () => repositoryPrograms(workspaceRoot, "committing", ONLY_HERE),
+    programs,
+  );
+  if (startsMore !== null) {
+    return log.failed(`Not committed: ${startsMore}`);
+  }
   if (!log.add(await git.outside(["commit", "-m", message]))) {
     return log.failed();
   }
@@ -171,7 +207,7 @@ export async function gitCommit(
 export async function gitPush(
   workspaceRoot: string,
   input: GitPushInput,
-  { passEnv = [], sandbox }: ToolOptions = {},
+  { passEnv = [], sandbox, programs }: ToolOptions = {},
 ): Promise<GitRunOutput> {
   const git = startGit(workspaceRoot, passEnv, sandbox);
   const log = new Output();
@@ -189,6 +225,10 @@ export async function gitPush(
   // A refspec without `+` never forces.
   const push = [
     "push",
+    // A submodule has settings of its own, which commands can write.
+    ...(sandbox?.isOn && (await git.pushesSubmodules())
+      ? ["--recurse-submodules=check"]
+      : []),
     ...(input.setUpstream ? ["--set-upstream"] : []),
     remote,
     `${ref}:${ref}`,
@@ -201,14 +241,13 @@ export async function gitPush(
   if (!log.add(url)) {
     return log.failed();
   }
-  const theirs =
-    (await git.commitOf(`refs/remotes/${remote}/${branch}`)) ?? NO_COMMIT;
-  const stdin = path.join(
-    tmpdir(),
-    `newcode-pre-push-${process.pid}-${Date.now()}`,
-  );
-  await writeFile(stdin, `${ref} ${local} ${ref} ${theirs}\n`);
+  const tracking = `refs/remotes/${remote}/${branch}`;
+  const theirs = (await git.commitOf(tracking)) ?? NO_COMMIT;
+  // Commands can write to the temporary folder, so in one that is new.
+  const folder = await mkdtemp(path.join(tmpdir(), "newcode-pre-push-"));
   try {
+    const stdin = path.join(folder, "stdin");
+    await writeFresh(stdin, `${ref} ${local} ${ref} ${theirs}\n`);
     const hook = await git.hook([
       `--to-stdin=${stdin}`,
       "pre-push",
@@ -220,16 +259,68 @@ export async function gitPush(
       return log.failed();
     }
   } finally {
-    await rm(stdin, { force: true });
+    await rm(folder, { recursive: true, force: true });
+  }
+  const redirected = await git.whyNotSafe([tracking]);
+  if (redirected !== null) {
+    return log.failed(redirected);
+  }
+  // Last: the hook, or another command, may have changed the settings.
+  const startsMore = await whyProgramsAreNew(
+    () => pushPrograms(workspaceRoot, remote),
+    programs,
+  );
+  if (startsMore !== null) {
+    return log.failed(`Not pushed: ${startsMore}`);
   }
   return log.add(await git.outside(push)) ? log.done() : log.failed();
+}
+
+/** As the permissions look for a commit in the sandbox. */
+const ONLY_HERE = { withSubmodules: false };
+
+/**
+ * Why git must not start now: since the user was asked, the project's settings
+ * came to name another program. Null when all of them are known.
+ */
+async function whyProgramsAreNew(
+  find: () => Promise<ProgramSetting[]>,
+  known: readonly string[] | null | undefined,
+): Promise<string | null> {
+  if (known === undefined || known === null) {
+    return null;
+  }
+  let added: ProgramSetting[];
+  try {
+    added = (await find()).filter(({ digest }) => !known.includes(digest));
+  } catch {
+    return "this project's git settings can't be read any more, so newcode can't tell which programs git would start. Tell the user.";
+  }
+  const [first] = added;
+  return first === undefined
+    ? null
+    : `while this ran, the project's git settings changed, and git would now start \`${plainLine(first.program)}\` outside newcode's sandbox (${plainLine(first.name)}). Tell the user what changed. If they want it, try again: then they are asked.`;
+}
+
+/** Writes the message for the hooks; why not to commit, if it can't. */
+async function whyNotWritten(
+  messageFile: string,
+  message: string,
+): Promise<string | null> {
+  try {
+    await writeFresh(messageFile, message);
+    return null;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return `Not committed: newcode can't make the file for the commit message, ${messageFile}, as a new one (${why}). Tell the user, who can look at what is there and remove it.`;
+  }
 }
 
 /** Why not to commit, when a file the sandbox hides is staged. */
 async function refuseHidden(
   git: ReturnType<typeof startGit>,
 ): Promise<string | null> {
-  const hidden = (await git.staged()).filter(isHiddenFile);
+  const hidden = await git.secretsOf(await git.staged());
   if (hidden.length === 0) {
     return null;
   }
@@ -269,8 +360,18 @@ function startGit(
   passEnv: readonly string[],
   sandbox: Sandbox | undefined,
 ) {
+  let top: string | undefined;
   // Git never waits for a password nobody can type.
   const env = { ...shellEnv(passEnv), GIT_TERMINAL_PROMPT: "0" };
+
+  /**
+   * Git's own start, by its full path. Without a sandbox it runs the hooks
+   * itself, and those need the PATH as it is, with the project's `.venv/bin`.
+   */
+  function startOf(argv: string[]): ReturnType<typeof outsideProgram> {
+    const started = outsideProgram(argv, env);
+    return sandbox?.isOn ? started : { argv: started.argv, env };
+  }
 
   // With a sandbox, hooks run inside it, through `hook`: other git commands
   // than `commit` and `push` have hooks too.
@@ -278,24 +379,69 @@ function startGit(
     const noHooks = sandbox?.isOn
       ? [...NO_HOOKS, ...(await withoutHooksInSettings(workspaceRoot))]
       : [];
-    return run(
-      ["git", ...NO_MONITOR, ...PLAIN_NAMES, ...noHooks, ...args],
-      env,
-      workspaceRoot,
-    );
+    const git = startOf([
+      "git",
+      ...NO_MONITOR,
+      ...PLAIN_NAMES,
+      ...noHooks,
+      ...args,
+    ]);
+    return run(git.argv, git.env, workspaceRoot);
+  }
+
+  async function topLevel(): Promise<string | null> {
+    if (top === undefined) {
+      const ran = await outside(["rev-parse", "--show-toplevel"]);
+      if (!ran.ok) {
+        return null;
+      }
+      top = ran.stdout.replace(/\n$/, "");
+    }
+    return top;
   }
 
   return {
     outside,
     /** A hook of the project's, in the sandbox. Ok when there is none. */
-    hook(args: string[]): Promise<Ran> {
+    async hook(args: string[]): Promise<Ran> {
       const argv = ["git", "hook", "run", "--ignore-missing", ...args];
-      const wrapped = sandbox?.isOn ? sandbox.wrap(argv, env) : { argv, env };
+      const wrapped = sandbox?.isOn
+        ? await sandbox.wrap(argv, env)
+        : startOf(argv);
       return run(wrapped.argv, wrapped.env, workspaceRoot);
+    },
+    /** Whether the settings say that a push takes the submodules along. */
+    async pushesSubmodules(): Promise<boolean> {
+      const values = await Promise.all(
+        ["push.recurseSubmodules", "submodule.recurse"].map((name) =>
+          outside(["config", "--get", name]),
+        ),
+      );
+      return values.some(
+        ({ ok, output }) =>
+          ok && !/^(?:no|false|off|0|check)$/i.test(output.trim()),
+      );
     },
     async gitDir(): Promise<string | null> {
       const ran = await outside(["rev-parse", "--absolute-git-dir"]);
       return ran.ok ? ran.output.trim() : null;
+    },
+    /** Why git must not change these refs outside the sandbox, or null. */
+    async whyNotSafe(refs: string[]): Promise<string | null> {
+      if (sandbox?.isOn !== true) {
+        return null;
+      }
+      const link = await redirectedFile(
+        workspaceRoot,
+        async (args) => {
+          const ran = await outside(args);
+          return ran.ok ? ran.stdout.replace(/\n$/, "") : null;
+        },
+        refs,
+      );
+      return link === null
+        ? null
+        : `Stopped: ${displayPath(workspaceRoot, link)} is a link, or has a second name, so git would write to another file there, outside newcode's sandbox. Git doesn't make such links. Tell the user, who can look where it leads and remove it.`;
     },
     async commitOf(ref: string): Promise<string | null> {
       const ran = await outside(["rev-parse", "--verify", "--quiet", ref]);
@@ -338,18 +484,27 @@ function startGit(
         ? `${shown} is an empty folder, which git can't commit.`
         : `${shown} doesn't exist, and git doesn't know it.`;
     },
+    /**
+     * Those that the sandbox hides, by their name or by the mark on what is
+     * there now. Named from the repository's root.
+     */
+    async secretsOf(files: string[]): Promise<string[]> {
+      const root = await topLevel();
+      return files.filter((file) =>
+        isSecretFile(root === null ? file : path.join(root, file)),
+      );
+    },
     /** Stages files named from the repository's root, as they are. */
     async stage(files: string[]): Promise<Ran> {
-      const root = await outside(["rev-parse", "--show-toplevel"]);
-      if (!root.ok) {
-        return root;
+      const root = await topLevel();
+      if (root === null) {
+        return outside(["rev-parse", "--show-toplevel"]);
       }
-      const top = root.stdout.trim();
       return outside([
         "--literal-pathspecs",
         "add",
         "--",
-        ...files.map((file) => path.join(top, file)),
+        ...files.map((file) => path.join(root, file)),
       ]);
     },
     /** What is staged, but deletions: they show nothing of a file. */

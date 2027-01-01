@@ -20,6 +20,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { createFileReads, createRunTool } from "../client";
+import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import {
   CHECKPOINT_LIMITS,
   type CheckpointLimits,
@@ -55,10 +57,12 @@ function openAgent({
   sessionId = "session",
   limits = {},
   now,
+  sandbox: inSandbox = { isOn: false, reason: "tests" },
 }: {
   sessionId?: string;
   limits?: Partial<CheckpointLimits>;
   now?: () => number;
+  sandbox?: Sandbox;
 } = {}) {
   const checkpoints = openCheckpoints({
     workspaceRoot: root,
@@ -72,7 +76,7 @@ function openAgent({
   const runTool = createRunTool({
     workspaceRoot: root,
     mode: "build",
-    sandbox: { isOn: false, reason: "tests" },
+    sandbox: inSandbox,
     reads: createFileReads(),
   });
   function call(tool: string, input: unknown) {
@@ -357,6 +361,61 @@ describe("ignored files", () => {
       "apps/web/.env.local",
       "secret/settings.local",
     ]);
+  });
+
+  // The sandbox marks secrets before a command runs (ADR-0017).
+  test.skipIf(process.platform !== "darwin")(
+    "newcode's mark on them isn't a change, and stays",
+    async () => {
+      const marked = async (file: string) =>
+        ((await stat(inRoot(file))).mode & SECRET_MARK) !== 0;
+      const agent = openAgent({
+        sandbox: createSandbox({
+          workspace: root,
+          enabled: true,
+          cacheDir: path.join(sandbox, "cache"),
+          home: path.join(sandbox, "home"),
+          tempDirs: [],
+        }),
+      });
+      agent.beginTurn("Write a note");
+      await agent.bash("echo note > note.txt");
+      expect(await marked(".env")).toBe(true);
+      expect(undone(await agent.undo())).toMatchObject({
+        restored: [],
+        deleted: ["note.txt"],
+      });
+
+      agent.beginTurn("Overwrite the settings");
+      await agent.bash("echo KEY=new > .env; echo more > notes.txt");
+      expect(undone(await agent.undo()).restored).toEqual([".env"]);
+      expect(await readFile(inRoot(".env"), "utf8")).toBe("KEY=old\n");
+      expect(await marked(".env")).toBe(true);
+      expect((await stat(inRoot(".env"))).mode & 0o777).toBe(0o600);
+    },
+  );
+
+  test("the mark goes with the content, not with the name", async () => {
+    const isMarked = async (file: string) =>
+      ((await stat(inRoot(file))).mode & SECRET_MARK) !== 0;
+    await writeFile(inRoot("renamed.txt"), "KEY=old\n");
+    await chmod(inRoot("renamed.txt"), 0o600 | SECRET_MARK);
+    await writeFile(inRoot("plain.txt"), "plain\n");
+    const agent = openAgent();
+
+    agent.beginTurn("Clean up");
+    await agent.bash("rm renamed.txt");
+    expect(undone(await agent.undo()).restored).toEqual(["renamed.txt"]);
+    expect(await readFile(inRoot("renamed.txt"), "utf8")).toBe("KEY=old\n");
+    expect(await isMarked("renamed.txt")).toBe(true);
+
+    agent.beginTurn("Put it in another's place");
+    await agent.bash("mv renamed.txt plain.txt");
+    expect(await isMarked("plain.txt")).toBe(true);
+    await agent.undo();
+    expect(await readFile(inRoot("plain.txt"), "utf8")).toBe("plain\n");
+    expect(await isMarked("plain.txt")).toBe(false);
+    expect(await isMarked("renamed.txt")).toBe(true);
   });
 
   test("any file that a file tool names comes back", async () => {

@@ -1,11 +1,21 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   chmod,
+  link,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -13,6 +23,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import { bash } from "./bash";
 import { commandOfGitTool, gitCommit, gitPush } from "./git-tools";
 import { gitDiff, gitStatus } from "./runners";
@@ -305,6 +316,65 @@ describe("files the sandbox hides are never committed", () => {
     );
   });
 
+  /** A secret with another name: the sandbox's mark is how it is known. */
+  async function addMarked(file: string) {
+    await rm(file, { force: true });
+    await writeFile(file, "KEY=secret\n");
+    await chmod(file, 0o600 | SECRET_MARK);
+  }
+
+  test("also under another name, by their mark", async () => {
+    const { workspace } = await makeRepo();
+    await addMarked(path.join(workspace, "notes.txt"));
+    await addMarked(path.join(workspace, "a.ts"));
+    await writeFile(path.join(workspace, "b.ts"), "new\n");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "everything", files: ["."], all: true },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(true);
+    expect(filesOf(workspace, "HEAD")).toBe("b.ts");
+    expect(result.output).toContain("Left out notes.txt, a.ts");
+  });
+
+  test("one with a mark that is staged already stops the commit", async () => {
+    const { workspace } = await makeRepo();
+    await addMarked(path.join(workspace, "notes.txt"));
+    git(workspace, "add", "notes.txt");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second" },
+      { sandbox: none },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("notes.txt is staged");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  test.if(isMac)("also when a hook puts one in a file's place", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    await writeFile(path.join(workspace, ".env"), "KEY=secret\n");
+    await addHook(workspace, "pre-commit", "mv .env a.ts");
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("a.ts is staged");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+
   test.if(isMac)("also when a hook in the sandbox stages one", async () => {
     const { workspace, sandbox } = await makeRepo();
     // The hook can't read a key, but it can stage a copy git has a name for.
@@ -461,6 +531,218 @@ describe.if(isMac)("in the sandbox (ADR-0017)", () => {
         env: withoutGitEnv(),
       }).exitCode,
     ).not.toBe(0);
+  });
+});
+
+describe.skipIf(!isMac)("what a command left in git's folder", () => {
+  /** A file of the user's, which a commit must leave as it is. */
+  async function makeOutsider(outside: string) {
+    const file = path.join(outside, "settings");
+    await writeFile(file, "the user's own\n");
+    return file;
+  }
+
+  /** The repository itself, or a worktree of it, with git's folder for it. */
+  async function makeCheckout(kind: "main" | "worktree") {
+    const repo = await makeRepo();
+    if (kind === "main") {
+      const { workspace } = repo;
+      return { ...repo, gitDir: path.join(workspace, ".git") };
+    }
+    const workspace = path.join(path.dirname(repo.workspace), "linked");
+    git(repo.workspace, "worktree", "add", "-q", "-b", "side", workspace);
+    return {
+      ...repo,
+      main: repo.workspace,
+      workspace,
+      gitDir: git(workspace, "rev-parse", "--absolute-git-dir"),
+      sandbox: createSandbox({
+        workspace,
+        enabled: true,
+        cacheDir: path.join(path.dirname(repo.workspace), "cache"),
+        home,
+        tempDirs: [path.join(base, "t")],
+      }),
+    };
+  }
+
+  test.each([
+    ["a link", "main", symlink],
+    ["a hard link", "main", link],
+    ["a link", "worktree", symlink],
+    ["a hard link", "worktree", link],
+  ] as const)(
+    "%s as the message file, in the %s, isn't written through",
+    async (_, kind, make) => {
+      const { workspace, outside, sandbox, gitDir } = await makeCheckout(kind);
+      const file = await makeOutsider(outside);
+      const messageFile = path.join(gitDir, "COMMIT_EDITMSG");
+      await rm(messageFile, { force: true });
+      await make(file, messageFile);
+      await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+      const result = await gitCommit(
+        workspace,
+        { message: "second", all: true },
+        { sandbox },
+      );
+
+      expect(await readFile(file, "utf8")).toBe("the user's own\n");
+      expect(result.done).toBe(true);
+      expect(git(workspace, "log", "-1", "--format=%s")).toBe("second");
+    },
+  );
+
+  test("nor is a hard link that a hook makes of it", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    // In the project, where a hook can make one.
+    const file = path.join(workspace, "kept.txt");
+    await writeFile(file, "kept\n");
+    await addHook(workspace, "commit-msg", 'rm "$1"; ln kept.txt "$1"');
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+    await gitCommit(workspace, { message: "second", all: true }, { sandbox });
+
+    expect(await readFile(file, "utf8")).toBe("kept\n");
+    expect(
+      await readFile(path.join(workspace, ".git", "COMMIT_EDITMSG"), "utf8"),
+    ).toBe("kept\n");
+    await writeFile(file, "changed\n");
+    expect(
+      await readFile(path.join(workspace, ".git", "COMMIT_EDITMSG"), "utf8"),
+    ).toBe("kept\n");
+  });
+
+  test("a folder in its place stops the commit, and says why", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    const messageFile = path.join(workspace, ".git", "COMMIT_EDITMSG");
+    await rm(messageFile, { force: true });
+    await mkdir(messageFile);
+    await writeFile(path.join(messageFile, "x"), "");
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("COMMIT_EDITMSG");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  test.each(["main", "worktree"] as const)(
+    "both message hooks still change the message, in the %s",
+    async (kind) => {
+      const checkout = await makeCheckout(kind);
+      const { workspace, sandbox } = checkout;
+      const repo = "main" in checkout ? checkout.main : workspace;
+      await addHook(repo, "prepare-commit-msg", 'echo "prepared" >> "$1"');
+      await addHook(
+        repo,
+        "commit-msg",
+        'sed "s/second/2nd/" "$1" > "$1.new" && mv "$1.new" "$1"',
+      );
+      await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+      const result = await gitCommit(
+        workspace,
+        { message: "second", all: true },
+        { sandbox },
+      );
+
+      expect(result.output).not.toContain("replaced");
+      expect(git(workspace, "log", "-1", "--format=%B")).toBe("2nd\nprepared");
+    },
+  );
+
+  test.each([
+    ["logs/HEAD", symlink],
+    ["logs/HEAD", link],
+    ["logs/refs/heads/main", symlink],
+    ["index", symlink],
+  ] as const)(
+    "%s that leads elsewhere stops the commit",
+    async (name, make) => {
+      const { workspace, outside, sandbox } = await makeRepo();
+      const file = await makeOutsider(outside);
+      if (name === "index") {
+        await writeFile(
+          file,
+          await readFile(path.join(workspace, ".git", "index")),
+        );
+      }
+      const content = await readFile(file);
+      const own = path.join(workspace, ".git", name);
+      await rm(own);
+      await make(file, own);
+      await writeFile(path.join(workspace, "a.ts"), "two\n");
+      const before = git(workspace, "rev-parse", "HEAD");
+
+      const result = await gitCommit(
+        workspace,
+        { message: "second", all: true },
+        { sandbox },
+      );
+
+      expect((await readFile(file)).equals(content)).toBe(true);
+      expect(result.done).toBe(false);
+      expect(result.output).toContain(`.git/${name}`);
+      expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+    },
+  );
+
+  test("a folder of logs that leads elsewhere stops the push", async () => {
+    const { workspace, remote, outside, sandbox } = await makeRepo();
+    await mkdir(path.join(outside, "logs"));
+    await symlink(
+      path.join(outside, "logs"),
+      path.join(workspace, ".git/logs/refs/remotes"),
+    );
+
+    const result = await gitPush(
+      workspace,
+      { remote: "origin", branch: "main" },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain(".git/logs/refs/remotes");
+    expect(await readdir(path.join(outside, "logs"))).toEqual([]);
+    expect(git(remote, "branch", "--list")).toBe("");
+  });
+
+  test("a link where the push writes for its hook isn't followed", async () => {
+    const { workspace, outside, sandbox } = await makeRepo();
+    const file = await makeOutsider(outside);
+    await addHook(workspace, "pre-push", "cat > pushed");
+    const temporary = path.join(base, "t");
+    const now = new Date("2027-01-01T00:00:00Z");
+    setSystemTime(now);
+    try {
+      // The name it had until v0.9.3.
+      const name = `newcode-pre-push-${process.pid}-${now.getTime()}`;
+      await symlink(file, path.join(temporary, name));
+      const result = await gitPush(
+        workspace,
+        { remote: "origin", branch: "main" },
+        { sandbox },
+      );
+      expect(result.done).toBe(true);
+      expect(await readFile(file, "utf8")).toBe("the user's own\n");
+      expect(
+        await readFile(path.join(workspace, "pushed"), "utf8"),
+      ).toStartWith("refs/heads/main ");
+      await rm(path.join(temporary, name), { force: true });
+    } finally {
+      setSystemTime();
+    }
+    // Nothing is left of its own.
+    expect(
+      (await readdir(temporary)).filter((each) => each.includes("pre-push")),
+    ).toEqual([]);
   });
 });
 

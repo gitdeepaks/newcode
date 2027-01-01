@@ -12,6 +12,7 @@ import type { AuthResult } from "../lib/auth/auth";
 import { auth } from "../lib/auth/user-auth";
 import type { CommandRun } from "../lib/command-files";
 import { configPath, configService } from "../lib/config";
+import { isKey, promptKeys } from "../lib/keys";
 import { useModelSelection } from "../lib/model-selection";
 import { useTheme } from "../lib/theme";
 import { pendingAgent, pendingCommand } from "../lib/tickets";
@@ -79,14 +80,7 @@ export function HomeScreen() {
   useTuiLayer({
     onKey: useCallback(
       ((key) => {
-        if (
-          opening ||
-          key.name !== "tab" ||
-          key.shift ||
-          key.ctrl ||
-          key.meta ||
-          key.option
-        ) {
+        if (opening || !isKey(key, promptKeys.nextAgent)) {
           return false;
         }
 

@@ -8,6 +8,7 @@ import { install } from "./install";
 import { keys } from "./keys";
 import { prompt } from "./prompt";
 import { rough } from "./rough";
+import { safety } from "./safety";
 import { signIn } from "./sign-in";
 import { strange } from "./strange";
 import { stubborn } from "./stubborn";
@@ -27,6 +28,7 @@ export const scenarios: readonly Scenario[] = [
   ...install,
   ...trouble,
   ...rough,
+  ...safety,
   ...strange,
   ...stubborn,
   ...undo,

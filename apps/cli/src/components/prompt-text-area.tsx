@@ -20,6 +20,7 @@ import {
   type NotSent,
   trustCommandFile,
 } from "../lib/command-files";
+import { bindingOf, isKey, promptKeys } from "../lib/keys";
 import { getModeColor } from "../lib/mode-style";
 import type {
   PromptCommandChoice,
@@ -134,7 +135,7 @@ export function PromptTextArea({
   // rebuilt every render too; memoising it would buy nothing.
   const handleKey: TuiLayerKeyHandler = (key) => {
     const text = readPrompt();
-    if (key.name === "escape") {
+    if (isKey(key, promptKeys.leave)) {
       return handleMenuKey(key) || stop() || leaveOrSayHow();
     }
 
@@ -145,7 +146,7 @@ export function PromptTextArea({
     }
 
     if (
-      (key.name === "right" || key.name === "arrowright") &&
+      isKey(key, promptKeys.takeSuggestion) &&
       text.trim().length === 0 &&
       placeholder.trim().length > 0 &&
       onAcceptPlaceholder
@@ -168,7 +169,7 @@ export function PromptTextArea({
       return true;
     }
 
-    if (key.ctrl && key.name === "c") {
+    if (isKey(key, promptKeys.clear)) {
       if (text.trim().length === 0) {
         return false;
       }
@@ -550,8 +551,11 @@ export function PromptTextArea({
           maxHeight={Math.max(2, Math.floor(terminalHeight / 3))}
           focused={isFocused}
           keyBindings={[
-            { name: "return", action: "submit" },
-            { name: "return", shift: true, action: "newline" },
+            { name: promptKeys.send.name, action: "submit" },
+            ...[promptKeys.newLine, promptKeys.newLineToo].map((key) => ({
+              ...bindingOf(key),
+              action: "newline" as const,
+            })),
           ]}
           wrapMode="word"
           backgroundColor={promptBackground}

@@ -21,6 +21,7 @@ import { useRecommendedPrompt } from "../hooks/use-recommended-prompt";
 import { useSessionCommands } from "../hooks/use-session-commands";
 import { toRoute } from "../lib/agent-choice";
 import type { CommandRun } from "../lib/command-files";
+import { isKey, promptKeys } from "../lib/keys";
 import { useModelSelection } from "../lib/model-selection";
 import { oneLine } from "../lib/one-line";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
@@ -286,13 +287,13 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
       }
       // Otherwise the prompt's: Esc closes its menus first, and only it knows
       // whether leaving would lose text.
-      if (key.name === "escape" && isReadOnly) {
+      if (isKey(key, promptKeys.leave) && isReadOnly) {
         if (!stopWork()) {
           goBack();
         }
         return true;
       }
-      if (key.ctrl && key.name === "o") {
+      if (isKey(key, promptKeys.expandDiffs)) {
         setDiffsExpanded((expanded) => !expanded);
         return true;
       }
@@ -300,11 +301,7 @@ function ChatSessionScreen({ sessionId }: { sessionId: string }) {
         isReadOnly ||
         isBusy ||
         compacting ||
-        key.name !== "tab" ||
-        key.shift ||
-        key.ctrl ||
-        key.meta ||
-        key.option
+        !isKey(key, promptKeys.nextAgent)
       ) {
         return false;
       }

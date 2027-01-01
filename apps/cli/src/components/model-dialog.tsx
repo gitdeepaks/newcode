@@ -43,14 +43,6 @@ export function ModelDialog({
       rowLayout="title-metadata"
       placeholder="Search"
       emptyMessage="No models found"
-      footer={
-        <text>
-          <strong>Connect provider</strong>
-          <span fg="gray"> ctrl+a </span>
-          <strong>Favorite</strong>
-          <span fg="gray"> ctrl+f</span>
-        </text>
-      }
       onOptionSelect={(option) => {
         onSelect(option.id);
         onClose();

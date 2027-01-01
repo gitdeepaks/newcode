@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   realpath,
@@ -10,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import { discoverProjectContext, formatTree } from "./discover";
 import {
   INSTRUCTION_FILE_MAX_CHARS,
@@ -133,6 +135,20 @@ describe("discoverProjectContext instructions", () => {
 
     expect(context.instructions).toEqual([
       { path: "CLAUDE.md", scope: "project", content: "shared rules" },
+    ]);
+  });
+
+  test("passes over a secret that was given their name", async () => {
+    await gitInit(repo);
+    await put(join(repo, "AGENTS.md"), "KEY=1");
+    await chmod(join(repo, "AGENTS.md"), 0o600 | SECRET_MARK);
+    await put(join(repo, "CLAUDE.md"), "rules");
+    const context = await discoverProjectContext({
+      workspaceRoot: repo,
+      homeDir: null,
+    });
+    expect(context.instructions).toEqual([
+      { path: "CLAUDE.md", scope: "project", content: "rules" },
     ]);
   });
 

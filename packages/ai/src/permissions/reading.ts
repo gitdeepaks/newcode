@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import { realPathOf } from "../checkpoints/tool-files";
-import { createSecretCheck } from "../sandbox/hidden-files";
+import { createSecretCheck } from "../sandbox/secret-files";
 import type { Place } from "./command-risk";
 import type { Permission } from "./evaluate";
 import { contains } from "./risk";
@@ -24,9 +24,12 @@ export function evaluateReading(
   named: string,
   {
     mayBeGone = false,
+    isChange = false,
   }: {
     /** For a diff, which shows files that were deleted. */
     mayBeGone?: boolean;
+    /** Then a link that leads out of the project is asked about as that. */
+    isChange?: boolean;
   } = {},
 ): Permission {
   const file = path.resolve(place.root, named);
@@ -50,7 +53,63 @@ export function evaluateReading(
       ? matchesPath(match, subject)
       : names.some((name) => matchesPath(match, name)),
   );
-  if (rule === undefined ? secret === undefined : rule.effect === "allow") {
+  const leadsOut = !isChange && !contains(place.root, real);
+  if (
+    rule === undefined
+      ? secret === undefined && !leadsOut
+      : rule.effect === "allow"
+  ) {
+    return {
+      effect: "allow",
+      ...(rule === undefined ? {} : { secrets: [file, real] }),
+    };
+  }
+  return {
+    effect: "ask",
+    tool: "read_file",
+    subject,
+    // A yes to another question isn't one to a secret that takes its place.
+    ...(secret === undefined ? {} : { secrets: [file, real] }),
+    questions: [
+      {
+        text: subject,
+        reason:
+          secret !== undefined
+            ? SECRET
+            : rule === undefined
+              ? "is reached by a link that leads out of the project"
+              : ASK_BY_RULE,
+        canRemember: true,
+        ...(secret === undefined ? {} : { needsAnswer: "secret" }),
+      },
+    ],
+  };
+}
+
+/**
+ * Whether a search may start in a folder. A project can bring a link to one
+ * outside it, whose files the user didn't mean to show.
+ */
+export function evaluateSearch(
+  rules: readonly PermissionRule[],
+  place: Reader,
+  named: string,
+): Permission {
+  const folder = path.resolve(place.root, named);
+  if (
+    !contains(place.root, folder) ||
+    contains(place.root, realPathOf(folder))
+  ) {
+    // Outside by its name, the tool itself says why not.
+    return { effect: "allow" };
+  }
+  const subject = nameOf(place.root, folder);
+  const reading = rules.filter(({ tool }) => tool === "read_file");
+  if (reading.some((rule) => denies(rule, [subject]))) {
+    return { effect: "deny", text: subject, reason: BY_RULE };
+  }
+  const rule = reading.findLast(({ match }) => matchesPath(match, subject));
+  if (rule?.effect === "allow") {
     return { effect: "allow" };
   }
   return {
@@ -60,9 +119,8 @@ export function evaluateReading(
     questions: [
       {
         text: subject,
-        reason: secret === undefined ? ASK_BY_RULE : SECRET,
+        reason: "is a link that leads out of the project",
         canRemember: true,
-        ...(secret === undefined ? {} : { needsAnswer: "secret" }),
       },
     ],
   };

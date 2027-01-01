@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   realpath,
@@ -9,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import { loadCommands } from "./load-commands";
 
 let root: string;
@@ -491,6 +493,11 @@ describe("a project's files", () => {
     expect((await load()).problems).toMatchObject([
       { path: `${FOLDER}/env.md`, message: "It may hold secrets." },
     ]);
+
+    // One that a command gave another name: the sandbox's mark tells.
+    await putInProject("docs/x.txt", file("Renamed"));
+    await chmod(join(workspaceRoot, "docs/x.txt"), 0o600 | SECRET_MARK);
+    expect(await names()).toEqual([]);
   });
 
   test("the names of files that aren't read are given, with why", async () => {

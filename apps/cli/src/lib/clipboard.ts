@@ -1,4 +1,5 @@
 import type { CliRenderer } from "@opentui/core";
+import { outsideProgram } from "newcode-ai/client";
 
 /** Whether it could be copied, as far as anyone can tell. */
 export async function copyText(
@@ -14,7 +15,12 @@ export async function copyText(
 
 async function copyWithTmux(text: string): Promise<boolean> {
   try {
-    const tmux = Bun.spawn(["tmux", "load-buffer", "-w", "-"], {
+    const { argv, env } = outsideProgram(
+      ["tmux", "load-buffer", "-w", "-"],
+      process.env,
+    );
+    const tmux = Bun.spawn(argv, {
+      env,
       stdin: new Blob([text]),
       stdout: "ignore",
       stderr: "ignore",

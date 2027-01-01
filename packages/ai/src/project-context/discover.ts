@@ -6,6 +6,7 @@ import { realPathOf } from "../checkpoints/tool-files";
 import { definitionPlaces, isInPlace } from "../definitions/definition-places";
 import { readOnlyGit } from "../git/read-only-git";
 import { isHiddenFile } from "../sandbox/hidden-files";
+import { isMarked } from "../sandbox/secret-files";
 import { gitStatus } from "../tools/runners";
 import { readText } from "../tools/text-files";
 import {
@@ -153,7 +154,10 @@ async function readFirst(
     try {
       const realFile = await realpath(path);
       const realRoot = await realpath(root ?? dirname(path));
-      if (!mayHoldInstructions(relative(realRoot, realFile))) {
+      if (
+        !mayHoldInstructions(relative(realRoot, realFile)) ||
+        isMarked(realFile)
+      ) {
         continue;
       }
       const { text, encoding } = await readText(realFile, name);

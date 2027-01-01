@@ -1,3 +1,4 @@
+import { outsideProgram } from "../processes/outside-program";
 /**
  * For the git commands that newcode runs by itself, outside the sandbox and
  * without a question: whatever the repository's own settings say, git does
@@ -62,10 +63,10 @@ export async function readOnlyGit(
     "branch" | "diff" | "ls-files" | "rev-parse" | "status",
     ...string[],
   ],
-): Promise<{ argv: string[]; env: NodeJS.ProcessEnv }> {
+): Promise<ReturnType<typeof outsideProgram>> {
   const comparesFiles = command === "status" || command === "diff";
-  return {
-    argv: [
+  return outsideProgram(
+    [
       "git",
       ...QUIET_GIT.args,
       ...(comparesFiles ? await withoutItsFilters(cwd) : []),
@@ -78,11 +79,8 @@ export async function readOnlyGit(
       ...(command === "diff" ? ["--no-ext-diff", "--no-textconv"] : []),
       ...args,
     ],
-    env: {
-      ...process.env,
-      ...QUIET_GIT.env,
-    },
-  };
+    { ...process.env, ...QUIET_GIT.env },
+  );
 }
 
 /**
@@ -140,15 +138,11 @@ export async function readSettings(
   // The folder that it names for its files may be gone.
   const of =
     gitDir === undefined ? [] : [`--git-dir=${gitDir}`, `--work-tree=${cwd}`];
-  const proc = Bun.spawn(
+  const { argv, env } = outsideProgram(
     ["git", ...of, "config", "--list", "--show-scope", "-z"],
-    {
-      cwd,
-      env: { ...process.env, LC_ALL: "C" },
-      stdout: "pipe",
-      stderr: "pipe",
-    },
+    { ...process.env, LC_ALL: "C" },
   );
+  const proc = Bun.spawn(argv, { cwd, env, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).arrayBuffer(),
     new Response(proc.stderr).text(),

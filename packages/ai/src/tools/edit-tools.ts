@@ -11,6 +11,7 @@ import {
   type PatchOperation,
   parsePatch,
 } from "../edits/patch";
+import { hasSecretMark } from "../sandbox/secret-files";
 import { resolveWithinWorkspace } from "../workspace";
 import { assertSeen } from "./assert-seen";
 import type { ToolOptions } from "./definition";
@@ -52,11 +53,11 @@ async function editInPlace(
   workspaceRoot: string,
   file: string,
   edits: readonly Edit[],
-  { reads }: ToolOptions,
+  { reads, mayShow }: ToolOptions,
 ): Promise<EditFileOutput> {
   const abs = resolveWithinWorkspace(workspaceRoot, file);
   return changeFile(abs, async (realPath) => {
-    const original = await readTextToChange(realPath, file);
+    const original = await readTextToChange(realPath, file, mayShow);
     assertSeen(reads, [{ realPath, content: original, file }]);
     const applied = applyEdits(
       original,
@@ -111,12 +112,14 @@ type PlannedFile = {
   before: string | null;
   /** Null when the patch deletes it. */
   after: string | null;
+  /** For a new file, if not the usual ones. */
+  permissions?: number;
 };
 
 export async function applyPatch(
   workspaceRoot: string,
   input: ApplyPatchInput,
-  { reads }: ToolOptions = {},
+  { reads, mayShow = [] }: ToolOptions = {},
 ): Promise<ApplyPatchOutput> {
   const parsed = parsePatch(input.patch);
   if (!parsed.ok) {
@@ -127,7 +130,12 @@ export async function applyPatch(
   const planned: PlannedFile[] = [];
   const files: PatchedFile[] = [];
   const named = new Set<string>();
-  function plan(file: string, before: string | null, after: string | null) {
+  function plan(
+    file: string,
+    before: string | null,
+    after: string | null,
+    permissions?: number,
+  ) {
     const abs = resolveWithinWorkspace(workspaceRoot, file);
     const realPath = realPathOf(abs);
     if (named.has(realPath)) {
@@ -140,12 +148,13 @@ export async function applyPatch(
       realPath,
       before,
       after,
+      ...(permissions === undefined ? {} : { permissions }),
     });
     return { abs, realPath };
   }
 
   // All of them first, so that one refusal can show every file.
-  assertSeen(reads, await filesToChange(workspaceRoot, parsed.value));
+  assertSeen(reads, await filesToChange(workspaceRoot, parsed.value, mayShow));
   for (const operation of parsed.value) {
     switch (operation.kind) {
       case "add": {
@@ -169,7 +178,7 @@ export async function applyPatch(
       }
       case "delete": {
         const abs = resolveWithinWorkspace(workspaceRoot, operation.path);
-        const before = await mustReadAny(abs, operation.path);
+        const before = await mustReadAny(abs, operation.path, mayShow);
         plan(operation.path, before, null);
         files.push({
           path: displayPath(workspaceRoot, abs),
@@ -180,7 +189,7 @@ export async function applyPatch(
       }
       case "update": {
         const abs = resolveWithinWorkspace(workspaceRoot, operation.path);
-        const before = await mustRead(abs, operation.path);
+        const before = await mustRead(abs, operation.path, mayShow);
         const applied = applyHunks(before, operation.hunks);
         if (!applied.ok) {
           throw new Error(describeHunkError(applied.error, operation.path));
@@ -199,7 +208,14 @@ export async function applyPatch(
           break;
         }
         plan(operation.path, before, null);
-        const { abs: to } = plan(operation.moveTo, null, applied.value);
+        // A secret stays one under its new name, as when a command moves it.
+        const info = await stat(abs);
+        const { abs: to } = plan(
+          operation.moveTo,
+          null,
+          applied.value,
+          hasSecretMark(info) ? info.mode & 0o7777 : undefined,
+        );
         if (await exists(to)) {
           throw new Error(
             `${operation.moveTo} already exists, so ${operation.path} can't move there. Nothing was changed.`,
@@ -221,7 +237,7 @@ export async function applyPatch(
   }
 
   for (const file of planned) {
-    await commit(file, reads);
+    await commit(file, reads, mayShow);
   }
   return { files };
 }
@@ -230,6 +246,7 @@ export async function applyPatch(
 async function filesToChange(
   workspaceRoot: string,
   operations: readonly PatchOperation[],
+  mayShow: readonly string[],
 ) {
   const files: Parameters<typeof assertSeen>[1][number][] = [];
   for (const { kind, path: file } of operations) {
@@ -239,7 +256,11 @@ async function filesToChange(
     const abs = resolveWithinWorkspace(workspaceRoot, file);
     files.push({
       realPath: realPathOf(abs),
-      content: await (kind === "delete" ? mustReadAny : mustRead)(abs, file),
+      content: await (kind === "delete" ? mustReadAny : mustRead)(
+        abs,
+        file,
+        mayShow,
+      ),
       file,
     });
   }
@@ -251,8 +272,9 @@ async function filesToChange(
  * then the rest of the patch stops there.
  */
 async function commit(
-  { abs, shown, realPath, before, after }: PlannedFile,
+  { abs, shown, realPath, before, after, permissions }: PlannedFile,
   reads: FileReads | undefined,
+  mayShow: readonly string[],
 ): Promise<void> {
   if (after !== null) {
     await mkdir(path.dirname(abs), { recursive: true });
@@ -260,8 +282,8 @@ async function commit(
   await changeFile(abs, async (target) => {
     const now =
       after === null
-        ? await mustReadAny(target, shown)
-        : await readTextToChangeOrNull(target, shown);
+        ? await mustReadAny(target, shown, mayShow)
+        : await readTextToChangeOrNull(target, shown, mayShow);
     if (now !== before) {
       throw new Error(
         `${shown} changed while the patch was applied, so the patch stopped there: the files before it in the patch were changed. Read ${shown} again.`,
@@ -273,7 +295,7 @@ async function commit(
       reads?.forget(realPath);
       return;
     }
-    await replaceFile(target, after);
+    await replaceFile(target, after, permissions);
     reads?.saw(target, after);
   });
 }
@@ -311,8 +333,12 @@ function lineNumbersMessage(what: string): string {
 }
 
 /** The text of a file that the patch changes. */
-async function mustRead(abs: string, file: string): Promise<string> {
-  const content = await readTextToChangeOrNull(abs, file);
+async function mustRead(
+  abs: string,
+  file: string,
+  mayShow: readonly string[],
+): Promise<string> {
+  const content = await readTextToChangeOrNull(abs, file, mayShow);
   if (content === null) {
     throw new Error(`${file} doesn't exist. Nothing was changed.`);
   }
@@ -320,11 +346,15 @@ async function mustRead(abs: string, file: string): Promise<string> {
 }
 
 /** Of one that it deletes, whatever is in it. */
-async function mustReadAny(abs: string, file: string): Promise<string> {
+async function mustReadAny(
+  abs: string,
+  file: string,
+  mayShow: readonly string[],
+): Promise<string> {
   if (!(await exists(abs))) {
     throw new Error(`${file} doesn't exist. Nothing was changed.`);
   }
-  return (await readText(abs, file)).text;
+  return (await readText(abs, file, mayShow)).text;
 }
 
 async function exists(abs: string): Promise<boolean> {

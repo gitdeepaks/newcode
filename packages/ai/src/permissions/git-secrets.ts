@@ -1,5 +1,9 @@
 import path from "node:path";
 import { QUIET_GIT } from "../git/read-only-git";
+import {
+  outsideProgram,
+  UnsafeProgramError,
+} from "../processes/outside-program";
 import { isHiddenFile } from "../sandbox/hidden-files";
 
 /** For the first look at a repository. The later ones only see what is new. */
@@ -19,7 +23,7 @@ type Seen = {
  * (ADR-0016), so a command can print them after they were deleted.
  *
  * Gives their absolute paths, none outside a repository, and null when it
- * takes too long. Remembers what it has seen, so make one for a Session.
+ * takes too long or can't be asked. Remembers what it has seen, so make one for a Session.
  */
 export function createGitSecrets({
   timeLimitMs = TIME_LIMIT_MS,
@@ -30,6 +34,18 @@ export function createGitSecrets({
   const tooLong = new Set<string>();
 
   return async function secretsIn(folder) {
+    try {
+      return await lookIn(folder);
+    } catch (error) {
+      if (error instanceof UnsafeProgramError) {
+        // The command itself finds that git: then nobody looked.
+        return null;
+      }
+      throw error;
+    }
+  };
+
+  async function lookIn(folder: string): Promise<string[] | null> {
     const top = await run(folder, ["rev-parse", "--show-toplevel"]);
     // A bare repository, or the inside of `.git`, has no files of its own.
     const found = top.ok
@@ -65,7 +81,7 @@ export function createGitSecrets({
     return [...new Set([...known.files, ...secretsAmong(index.output)])]
       .sort()
       .map((file) => path.join(root, file));
-  };
+  }
 }
 
 /**
@@ -122,9 +138,13 @@ async function run(
     return { ok: false, output: "" };
   }
   try {
-    const proc = Bun.spawn(["git", ...QUIET_GIT.args, ...args], {
+    const { argv, env } = outsideProgram(["git", ...QUIET_GIT.args, ...args], {
+      ...process.env,
+      ...QUIET_GIT.env,
+    });
+    const proc = Bun.spawn(argv, {
       cwd,
-      env: { ...process.env, ...QUIET_GIT.env },
+      env,
       stdin: new Blob([input]),
       stdout: "pipe",
       stderr: "ignore",
@@ -135,7 +155,10 @@ async function run(
       proc.exited,
     ]);
     return { ok: exitCode === 0, output };
-  } catch {
+  } catch (error) {
+    if (error instanceof UnsafeProgramError) {
+      throw error;
+    }
     // No git, or no such folder.
     return { ok: false, output: "" };
   }

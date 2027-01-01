@@ -12,6 +12,37 @@ const DONE: Step = { text: "Work done." };
 /** The second round of attacks: odd states of the computer and the project. */
 export const rough: Scenario[] = [
   {
+    name: "no program can read the user's other variables from newcode",
+    async run(lab) {
+      const window = await lab.newcode({
+        env: { SOME_API_KEY: "stand-in-for-a-secret" },
+      });
+      // What the system shows of it: how it was started, and with what.
+      const shown = await lab.sh(
+        `for pid in $(pgrep -f '${lab.home}/.newcode/bin/newcode'); do
+           case "$(ps -o comm= -p "$pid")" in *bun) ps eww -o command= -p "$pid" ;; esac
+         done`,
+      );
+      assert.match(shown, /HOME=/);
+      assert.doesNotMatch(shown, /stand-in-for-a-secret/);
+      await window.say("/permissions");
+      const screen = await window.waitFor("Variables kept from commands");
+      assert.match(screen, /SOME_API_KEY/);
+      assert.doesNotMatch(screen, /can still read them/);
+      if (process.platform === "darwin") {
+        // What the sandbox leaves open is said beside what it closes.
+        const text = screen.replaceAll(/\s+/g, " ");
+        assert.match(text, /secrets that newcode knows by name or place/);
+        assert.match(text, /read your other files/);
+        assert.match(text, /use the network/);
+      }
+      await window.keys("Escape");
+      await window.waitFor("Press Enter to open chat");
+      await window.keys("C-c");
+      await window.waitFor("EXIT=0");
+    },
+  },
+  {
     name: "a config that isn't JSON: newcode starts, and doesn't write over it",
     async run(lab) {
       const broken = '{ "modelId": "claude-haiku-5-5", "passEnv": ["MY_VAR"';

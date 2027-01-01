@@ -26,6 +26,26 @@ export const commands: Scenario[] = [
     },
   },
   {
+    name: "/help lists the commands and keys, and costs nothing",
+    async run(lab) {
+      const window = await lab.newcode({ height: 60 });
+      await window.say("/help");
+      const screen = await window.waitFor("Commands in a session");
+      for (const command of IN_A_SESSION) {
+        assert.ok(screen.includes(`${command} `), command);
+      }
+      assert.match(screen, /ctrl\+j +Start a new line/);
+      await window.keys("Escape");
+      await window.waitFor("Press Enter to open chat");
+      await window.type("one");
+      await window.keys("C-j");
+      await window.say("two");
+      await window.waitFor("Echo: one");
+      assert.match(await lab.sentToModel(), /one\\ntwo/);
+      assert.doesNotMatch(await lab.sentToModel(), /\/help/);
+    },
+  },
+  {
     name: "/usage, /permissions, /agents and /upgrade open from the home screen",
     async run(lab) {
       const window = await lab.newcode();

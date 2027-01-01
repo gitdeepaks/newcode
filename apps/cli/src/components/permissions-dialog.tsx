@@ -7,6 +7,7 @@ import { cliOptions } from "../lib/cli-options";
 import { configPath, configService } from "../lib/config";
 import { forgetProgram, programsFor } from "../lib/git-programs";
 import { oneLine } from "../lib/one-line";
+import { keepsSecrets } from "../lib/own-env";
 import { areRulesReadable, removeRule, rulesFor } from "../lib/permissions";
 import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
@@ -110,7 +111,7 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
           wrapMode="word"
         >
           {sandbox.isOn
-            ? "Commands run in newcode's sandbox: they can write only to the project, temporary folders and a cache, and can't read secrets such as .env files or ~/.ssh. To leave it, a command needs your yes."
+            ? "Commands run in newcode's sandbox. They can write only to the project, temporary folders and a cache, and can't read the secrets that newcode knows by name or place, such as ~/.ssh and an .env that isn't in git. They can read your other files, overwrite an .env and use the network. To leave the sandbox, a command needs your yes."
             : `No sandbox: ${sandbox.reason}. Commands run with all your access, so newcode also asks before any command that isn't known to only read.`}
         </text>
         {areRulesReadable() ? null : (
@@ -141,9 +142,15 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
         )}
         {kept.length === 0 ? null : (
           <text fg={theme.textSecondary} wrapMode="word">
-            {`Variables kept from commands: ${kept.slice(0, MAX_NAMES).join(", ")}${kept.length > MAX_NAMES ? ` and ${kept.length - MAX_NAMES} more` : ""}. Add a name to "passEnv" to let commands see it.`}
+            {`Variables kept from commands: ${kept.slice(0, MAX_NAMES).join(", ")}${kept.length > MAX_NAMES ? ` and ${kept.length - MAX_NAMES} more` : ""}. To let commands see one, add its name to "passEnv" and start newcode again.`}
           </text>
         )}
+        {keepsSecrets() ? (
+          <text fg={theme.warn} wrapMode="word">
+            A program that a command starts can still read them from newcode
+            itself, which couldn't start again without them.
+          </text>
+        ) : null}
         <text fg={theme.textMuted} wrapMode="word">
           {`${rows.length === 0 ? "" : "↑↓ choose · x take back · "}esc close. Settings: ${configPath}`}
         </text>

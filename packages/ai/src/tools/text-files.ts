@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+import { hasSecretMark } from "../sandbox/secret-files";
 
 export type FileText = {
   /** Characters that aren't UTF-8 are lost: only "utf-8" can be written back. */
@@ -14,8 +15,15 @@ const BINARY_LOOKS_AT = 8_000;
 /**
  * A file's content as text, whatever it is. Throws if it isn't a file:
  * reading a pipe would wait forever. `shown` is how the model named it.
+ *
+ * Also throws for a secret that the sandbox marked, unless `mayShow` has it:
+ * it can have taken the file's place after the user was asked about that.
  */
-export async function readText(file: string, shown: string): Promise<FileText> {
+export async function readText(
+  file: string,
+  shown: string,
+  mayShow: readonly string[] = [],
+): Promise<FileText> {
   // Without waiting for someone to write to a pipe.
   const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
@@ -28,6 +36,11 @@ export async function readText(file: string, shown: string): Promise<FileText> {
         `${shown} isn't a regular file, but something like a pipe or a device.`,
       );
     }
+    if (hasSecretMark(info) && !mayShow.includes(file)) {
+      throw new Error(
+        `${shown} may hold secrets, and the user wasn't asked about that: it may have changed just now. Call the tool again, so that they are.`,
+      );
+    }
     return decode(await handle.readFile());
   } finally {
     await handle.close();
@@ -38,8 +51,9 @@ export async function readText(file: string, shown: string): Promise<FileText> {
 export async function readTextToChange(
   file: string,
   shown: string,
+  mayShow?: readonly string[],
 ): Promise<string> {
-  const { text, encoding } = await readText(file, shown);
+  const { text, encoding } = await readText(file, shown, mayShow);
   switch (encoding) {
     case "utf-8":
       return text;
@@ -59,9 +73,10 @@ export async function readTextToChange(
 export async function readTextToChangeOrNull(
   file: string,
   shown: string,
+  mayShow?: readonly string[],
 ): Promise<string | null> {
   try {
-    return await readTextToChange(file, shown);
+    return await readTextToChange(file, shown, mayShow);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return null;

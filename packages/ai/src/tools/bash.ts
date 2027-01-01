@@ -1,4 +1,5 @@
 import { missingEnv, missingEnvNote, shellEnv } from "../permissions/shell-env";
+import { outsideProgram } from "../processes/outside-program";
 import { readOutput, startProcessGroup } from "../processes/process-group";
 import { sandboxNote } from "../sandbox/sandbox";
 import type { BackgroundCommands } from "./background-commands";
@@ -29,7 +30,11 @@ export async function bash(
   const command = ["bash", "-c", input.command];
   const env = shellEnv(passEnv);
   const run = {
-    ...(sandbox?.isOn ? sandbox.wrap(command, env) : { argv: command, env }),
+    ...(sandbox?.isOn
+      ? await sandbox.wrap(command, env, {
+          keepsRunning: input.runInBackground === true,
+        })
+      : asItIs(command, env, sandbox)),
     cwd: workspaceRoot,
   };
   if (input.runInBackground === true) {
@@ -95,6 +100,23 @@ export async function bash(
     await reading.close();
     output.close();
   }
+}
+
+/**
+ * For a command without a sandbox. One that was let out of it was asked about
+ * by the names in it, so those don't mean programs that a command in the
+ * sandbox could have made. Where there is none, all commands run like this, and
+ * find the project's own programs as the user does.
+ */
+function asItIs(
+  command: readonly string[],
+  env: Record<string, string | undefined>,
+  sandbox: ToolOptions["sandbox"],
+): ReturnType<typeof outsideProgram> {
+  const started = outsideProgram(command, env);
+  return sandbox?.isOn === false && sandbox.isLetOut
+    ? started
+    : { argv: started.argv, env };
 }
 
 async function runInBackground(

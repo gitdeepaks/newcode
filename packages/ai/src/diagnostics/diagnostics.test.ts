@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSandbox, type Sandbox } from "../sandbox/sandbox";
+import { SECRET_MARK } from "../sandbox/secret-marks";
 import { bunCheckProvider } from "./bun-check";
 import { createDiagnostics } from "./diagnostics";
 import type {
@@ -296,14 +298,14 @@ describe("a check on demand", () => {
   });
 });
 
-// Users may have any Bun from 1.3.3 on. CI also runs this file on that one.
+// Users may have any Bun from 1.4.0 on. CI also runs this file on that one.
 describe("on a Bun without a type checker", () => {
   const onOldBun = (sandbox: Sandbox, afterEditMs?: number) =>
     createDiagnostics({
       workspaceRoot: workspace,
       sandbox,
       mayRunProjectCode: () => true,
-      bunVersion: "1.3.3",
+      bunVersion: "1.4.0",
       ...(afterEditMs === undefined ? {} : { afterEditMs }),
     });
 
@@ -333,7 +335,7 @@ describe("on a Bun without a type checker", () => {
     await expect(
       onOldBun(NO_SANDBOX).check(workspace, AbortSignal.timeout(1_000)),
     ).rejects.toThrow(
-      "type checking needs Bun 1.5 or newer, and this is 1.3.3",
+      "type checking needs Bun 1.5 or newer, and this is 1.4.0",
     );
   });
 
@@ -479,14 +481,14 @@ describe.skipIf(!hasBunCheck)("bun check", () => {
   });
 
   test("an older Bun can't tell", async () => {
-    const old = bunCheckProvider({ sandbox: NO_SANDBOX, bunVersion: "1.3.3" });
+    const old = bunCheckProvider({ sandbox: NO_SANDBOX, bunVersion: "1.4.0" });
     const result = await old.check(
       { tsconfig: path.join(workspace, "tsconfig.json"), files: null },
       AbortSignal.timeout(1_000),
     );
     expect(result).toEqual({
       ok: false,
-      reason: "type checking needs Bun 1.5 or newer, and this is 1.3.3",
+      reason: "type checking needs Bun 1.5 or newer, and this is 1.4.0",
     });
   });
 });
@@ -528,5 +530,30 @@ describe("typescript-language-server", () => {
         }),
       { timeoutMs: 30_000 },
     );
+
+    test("never gets a secret that was given a source file's name", async () => {
+      await write("a.ts", "const count: number = nowhere;\n");
+      await write("b.ts", "const key: string = stand_in_secret;\n");
+      const file = path.join(workspace, "b.ts");
+      await chmod(file, 0o600 | SECRET_MARK);
+      const provider = typescriptServerProvider({
+        workspaceRoot: workspace,
+        mayRunProjectCode: () => true,
+        sandbox: realSandbox(),
+      });
+      try {
+        const result = await provider.check(
+          {
+            tsconfig: path.join(workspace, "tsconfig.json"),
+            files: [path.join(workspace, "a.ts"), file],
+          },
+          AbortSignal.timeout(30_000),
+        );
+        expect(JSON.stringify(result)).toContain("nowhere");
+        expect(JSON.stringify(result)).not.toContain("stand_in_secret");
+      } finally {
+        provider.close();
+      }
+    }, 40_000);
   });
 });

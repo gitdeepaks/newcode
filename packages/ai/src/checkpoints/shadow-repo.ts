@@ -17,6 +17,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { QUIET_GIT } from "../git/read-only-git";
+import { outsideProgram } from "../processes/outside-program";
+import { hasSecretMark } from "../sandbox/secret-files";
+import { PERMISSIONS } from "../sandbox/secret-marks";
 import { isBehindLink } from "./disk-files";
 import { findPreciousFiles, REBUILT_FOLDERS } from "./precious-files";
 
@@ -28,6 +31,8 @@ export type FileState = {
   oid: string;
   /** Set when they aren't the usual 0644 or 0755, which git doesn't keep. */
   permissions?: number | undefined;
+  /** Whether the sandbox had marked it as a secret (ADR-0017). */
+  isSecret?: true | undefined;
 } | null;
 
 export type FileChange = {
@@ -52,6 +57,8 @@ export type Snapshot = {
   /** Repositories inside this one, which need a shadow of their own. */
   nested: readonly string[];
   permissions: ReadonlyMap<string, number>;
+  /** Files that the sandbox had marked as secrets. */
+  secrets: ReadonlySet<string>;
   /** The commit the user's own repository is at. */
   head: string | null;
   /** How much was read, so at most this much was added to the disk. */
@@ -100,6 +107,7 @@ export async function openShadowRepo({
     : null;
   const indexFile = path.join(dir, `index-${randomUUID()}`);
   const permissions = new Map<string, number>();
+  const secrets = new Set<string>();
   let permissionsRead = false;
   let emptyBlob: Promise<string> | undefined;
 
@@ -208,11 +216,16 @@ export async function openShadowRepo({
     tooBig: Map<string, string>,
   ): Promise<number> {
     const stats = await lstat(path.join(root, file)).catch(() => null);
+    if (stats !== null && hasSecretMark(stats)) {
+      secrets.add(file);
+    } else {
+      secrets.delete(file);
+    }
     if (stats === null || !stats.isFile()) {
       permissions.delete(file);
       return 0;
     }
-    const mode = stats.mode & 0o7777;
+    const mode = stats.mode & PERMISSIONS;
     if (mode === 0o644 || mode === 0o755) {
       permissions.delete(file);
     } else {
@@ -383,6 +396,7 @@ export async function openShadowRepo({
         tooBig,
         nested,
         permissions: new Map(permissions),
+        secrets: new Set(secrets),
         head: await head,
         bytes,
       };
@@ -402,6 +416,7 @@ export async function openShadowRepo({
         tooBig,
         nested: [],
         permissions: new Map(permissions),
+        secrets: new Set(secrets),
         head: await readHead(root),
         bytes,
       };
@@ -433,8 +448,8 @@ export async function openShadowRepo({
           .split(" ");
         const change = {
           path: file,
-          before: fileState(oldMode, oldOid, before.permissions.get(file)),
-          after: fileState(newMode, newOid, after.permissions.get(file)),
+          before: fileState(oldMode, oldOid, before, file),
+          after: fileState(newMode, newOid, after, file),
         };
         const isTooBig = before.tooBig.has(file) || after.tooBig.has(file);
         const wasThere =
@@ -620,18 +635,19 @@ function isHidden(hidden: ReadonlySet<string>, file: string): boolean {
   return false;
 }
 
-/** Whether git can be run at all. */
+/** Whether there is a git that newcode can start. */
 export function hasGit(): boolean {
-  const git = Bun.which("git");
-  if (git === null) {
+  try {
+    const [git] = outsideProgram(["git"], process.env).argv;
+    if (process.platform !== "darwin" || git !== "/usr/bin/git") {
+      return true;
+    }
+    // macOS ships a stand-in that opens an installer when it is run.
+    const { argv, env } = outsideProgram(["xcode-select", "-p"], process.env);
+    return Bun.spawnSync(argv, { env }).exitCode === 0;
+  } catch {
     return false;
   }
-  // macOS ships a stand-in that opens an installer when it is run.
-  return (
-    process.platform !== "darwin" ||
-    git !== "/usr/bin/git" ||
-    Bun.spawnSync(["xcode-select", "-p"]).exitCode === 0
-  );
 }
 
 type UserRepo = {
@@ -748,15 +764,18 @@ async function filesStoredConverted(root: string): Promise<string[]> {
 function fileState(
   mode: string,
   oid: string,
-  permissions: number | undefined,
+  { permissions, secrets }: Snapshot,
+  file: string,
 ): FileState {
+  const own = permissions.get(file);
   switch (mode) {
     case "100644":
     case "100755":
       return {
         mode,
         oid,
-        ...(permissions === undefined ? {} : { permissions }),
+        ...(own === undefined ? {} : { permissions: own }),
+        ...(secrets.has(file) ? { isSecret: true } : {}),
       };
     case "120000":
       return { mode, oid };
@@ -796,10 +815,16 @@ async function runGit(
   args: readonly string[],
   { input = "", env = {}, accepts = [], maxFields }: GitOptions = {},
 ): Promise<{ stdout: string; bytes: Buffer; exitCode: number }> {
-  const proc = Bun.spawn(["git", ...QUIET_GIT.args, ...args], {
-    cwd,
+  const git = outsideProgram(["git", ...QUIET_GIT.args, ...args], {
     // The caller's GIT_DIR and the like are for the user's repository.
-    env: { ...withoutGitEnv(), ...QUIET_GIT.env, ...env, LC_ALL: "C" },
+    ...withoutGitEnv(),
+    ...QUIET_GIT.env,
+    ...env,
+    LC_ALL: "C",
+  });
+  const proc = Bun.spawn(git.argv, {
+    cwd,
+    env: git.env,
     stdin: new Blob([input]),
     stdout: "pipe",
     stderr: "pipe",

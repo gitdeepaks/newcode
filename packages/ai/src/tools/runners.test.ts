@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { describeGrep } from "./model-output";
-import { gitDiff, glob, grep } from "./runners";
+import { gitDiff, glob, grep, listDirectory } from "./runners";
 
 let workspace: string;
 const savedPath = process.env.PATH;
@@ -200,4 +200,29 @@ test("the model is told what a search skipped", () => {
   expect(text).toStartWith("No matches.");
   expect(text).toContain("Not searched: .env and 2 more");
   expect(text).toContain("read_file");
+});
+
+describe("listing a folder and all in it", () => {
+  test("doesn't go into links, which can lead out of the project", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "newcode-outside-"));
+    const root = join(workspace, "listed");
+    await mkdir(join(root, "own"), { recursive: true });
+    await writeFile(join(root, "own/a.txt"), "a");
+    await writeFile(join(outside, "theirs.txt"), "b");
+    await symlink(outside, join(root, "linked"));
+    await symlink(root, join(root, "own/circle"));
+
+    const { entries, truncated } = await listDirectory(workspace, {
+      path: "listed",
+      recursive: true,
+    });
+    await rm(outside, { recursive: true });
+    expect(entries.map(({ name }) => name).sort()).toEqual([
+      "linked",
+      "own",
+      "own/a.txt",
+      "own/circle",
+    ]);
+    expect(truncated).toBe(false);
+  });
 });

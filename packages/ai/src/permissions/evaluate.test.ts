@@ -985,11 +985,14 @@ describe("reading a file that may hold secrets", () => {
     ["docs/id_ed25519", "../.ssh/id_ed25519"],
     // Named as a secret, but it leads to a file that isn't.
     [".env.shared", ".env.shared"],
-  ])("%s is asked about, by name", (file, named) => {
+  ])("%s is asked about, by name", async (file, named) => {
+    const absolute = path.join(secrets.root, file);
     expect(read(file)).toEqual({
       effect: "ask",
       tool: "read_file",
       subject: named,
+      // A yes is for this file, and no other that takes its place.
+      secrets: [absolute, await realpath(absolute)],
       questions: [
         {
           text: named,
@@ -1011,6 +1014,81 @@ describe("reading a file that may hold secrets", () => {
     "../../.env",
   ])("%s is read without a question", (file) => {
     expect(read(file)).toEqual({ effect: "allow" });
+  });
+
+  describe("a search that a link leads out of the project", () => {
+    beforeAll(async () => {
+      const { root } = secrets;
+      const other = path.join(root, "..", "other");
+      await mkdir(path.join(other, "deep"), { recursive: true });
+      await symlink(other, path.join(root, "linked"));
+      await symlink(path.join(root, "app"), path.join(root, "app-link"));
+    });
+
+    test.each(["grep", "glob", "list_directory"])("%s asks", (tool) => {
+      for (const folder of ["linked", "linked/deep"]) {
+        expect(read(folder, [], tool, { pattern: "a" })).toEqual({
+          effect: "ask",
+          tool: "read_file",
+          subject: folder,
+          questions: [
+            {
+              text: folder,
+              reason: "is a link that leads out of the project",
+              canRemember: true,
+            },
+          ],
+        });
+      }
+    });
+
+    test("and so does reading a file there", async () => {
+      await writeFile(
+        path.join(secrets.root, "..", "other", "notes.txt"),
+        "theirs",
+      );
+
+      expect(read("linked/notes.txt", [])).toMatchObject({
+        effect: "ask",
+        subject: "linked/notes.txt",
+        questions: [
+          { reason: "is reached by a link that leads out of the project" },
+        ],
+      });
+      expect(
+        read("linked/notes.txt", [
+          allowExactly("read_file", "linked/notes.txt"),
+        ]).effect,
+      ).toBe("allow");
+      expect(read("app-link/missing.txt", []).effect).toBe("allow");
+    });
+
+    test("the rules for read_file decide first", () => {
+      const search = (rules: PermissionRule[]) =>
+        read("linked", rules, "grep", { pattern: "a" }).effect;
+
+      expect(search([allowExactly("read_file", "linked")])).toBe("allow");
+      expect(search([rule("deny", "linked")])).toBe("deny");
+    });
+
+    test.each([
+      ".",
+      "app",
+      "app-link",
+      "missing",
+      // The tool itself refuses it.
+      "../other",
+    ])("%s is searched without a question", (folder) => {
+      expect(read(folder, [], "grep", { pattern: "a" })).toEqual({
+        effect: "allow",
+      });
+    });
+
+    test("and so is a search without a folder", () => {
+      expect(evaluatePermission([], secrets, "grep", { pattern: "a" })).toEqual(
+        { effect: "allow" },
+      );
+    });
   });
 
   test("a deny wins over any other rule, also for a link", () => {

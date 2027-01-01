@@ -10,7 +10,7 @@ import {
   type Place,
   type Risk,
 } from "./command-risk";
-import { evaluateReading } from "./reading";
+import { evaluateReading, evaluateSearch } from "./reading";
 import type { NeedsAnswer } from "./risk";
 import {
   ASK_BY_RULE,
@@ -35,6 +35,8 @@ export type PermissionQuestion = {
 export type Permission =
   | {
       effect: "allow";
+      /** Real and named paths that may be shown even if they hold secrets. */
+      secrets?: readonly string[];
       /** It runs outside the sandbox: see `runsOutside`. */
       outside?: true;
     }
@@ -46,6 +48,8 @@ export type Permission =
       questions: PermissionQuestion[];
       /** After a yes it runs outside the sandbox. */
       outside?: true;
+      /** The same as for "allow", after a yes. */
+      secrets?: readonly string[];
     }
   | { effect: "deny"; text: string; reason: string };
 
@@ -129,6 +133,12 @@ export function evaluatePermission(
   if (toolName === "apply_patch") {
     return evaluatePatch(rules, place, input);
   }
+  if (SEARCH_TOOLS.has(toolName)) {
+    const parsed = fileInputSchema.safeParse(input);
+    return parsed.success
+      ? evaluateSearch(rules, place, parsed.data.path)
+      : { effect: "allow" };
+  }
   const tool = guardedToolSchema.safeParse(toolName);
   if (!tool.success) {
     return { effect: "allow" };
@@ -154,8 +164,15 @@ export function evaluatePermission(
   // and the lines around an edit. The diff is stored with the Session.
   return tool.data === "delete_file"
     ? change
-    : allOf([change, evaluateReading(rules, place, file)]);
+    : allOf([change, evaluateReading(rules, place, file, { isChange: true })]);
 }
+
+/** They look through the folder they are given, also behind a link. */
+const SEARCH_TOOLS: ReadonlySet<string> = new Set([
+  "grep",
+  "glob",
+  "list_directory",
+]);
 
 function evaluateFile(
   rules: readonly PermissionRule[],
@@ -201,7 +218,9 @@ function evaluatePatch(
     }),
     ...parsed.value
       .filter(({ kind }) => kind !== "add")
-      .map((operation) => evaluateReading(rules, place, operation.path)),
+      .map((operation) =>
+        evaluateReading(rules, place, operation.path, { isChange: true }),
+      ),
   ]);
 }
 
@@ -216,13 +235,18 @@ function allOf(permissions: readonly Permission[]): Permission {
       asks.push(permission);
     }
   }
+  const secrets = permissions.flatMap((permission) =>
+    permission.effect === "deny" ? [] : (permission.secrets ?? []),
+  );
+  const mayShow = secrets.length === 0 ? {} : { secrets };
   const [first] = asks;
   if (first === undefined) {
-    return { effect: "allow" };
+    return { effect: "allow", ...mayShow };
   }
   return {
     effect: "ask",
     tool: first.tool,
+    ...mayShow,
     subject: [...new Set(asks.map(({ subject }) => subject))].join(", "),
     // A remembered answer is a rule for one tool: the first one's.
     questions: asks.flatMap(({ tool, questions }) =>

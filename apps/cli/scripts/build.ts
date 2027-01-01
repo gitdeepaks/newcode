@@ -1,5 +1,5 @@
 const result = await Bun.build({
-  entrypoints: ["src/index.tsx"],
+  entrypoints: ["src/start.ts", "src/index.tsx"],
   outdir: "dist",
   target: "bun",
   // @vscode/ripgrep finds its binary next to its own files.

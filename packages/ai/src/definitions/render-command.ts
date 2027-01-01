@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import { PermissionDeniedError } from "../permissions/permissions";
-import { isHiddenAtHome, isHiddenFile } from "../sandbox/hidden-files";
+import { isHiddenFile } from "../sandbox/hidden-files";
+import { isHiddenAtHome } from "../sandbox/secret-files";
 import type { ToolCallWatch } from "../tools/definition";
 import { bashOutput } from "../tools/specs";
 import { plainLine, plainText } from "./plain-line";

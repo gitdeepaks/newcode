@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { outsideProgram } from "./outside-program";
 import { KILL_AFTER_MS, signalGroup, watchGroups } from "./process-group";
 
 /**
@@ -213,9 +214,13 @@ type RunningProcess = KnownProcess & { group: number };
 /** Every process there is; empty where the system can't say, as on Windows. */
 async function listProcesses(): Promise<RunningProcess[]> {
   try {
-    const ps = Bun.spawn(["ps", "-A", "-o", "pid=,pgid=,stat=,lstart="], {
+    const { argv, env } = outsideProgram(
+      ["ps", "-A", "-o", "pid=,pgid=,stat=,lstart="],
       // The start as `Sat Dec 19 14:02:30 2026`, whatever the user's settings.
-      env: { PATH: process.env.PATH, LC_ALL: "C", TZ: "UTC" },
+      { PATH: process.env.PATH, LC_ALL: "C", TZ: "UTC" },
+    );
+    const ps = Bun.spawn(argv, {
+      env,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",

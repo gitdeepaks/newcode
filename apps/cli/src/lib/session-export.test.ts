@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  link,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NO_USAGE } from "newcode-ai";
@@ -96,4 +103,21 @@ test("an export goes in the folder, and another of the same session replaces it"
   const saved = JSON.parse(await readFile(path, "utf8"));
   expect(saved.sessionId).toBe("session-1");
   expect(saved.messages).toEqual(MESSAGES.slice(0, 1));
+});
+
+test.each([
+  ["a link", symlink],
+  ["a hard link", link],
+] as const)("%s in its place isn't written through", async (_, make) => {
+  const other = join(folder, "settings");
+  await writeFile(other, "the user's own\n");
+  await make(other, join(folder, "newcode-session-session-1.json"));
+  const path = await exportSession(MESSAGES, {
+    sessionId: "session-1",
+    title: null,
+    format: "json",
+    folder,
+  });
+  expect(await readFile(other, "utf8")).toBe("the user's own\n");
+  expect(JSON.parse(await readFile(path, "utf8")).sessionId).toBe("session-1");
 });

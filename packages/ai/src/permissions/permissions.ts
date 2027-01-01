@@ -2,12 +2,13 @@ import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { definitionPlaces } from "../definitions/definition-places";
 import { plainLine } from "../definitions/plain-line";
+import { pushPrograms } from "../git/push-programs";
 import {
   type ProgramSetting,
   repositoryPrograms,
 } from "../git/repository-programs";
 import { commandOfGitTool } from "../tools/git-tools";
-import { bashInput } from "../tools/specs";
+import { bashInput, gitPushInput } from "../tools/specs";
 import type { Place } from "./command-risk";
 import {
   evaluatePermission,
@@ -47,6 +48,18 @@ export class PermissionDeniedError extends Error {
   }
 }
 
+export type Allowed = {
+  outsideSandbox: boolean;
+  /** Absolute paths, as they were named and as they really are. */
+  secrets?: readonly string[];
+  /**
+   * The programs of the project's that the user knows git may start for this
+   * call of a git tool, by their digests: it looks again right before it starts
+   * git. Null when they can't be known, and the user said yes all the same.
+   */
+  programs?: readonly string[] | null;
+};
+
 /**
  * Decides whether a tool call may run, asking the user where the rules and
  * newcode's own list say to.
@@ -54,13 +67,14 @@ export class PermissionDeniedError extends Error {
 export type Permissions = {
   /**
    * Throws `PermissionDeniedError` if the call must not run. Says whether it
-   * runs outside the sandbox: only after a yes or a rule of the user's.
+   * runs outside the sandbox, and which files it may show though they hold
+   * secrets: both only after a yes or a rule of the user's.
    */
   check(
     tool: string,
     input: unknown,
     askedBy?: string | null,
-  ): Promise<{ outsideSandbox: boolean }>;
+  ): Promise<Allowed>;
   /**
    * Which files a search leaves out, by their absolute paths, under the rules
    * as they are now.
@@ -72,7 +86,7 @@ const YOLO_STAYS_INSIDE =
   "Not run. newcode was started with --yolo, which never lets a command out of the sandbox. Run it without `outsideSandbox`, or tell the user what to run themselves and why.";
 
 const YOLO_KEEPS_PROGRAMS =
-  "Not run. This project's own git settings name a program that the commit would start outside the sandbox, or they can't be read, and newcode was started with --yolo, so nobody can be asked. Don't try to commit another way: tell the user, who can commit themselves or start newcode without --yolo.";
+  "Not run. This project's own git settings name a program that the commit or push would start outside the sandbox, or they can't be read, and newcode was started with --yolo, so nobody can be asked. Don't try it another way: tell the user, who can do it themselves or start newcode without --yolo.";
 
 function yoloKeeps(tool: GuardedTool, question: PermissionQuestion): string {
   const { text, reason, needsAnswer } = question;
@@ -121,7 +135,7 @@ export function createPermissions({
   /**
    * Runs what it would ask about. What it refuses stays refused, and so does
    * a file that may hold secrets, unless a rule of the user's allows it. So
-   * does a commit that would start a new program of the project's outside the
+   * does a commit or push that would start a new program of the project's outside the
    * sandbox.
    */
   neverAsks?: boolean;
@@ -170,29 +184,31 @@ export function createPermissions({
 
   /**
    * The programs that git would start for this call because the project's own
-   * settings say so, and that the user hasn't said yes to. Null if that can't
-   * be found out. In the sandbox, only a commit leaves it.
+   * settings say so. Null if that can't be found out. With a sandbox, only the
+   * git tools' commits and pushes leave it.
    */
-  async function findNewPrograms(
+  async function findPrograms(
     tool: string,
     input: unknown,
     env: Place["env"],
   ): Promise<ProgramSetting[] | null> {
     const isCommit =
       tool === "git_commit" && commandOfGitTool(tool, input) !== null;
+    const push = tool === "git_push" ? gitPushInput.safeParse(input) : null;
     const isReading =
       !sandboxed && readsWithGit(rules(), { ...place, env }, tool, input);
-    if (!isCommit && !isReading) {
-      return [];
-    }
     try {
-      const programs = await repositoryPrograms(
+      if (push?.success) {
+        return await pushPrograms(place.root, push.data.remote);
+      }
+      if (!isCommit && !isReading) {
+        return [];
+      }
+      return await repositoryPrograms(
         place.root,
         isCommit ? "committing" : "reading",
         { withSubmodules: !sandboxed },
       );
-      const trusted = new Set(trustedPrograms().map(({ digest }) => digest));
-      return programs.filter(({ digest }) => !trusted.has(digest));
     } catch {
       return null;
     }
@@ -231,7 +247,16 @@ export function createPermissions({
           "With --yolo, no command leaves the sandbox",
         );
       }
-      const programs = await findNewPrograms(tool, input, env);
+      const mayShow =
+        permission.secrets === undefined ? {} : { secrets: permission.secrets };
+      const allPrograms = await findPrograms(tool, input, env);
+      const trusted = new Set(trustedPrograms().map(({ digest }) => digest));
+      const programs =
+        allPrograms?.filter(({ digest }) => !trusted.has(digest)) ?? null;
+      const known =
+        tool === "git_commit" || tool === "git_push"
+          ? { programs: allPrograms?.map(({ digest }) => digest) ?? null }
+          : {};
       const request = withPrograms(
         toAsk(permission, leaving),
         programs,
@@ -249,17 +274,19 @@ export function createPermissions({
         if (sandboxed && programs?.length !== 0) {
           throw new PermissionDeniedError(
             YOLO_KEEPS_PROGRAMS,
-            "With --yolo nobody is asked, and this commit may start a program that the project's git settings name",
+            "With --yolo nobody is asked, and this may start a program that the project's git settings name",
           );
         }
         // `--yolo` means "don't ask", not "don't protect": nothing leaves the
         // sandbox, also not by a rule.
-        return { outsideSandbox: false };
+        return { outsideSandbox: false, ...mayShow, ...known };
       }
       if (request === null) {
         return {
           outsideSandbox:
             permission.effect === "allow" && permission.outside === true,
+          ...mayShow,
+          ...known,
         };
       }
       const answer = await ask({ ...request, askedBy });
@@ -284,6 +311,8 @@ export function createPermissions({
       }
       return {
         outsideSandbox: leaving !== null || permission.outside === true,
+        ...mayShow,
+        ...known,
       };
     },
   };

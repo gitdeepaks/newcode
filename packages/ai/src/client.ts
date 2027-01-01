@@ -70,6 +70,7 @@ export {
 } from "./permissions/permissions";
 export { withheldNames } from "./permissions/shell-env";
 export { recordProcesses, stopLeftovers } from "./processes/leftovers";
+export { outsideProgram } from "./processes/outside-program";
 export {
   type DiscoverProjectContextOptions,
   discoverProjectContext,
@@ -90,6 +91,7 @@ export {
 export { bash } from "./tools/bash";
 export type { ToolCallWatch } from "./tools/definition";
 export { applyPatch, editFile, multiEdit } from "./tools/edit-tools";
+export { writeFresh } from "./tools/fresh-file";
 export type { AskUser } from "./tools/question";
 export { createRepeatedCalls } from "./tools/repeated-calls";
 export {
