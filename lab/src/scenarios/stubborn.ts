@@ -30,7 +30,13 @@ export const stubborn: Scenario[] = [
           DONE,
         ],
       });
-      const window = await chat(lab, "go [[look]]");
+      const window = await lab.newcode();
+      await window.say("go [[look]]");
+      // `zero.txt` leads out of the project. A yes must not read it for ever.
+      const question = await window.waitFor("leads out of the project");
+      assert.match(question, /zero\.txt/);
+      await window.keys("Down", "Enter");
+      await window.waitFor(IDLE, 20);
       assert.equal(await lab.read("project/a.txt"), "fig\n");
       await window.say("/undo");
       await window.waitFor("Undid");
