@@ -52,6 +52,8 @@ beforeEach(async () => {
   delete process.env.XDG_CONFIG_HOME;
   git(root, "init", "-q", "--bare", bare);
   git(root, "init", "-q", "-b", "main");
+  // The computer's own settings can name the real keychain.
+  git(root, "config", "--global", "credential.helper", "");
   git(root, "config", "user.name", "Test");
   git(root, "config", "user.email", "test@example.invalid");
   await writeFile(path.join(root, "a.txt"), "one\n");
