@@ -222,24 +222,29 @@ describe("a program that commands could have put there never runs outside the sa
   });
 });
 
-test("git outside starts its own helpers from safe folders only", async () => {
-  const remote = path.join(base, "remote.git");
-  git("init", "-q", "--bare", remote);
-  git("remote", "add", "origin", `ssh://host.invalid${remote}`);
-  // Runs here what it is asked to run on the other computer.
-  await standIn(safe, "ssh", 'for last; do :; done\nexec sh -c "$last"');
-  await writeFile(
-    path.join(venv, "ssh"),
-    `#!/bin/sh\n: > "${marks}/wrong-ssh"\nexit 1\n`,
-  );
-  const pushed = await gitPush(
-    project,
-    { remote: "origin", branch: "main" },
-    { sandbox: sandboxOf() },
-  );
-  expect(pushed).toMatchObject({ done: true });
-  expect(await started()).toEqual(isMac ? ["ssh"] : expect.anything());
-});
+// Git keeps the user's PATH for its helpers when there is no sandbox (ADR-0017),
+// so this guarantee — helpers from safe folders only — is a sandbox-on one.
+test.if(isMac)(
+  "git outside starts its own helpers from safe folders only",
+  async () => {
+    const remote = path.join(base, "remote.git");
+    git("init", "-q", "--bare", remote);
+    git("remote", "add", "origin", `ssh://host.invalid${remote}`);
+    // Runs here what it is asked to run on the other computer.
+    await standIn(safe, "ssh", 'for last; do :; done\nexec sh -c "$last"');
+    await writeFile(
+      path.join(venv, "ssh"),
+      `#!/bin/sh\n: > "${marks}/wrong-ssh"\nexit 1\n`,
+    );
+    const pushed = await gitPush(
+      project,
+      { remote: "origin", branch: "main" },
+      { sandbox: sandboxOf() },
+    );
+    expect(pushed).toMatchObject({ done: true });
+    expect(await started()).toEqual(isMac ? ["ssh"] : expect.anything());
+  },
+);
 
 test.if(isMac)("commands in the sandbox keep the user's PATH", async () => {
   await standIn(venv, "python", 'echo "of the environment"');
@@ -262,7 +267,8 @@ describe("what counts as a folder that commands can write to", () => {
     const temporary = path.join(base, "t", "bin");
     const linked = path.join(base, "linked");
     for (const folder of [cache, temporary]) {
-      await mkdir(folder);
+      // The cache's parent exists only where the sandbox made it (macOS).
+      await mkdir(folder, { recursive: true });
     }
     await symlink(venv, linked);
     for (const folder of [venv, cache, temporary]) {
