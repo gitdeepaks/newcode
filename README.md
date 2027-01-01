@@ -158,6 +158,7 @@ Press Tab until the status line says `reviewer`, and write to it. Only `descript
 | `/usage` | Show your credits and where the last week's went. |
 | `/upgrade` | Buy credits. |
 | `/login`, `/logout` | Sign in or out. |
+| `/help` | Show the commands and keys. |
 | `/exit` | Quit. |
 
 ### Your Own Commands

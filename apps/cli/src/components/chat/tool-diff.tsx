@@ -8,14 +8,12 @@ import {
 } from "newcode-ai";
 import { z } from "zod";
 import { filetypeOf } from "../../lib/filetype";
+import { promptKeys } from "../../lib/keys";
 import { getMarkdownSyntaxStyle } from "../../lib/markdown-style";
 import { useTheme } from "../../lib/theme";
 
 /** Lines of a diff shown before the rest waits for the key. */
 const COLLAPSED_LINES = 20;
-
-/** The key that shows every diff in full, or collapses them again. */
-export const EXPAND_DIFFS_KEY = "ctrl+o";
 
 /**
  * The diffs of what a finished file tool changed, one per file, each under
@@ -77,7 +75,7 @@ function FileDiff({
       />
       {shown.hiddenLines > 0 ? (
         <text fg={theme.textMuted}>
-          {`${shown.hiddenLines} more lines · ${EXPAND_DIFFS_KEY} to show all diffs`}
+          {`${shown.hiddenLines} more lines · ${promptKeys.expandDiffs.label} to show all diffs`}
         </text>
       ) : null}
       {change.diffTruncated && (expanded || shown.hiddenLines === 0) ? (

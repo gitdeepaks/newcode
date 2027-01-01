@@ -49,6 +49,7 @@
 - Keep server routes chained in `apps/server/src/app.ts` and export `AppType` from the chained route value so the CLI RPC client can infer request and response types.
 - For Hono request body validation, prefer `zValidator` from `@hono/zod-validator` with a Zod schema over manual `c.req.json()` parsing, `hono/validator` casts, or ad hoc `unknown` object checks.
 - For client-side object parsing, prefer Zod schemas over manual `typeof`/`in` checks. This includes route state, search params, local storage payloads, and external data before rendering or branching on it.
+- A key of the prompt or a screen is defined in `apps/cli/src/lib/keys.ts`, and a slash command in `prompt-commands.ts` there: `/help` lists both. Handle the key with `isKey`, so that the help stays true.
 - The prompt takes text while a reply runs. A dialog that opens without the user asking for it, such as a question of the agent, sets `comesUnasked` in `useTuiLayer`, or keys typed for the prompt answer it.
 - A request of the CLI goes through `load` (`apps/cli/src/lib/load.ts`), and what went wrong is told in the words of `apps/cli/src/lib/failure.ts`. An error of `fetch` is written for programmers: never show its message.
 - Chat requests go through `fetchReply` or `fetchAsAgent` (`apps/cli/src/lib/agent-reply.ts`), which take only a reply of newcode's server: a network's sign-in page comes with status 200 too.

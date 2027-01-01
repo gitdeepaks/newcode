@@ -4,6 +4,7 @@ import open from "open";
 import { createElement } from "react";
 import { useNavigate } from "react-router";
 import { useDialog } from "../components/dialog";
+import { HelpDialog } from "../components/help-dialog";
 import { ModelDialog } from "../components/model-dialog";
 import { PermissionsDialog } from "../components/permissions-dialog";
 import { SessionDialog } from "../components/session-dialog";
@@ -17,7 +18,10 @@ import { client } from "../lib/client";
 import { asSentence } from "../lib/failure";
 import { load } from "../lib/load";
 import { useModelSelection } from "../lib/model-selection";
-import type { PromptCommandInvocation } from "../lib/prompt-commands";
+import {
+  isSessionCommand,
+  type PromptCommandInvocation,
+} from "../lib/prompt-commands";
 import type { ChatLocationState } from "../routes/state";
 import { useStartSession } from "./use-start-session";
 
@@ -147,6 +151,13 @@ export function usePromptCommand(sessionId: string | null = null) {
   }
 
   return (command: PromptCommandInvocation) => {
+    if (isSessionCommand(command.name)) {
+      // The chat screen handles these itself; elsewhere there is no session.
+      toast.info("No open session", {
+        description: `Run ${command.name} inside a session.`,
+      });
+      return;
+    }
     switch (command.name) {
       case "/exit":
         setTimeout(() => renderer.destroy(), 0);
@@ -158,20 +169,8 @@ export function usePromptCommand(sessionId: string | null = null) {
         // A fresh session, so the request isn't mixed into another task.
         void startSession({ prompt: INIT_PROMPT, mode: INIT_MODE });
         return;
-      case "/compact":
-      case "/undo":
-      case "/redo":
-      case "/revert":
-      case "/diff":
-      case "/budget":
-      case "/rename":
-      case "/fork":
-      case "/export":
-      case "/subagents":
-        // The chat screen handles these itself; elsewhere there is no session.
-        toast.info("No open session", {
-          description: `Run ${command.name} inside a session.`,
-        });
+      case "/help":
+        openDialog({ title: "Help", content: createElement(HelpDialog) });
         return;
       case "/permissions":
         openDialog({

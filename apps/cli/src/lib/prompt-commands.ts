@@ -5,6 +5,8 @@ import { type Files, problemOf } from "./watched-files";
 type PromptCommandDefinition = {
   name: string;
   description: string;
+  /** Only a chat can run it. Elsewhere the user is told so. */
+  inSession?: true;
 };
 
 function definePromptCommands<
@@ -13,7 +15,7 @@ function definePromptCommands<
   return commands;
 }
 
-const promptCommands = definePromptCommands([
+export const promptCommands = definePromptCommands([
   {
     name: "/new",
     description: "New session",
@@ -25,14 +27,17 @@ const promptCommands = definePromptCommands([
   {
     name: "/rename",
     description: "Rename this session",
+    inSession: true,
   },
   {
     name: "/fork",
     description: "Copy this session into a new one",
+    inSession: true,
   },
   {
     name: "/export",
     description: "Save this session as Markdown (or json)",
+    inSession: true,
   },
   {
     name: "/model",
@@ -45,22 +50,27 @@ const promptCommands = definePromptCommands([
   {
     name: "/undo",
     description: "Undo the last turn's file changes",
+    inSession: true,
   },
   {
     name: "/redo",
     description: "Take back the last /undo",
+    inSession: true,
   },
   {
     name: "/revert",
     description: "Undo the file changes back to a message",
+    inSession: true,
   },
   {
     name: "/diff",
     description: "Show the last turn's file changes",
+    inSession: true,
   },
   {
     name: "/subagents",
     description: "See what a subagent did",
+    inSession: true,
   },
   {
     name: "/permissions",
@@ -73,10 +83,12 @@ const promptCommands = definePromptCommands([
   {
     name: "/compact",
     description: "Summarize older history",
+    inSession: true,
   },
   {
     name: "/budget",
     description: "Cap this session's credits",
+    inSession: true,
   },
   {
     name: "/login",
@@ -98,6 +110,10 @@ const promptCommands = definePromptCommands([
     name: "/theme",
     description: "Change active theme",
   },
+  {
+    name: "/help",
+    description: "Show the commands and keys",
+  },
   // Last: Enter picks the first one, and that must not quit.
   {
     name: "/exit",
@@ -106,6 +122,19 @@ const promptCommands = definePromptCommands([
 ]);
 
 export type PromptCommandName = (typeof promptCommands)[number]["name"];
+
+export type SessionCommandName = Extract<
+  (typeof promptCommands)[number],
+  { inSession: true }
+>["name"];
+
+export function isSessionCommand(
+  name: PromptCommandName,
+): name is SessionCommandName {
+  return promptCommands.some(
+    (command) => command.name === name && "inSession" in command,
+  );
+}
 
 export type PromptCommandInvocation = {
   name: PromptCommandName;
