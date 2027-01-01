@@ -658,6 +658,62 @@ describe.skipIf(!isMac)("what a command left in git's folder", () => {
     },
   );
 
+  test.each([
+    ["logs/HEAD", symlink],
+    ["logs/HEAD", link],
+    ["logs/refs/heads/main", symlink],
+    ["index", symlink],
+  ] as const)(
+    "%s that leads elsewhere stops the commit",
+    async (name, make) => {
+      const { workspace, outside, sandbox } = await makeRepo();
+      const file = await makeOutsider(outside);
+      if (name === "index") {
+        await writeFile(
+          file,
+          await readFile(path.join(workspace, ".git", "index")),
+        );
+      }
+      const content = await readFile(file);
+      const own = path.join(workspace, ".git", name);
+      await rm(own);
+      await make(file, own);
+      await writeFile(path.join(workspace, "a.ts"), "two\n");
+      const before = git(workspace, "rev-parse", "HEAD");
+
+      const result = await gitCommit(
+        workspace,
+        { message: "second", all: true },
+        { sandbox },
+      );
+
+      expect((await readFile(file)).equals(content)).toBe(true);
+      expect(result.done).toBe(false);
+      expect(result.output).toContain(`.git/${name}`);
+      expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+    },
+  );
+
+  test("a folder of logs that leads elsewhere stops the push", async () => {
+    const { workspace, remote, outside, sandbox } = await makeRepo();
+    await mkdir(path.join(outside, "logs"));
+    await symlink(
+      path.join(outside, "logs"),
+      path.join(workspace, ".git/logs/refs/remotes"),
+    );
+
+    const result = await gitPush(
+      workspace,
+      { remote: "origin", branch: "main" },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain(".git/logs/refs/remotes");
+    expect(await readdir(path.join(outside, "logs"))).toEqual([]);
+    expect(git(remote, "branch", "--list")).toBe("");
+  });
+
   test("a link where the push writes for its hook isn't followed", async () => {
     const { workspace, outside, sandbox } = await makeRepo();
     const file = await makeOutsider(outside);

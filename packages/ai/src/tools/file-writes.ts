@@ -70,7 +70,10 @@ export async function replaceFile(
     if (existing === null || !hasCode(error, SWAP_REFUSED)) {
       throw error;
     }
-    await writeFile(filePath, content);
+    // It is a real path: if it is a link by now, a command just made that.
+    await writeFile(filePath, content, {
+      flag: constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW,
+    });
   }
 }
 

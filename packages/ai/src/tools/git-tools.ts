@@ -8,11 +8,13 @@ import {
   PLAIN_NAMES,
   withoutHooksInSettings,
 } from "../git/read-only-git";
+import { redirectedFile } from "../git/redirected-files";
 import { shellEnv } from "../permissions/shell-env";
 import type { Sandbox } from "../sandbox/sandbox";
 import { isSecretFile } from "../sandbox/secret-files";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
+import { displayPath } from "./edit-tools";
 import { writeFresh } from "./fresh-file";
 import {
   type GitCommitInput,
@@ -86,6 +88,10 @@ export async function gitCommit(
   );
   const git = startGit(workspaceRoot, passEnv, sandbox);
   const log = new Output();
+  const redirected = await git.whyNotSafe(["HEAD"]);
+  if (redirected !== null) {
+    return log.failed(redirected);
+  }
 
   // Git runs outside the sandbox, so it could commit, and `git_push` publish,
   // what the sandbox hides. It stages none of those, and commits none.
@@ -170,7 +176,9 @@ export async function gitCommit(
     );
   }
   // Git writes the message there again, and a hook could have left a link.
-  const stillUnsafe = await whyNotWritten(messageFile, message);
+  const stillUnsafe =
+    (await git.whyNotSafe(["HEAD"])) ??
+    (await whyNotWritten(messageFile, message));
   if (stillUnsafe !== null) {
     return log.failed(stillUnsafe);
   }
@@ -215,8 +223,8 @@ export async function gitPush(
   if (!log.add(url)) {
     return log.failed();
   }
-  const theirs =
-    (await git.commitOf(`refs/remotes/${remote}/${branch}`)) ?? NO_COMMIT;
+  const tracking = `refs/remotes/${remote}/${branch}`;
+  const theirs = (await git.commitOf(tracking)) ?? NO_COMMIT;
   // Commands can write to the temporary folder, so in one that is new.
   const folder = await mkdtemp(path.join(tmpdir(), "newcode-pre-push-"));
   try {
@@ -234,6 +242,10 @@ export async function gitPush(
     }
   } finally {
     await rm(folder, { recursive: true, force: true });
+  }
+  const redirected = await git.whyNotSafe([tracking]);
+  if (redirected !== null) {
+    return log.failed(redirected);
   }
   return log.add(await git.outside(push)) ? log.done() : log.failed();
 }
@@ -337,6 +349,23 @@ function startGit(
     async gitDir(): Promise<string | null> {
       const ran = await outside(["rev-parse", "--absolute-git-dir"]);
       return ran.ok ? ran.output.trim() : null;
+    },
+    /** Why git must not change these refs outside the sandbox, or null. */
+    async whyNotSafe(refs: string[]): Promise<string | null> {
+      if (sandbox?.isOn !== true) {
+        return null;
+      }
+      const link = await redirectedFile(
+        workspaceRoot,
+        async (args) => {
+          const ran = await outside(args);
+          return ran.ok ? ran.stdout.replace(/\n$/, "") : null;
+        },
+        refs,
+      );
+      return link === null
+        ? null
+        : `Stopped: ${displayPath(workspaceRoot, link)} is a link, or has a second name, so git would write to another file there, outside newcode's sandbox. Git doesn't make such links. Tell the user, who can look where it leads and remove it.`;
     },
     async commitOf(ref: string): Promise<string | null> {
       const ran = await outside(["rev-parse", "--verify", "--quiet", ref]);

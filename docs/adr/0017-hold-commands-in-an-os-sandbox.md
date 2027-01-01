@@ -70,6 +70,12 @@ Closing everything else would break toolchains in ways that are hard to explain.
 
 **In `.git`, the hooks, `config` and the folder's own name are closed.** Hooks and `config` can make git run something later, outside the sandbox. Without the name, a command renames `.git`, makes a new one and puts a hook in it. On Linux `.git` becomes a mount point of its own, which can't be renamed; on macOS the profile forbids it. The price: `git remote add` fails, and a new branch isn't linked to its remote.
 
+**What newcode writes outside the sandbox never goes through a link** (added 2027-01-01). A command can put a link where newcode, or git that it runs outside, writes next.
+
+- newcode removes what is there and makes a new file, or stops (`tools/fresh-file.ts`): the commit message, which hooks may still change, the input of a pre-push hook, and `/export`.
+- Git itself writes through links in its index, refs and logs, and a log has the commit message in it. `git_commit` and `git_push` look at the files that git is about to write, and stop at one that leads elsewhere (`git/redirected-files.ts`).
+- Not covered: a command that still runs and puts the link there between that look and git.
+
 **Other apps are out of reach.** On macOS, `osascript`, `open`, `automator` and `shortcuts` can't be started, Launch Services can't be reached, so a command can't start an app that would run outside the sandbox, and no Apple Event can be sent, also not by a program that calls the system directly. Local sockets are closed too, so a command can't hand its work to a program that is already running, such as `tmux` or Docker. On macOS the profile closes them, except the one that looks up names. On Linux the sandbox gets a `/tmp` of its own and doesn't see `/run`, which hides the usual ones; sockets without a file need a filter on system calls (seccomp), as Codex has. `localhost` stays open, for test servers.
 
 **What the sandbox stops can be asked for.** The model can run a command again outside the sandbox, with a reason (`outsideSandbox`), and that **always** asks the user, without "always". Commands that ADR-0016 already asks about because they reach outside run outside after a yes, so there is one question and not two: a push, `git credential`, `git config --global`, `osascript`, a change to a file outside the project, to git's own files or to newcode's settings. The question says so. A yes to `rm -rf dist` doesn't open the sandbox, since it doesn't need to.
