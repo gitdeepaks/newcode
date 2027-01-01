@@ -29,6 +29,13 @@ export const rough: Scenario[] = [
       const screen = await window.waitFor("Variables kept from commands");
       assert.match(screen, /SOME_API_KEY/);
       assert.doesNotMatch(screen, /can still read them/);
+      if (process.platform === "darwin") {
+        // What the sandbox leaves open is said beside what it closes.
+        const text = screen.replaceAll(/\s+/g, " ");
+        assert.match(text, /secrets that newcode knows by name or place/);
+        assert.match(text, /read your other files/);
+        assert.match(text, /use the network/);
+      }
       await window.keys("Escape");
       await window.waitFor("Press Enter to open chat");
       await window.keys("C-c");

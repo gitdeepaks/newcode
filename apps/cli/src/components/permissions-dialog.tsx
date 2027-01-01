@@ -111,7 +111,7 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
           wrapMode="word"
         >
           {sandbox.isOn
-            ? "Commands run in newcode's sandbox: they can write only to the project, temporary folders and a cache, and can't read secrets such as .env files or ~/.ssh. To leave it, a command needs your yes."
+            ? "Commands run in newcode's sandbox. They can write only to the project, temporary folders and a cache, and can't read the secrets that newcode knows by name or place, such as ~/.ssh and an .env that isn't in git. They can read your other files, overwrite an .env and use the network. To leave the sandbox, a command needs your yes."
             : `No sandbox: ${sandbox.reason}. Commands run with all your access, so newcode also asks before any command that isn't known to only read.`}
         </text>
         {areRulesReadable() ? null : (
