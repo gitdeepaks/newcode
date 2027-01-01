@@ -18,8 +18,11 @@ export const programSettingSchema = z.object({
 });
 export type ProgramSetting = z.infer<typeof programSettingSchema>;
 
-/** `git log`, `status` and the like, or `git commit`. */
-export type GitUse = "reading" | "committing";
+/**
+ * `git log`, `status` and the like, `git commit`, `git push`, or what git does
+ * in a repository that gets a push.
+ */
+export type GitUse = "reading" | "committing" | "pushing" | "receiving";
 
 const STARTED: Record<GitUse, RegExp> = {
   reading:
@@ -28,6 +31,12 @@ const STARTED: Record<GitUse, RegExp> = {
   // one, any commit is asked about (see `tools/git-tools.ts`).
   committing:
     /^(?:filter\..*\.(?:clean|process)|gpg\.(?:.*\.)?(?:program|defaultkeycommand)|gc\.recentobjectshook)$/s,
+  // What connects to the remote, by git's manual, and signs the push. The
+  // address can name a program too (see `push-programs.ts`).
+  pushing:
+    /^(?:core\.(?:sshcommand|gitproxy|askpass|alternaterefscommand)|credential\.(?:.*\.)?helper|remote\..*\.(?:receivepack|uploadpack|vcs)|gpg\.(?:.*\.)?(?:program|defaultkeycommand))$/s,
+  receiving:
+    /^(?:core\.(?:fsmonitor|alternaterefscommand)|filter\..*\.(?:clean|smudge|process)|gpg\.(?:.*\.)?(?:program|defaultkeycommand)|gc\.recentobjectshook|hook\..*\.command)$/s,
 };
 
 /** A repository with only part of its files gets the others when needed. */
@@ -101,7 +110,7 @@ function assertFew(repositories: readonly string[]) {
   }
 }
 
-function programsIn(
+export function programsIn(
   settings: readonly Setting[],
   use: GitUse,
   folder: string,
@@ -127,7 +136,7 @@ function programsIn(
         )) ||
       (STARTED[use].test(name) && !isSwitch(value)) ||
       // Git LFS reads settings in its own way.
-      /lfs\.extension\./i.test(`${name}\n${value}`) ||
+      (use !== "pushing" && /lfs\.extension\./i.test(`${name}\n${value}`)) ||
       (isPartial &&
         ((STARTED_TO_FETCH.test(name) && value !== "") ||
           // `ext::program`, as an address.
@@ -182,7 +191,7 @@ async function hookIn(
 /** Where other repositories are part of this one, and are there. */
 async function submodulesIn(top: string): Promise<string[]> {
   const { argv, env } = await readOnlyGit(top, ["ls-files", "--stage", "-z"]);
-  const listed = await run(argv, top, env);
+  const listed = await runGit(argv, top, env);
   const names = (listed?.toString("latin1") ?? "")
     .split("\0")
     .filter((entry) => entry.startsWith("160000 "))
@@ -226,7 +235,7 @@ async function repositoriesIn(kept: string): Promise<string[]> {
   return found;
 }
 
-const exists = (file: string) =>
+export const exists = (file: string) =>
   access(file).then(
     () => true,
     () => false,
@@ -236,15 +245,18 @@ const exists = (file: string) =>
  * A path that `git rev-parse` prints. Null outside a repository. By the
  * settings as they are: `readOnlyGit` would name another folder for hooks.
  */
-async function pathFrom(cwd: string, args: string[]): Promise<string | null> {
-  const shown = await run(["git", "rev-parse", ...args], cwd, process.env);
+export async function pathFrom(
+  cwd: string,
+  args: string[],
+): Promise<string | null> {
+  const shown = await runGit(["git", "rev-parse", ...args], cwd, process.env);
   return shown === null
     ? null
     : path.resolve(cwd, shown.toString("utf8").replace(/\n$/, ""));
 }
 
 /** Null if git can't do it. */
-async function run(
+export async function runGit(
   argv: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
@@ -263,5 +275,5 @@ async function run(
   return exitCode === 0 ? Buffer.from(stdout) : null;
 }
 
-const digestOf = (parts: readonly string[]) =>
+export const digestOf = (parts: readonly string[]) =>
   new Bun.CryptoHasher("sha256").update(JSON.stringify(parts)).digest("hex");

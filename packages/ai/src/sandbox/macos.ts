@@ -140,8 +140,10 @@ export function macosProfile({
       git.dirs.flatMap((dir) => [
         path.join(dir, "config"),
         path.join(dir, "config.worktree"),
+        // Git would read all of its settings in the folder that it names.
+        path.join(dir, "commondir"),
       ]),
-    )} ${literals([path.join(workspace, ".git", "hooks"), path.join(workspace, ".git", "config")])})`,
+    )} ${literals([path.join(workspace, ".git", "hooks"), path.join(workspace, ".git", "config"), path.join(workspace, ".git", "commondir")])})`,
     `(deny ${WRITES} ${literals([git.dotGit])})`,
 
     // What the rules know by its path has to stay there: the project with its

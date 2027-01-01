@@ -18,7 +18,7 @@ import type { RunTask } from "./task";
 export const STOPPED_BEFORE_RUN = "Not run. The user stopped the turn.";
 
 /** What one call is run with. */
-type CallOptions = ToolCallWatch & Pick<ToolOptions, "mayShow">;
+type CallOptions = ToolCallWatch & Pick<ToolOptions, "mayShow" | "programs">;
 
 export type RunTool = {
   <T extends ToolName>(
@@ -169,7 +169,11 @@ export function createGuardedRunTool({
   ): Promise<unknown> {
     // A tool this mode lacks is refused by itself; there is nothing to ask.
     // Before recording: what the user saves while deciding is theirs.
-    const { outsideSandbox, secrets = [] } = allowedTools.includes(name)
+    const {
+      outsideSandbox,
+      secrets = [],
+      programs = [],
+    } = allowedTools.includes(name)
       ? await permissions.check(name, input, askedBy)
       : { outsideSandbox: false };
     const { signal } = watch;
@@ -179,7 +183,7 @@ export function createGuardedRunTool({
     // Only bash leaves: the git tools run their hooks in the sandbox anyway.
     const runTool = outsideSandbox && name === "bash" ? outside : inside;
     const output = await checkpoints.record(name, input, () =>
-      runTool(name, input, { ...watch, mayShow: secrets }),
+      runTool(name, input, { ...watch, mayShow: secrets, programs }),
     );
     // After recording too: what the user saves meanwhile is theirs.
     return withDiagnostics(

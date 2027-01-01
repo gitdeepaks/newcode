@@ -2,6 +2,8 @@ import { constants, existsSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { plainLine } from "../definitions/plain-line";
+import { pushPrograms } from "../git/push-programs";
 import {
   NO_HOOKS,
   NO_MONITOR,
@@ -9,6 +11,10 @@ import {
   withoutHooksInSettings,
 } from "../git/read-only-git";
 import { redirectedFile } from "../git/redirected-files";
+import {
+  type ProgramSetting,
+  repositoryPrograms,
+} from "../git/repository-programs";
 import { shellEnv } from "../permissions/shell-env";
 import { outsideProgram } from "../processes/outside-program";
 import type { Sandbox } from "../sandbox/sandbox";
@@ -82,7 +88,7 @@ export function gitToolNote(command: string): string | null {
 export async function gitCommit(
   workspaceRoot: string,
   input: GitCommitInput,
-  { passEnv = [], sandbox }: ToolOptions = {},
+  { passEnv = [], sandbox, programs }: ToolOptions = {},
 ): Promise<GitRunOutput> {
   const files = (input.files ?? []).map((file) =>
     resolveWithinWorkspace(workspaceRoot, file),
@@ -183,6 +189,13 @@ export async function gitCommit(
   if (stillUnsafe !== null) {
     return log.failed(stillUnsafe);
   }
+  const startsMore = await whyProgramsAreNew(
+    () => repositoryPrograms(workspaceRoot, "committing", ONLY_HERE),
+    programs,
+  );
+  if (startsMore !== null) {
+    return log.failed(`Not committed: ${startsMore}`);
+  }
   if (!log.add(await git.outside(["commit", "-m", message]))) {
     return log.failed();
   }
@@ -194,7 +207,7 @@ export async function gitCommit(
 export async function gitPush(
   workspaceRoot: string,
   input: GitPushInput,
-  { passEnv = [], sandbox }: ToolOptions = {},
+  { passEnv = [], sandbox, programs }: ToolOptions = {},
 ): Promise<GitRunOutput> {
   const git = startGit(workspaceRoot, passEnv, sandbox);
   const log = new Output();
@@ -212,6 +225,10 @@ export async function gitPush(
   // A refspec without `+` never forces.
   const push = [
     "push",
+    // A submodule has settings of its own, which commands can write.
+    ...(sandbox?.isOn && (await git.pushesSubmodules())
+      ? ["--recurse-submodules=check"]
+      : []),
     ...(input.setUpstream ? ["--set-upstream"] : []),
     remote,
     `${ref}:${ref}`,
@@ -248,7 +265,41 @@ export async function gitPush(
   if (redirected !== null) {
     return log.failed(redirected);
   }
+  // Last: the hook, or another command, may have changed the settings.
+  const startsMore = await whyProgramsAreNew(
+    () => pushPrograms(workspaceRoot, remote),
+    programs,
+  );
+  if (startsMore !== null) {
+    return log.failed(`Not pushed: ${startsMore}`);
+  }
   return log.add(await git.outside(push)) ? log.done() : log.failed();
+}
+
+/** As the permissions look for a commit in the sandbox. */
+const ONLY_HERE = { withSubmodules: false };
+
+/**
+ * Why git must not start now: since the user was asked, the project's settings
+ * came to name another program. Null when all of them are known.
+ */
+async function whyProgramsAreNew(
+  find: () => Promise<ProgramSetting[]>,
+  known: readonly string[] | null | undefined,
+): Promise<string | null> {
+  if (known === undefined || known === null) {
+    return null;
+  }
+  let added: ProgramSetting[];
+  try {
+    added = (await find()).filter(({ digest }) => !known.includes(digest));
+  } catch {
+    return "this project's git settings can't be read any more, so newcode can't tell which programs git would start. Tell the user.";
+  }
+  const [first] = added;
+  return first === undefined
+    ? null
+    : `while this ran, the project's git settings changed, and git would now start \`${plainLine(first.program)}\` outside newcode's sandbox (${plainLine(first.name)}). Tell the user what changed. If they want it, try again: then they are asked.`;
 }
 
 /** Writes the message for the hooks; why not to commit, if it can't. */
@@ -358,6 +409,18 @@ function startGit(
         ? await sandbox.wrap(argv, env)
         : startOf(argv);
       return run(wrapped.argv, wrapped.env, workspaceRoot);
+    },
+    /** Whether the settings say that a push takes the submodules along. */
+    async pushesSubmodules(): Promise<boolean> {
+      const values = await Promise.all(
+        ["push.recurseSubmodules", "submodule.recurse"].map((name) =>
+          outside(["config", "--get", name]),
+        ),
+      );
+      return values.some(
+        ({ ok, output }) =>
+          ok && !/^(?:no|false|off|0|check)$/i.test(output.trim()),
+      );
     },
     async gitDir(): Promise<string | null> {
       const ran = await outside(["rev-parse", "--absolute-git-dir"]);

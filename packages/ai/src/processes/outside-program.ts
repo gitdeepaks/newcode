@@ -44,6 +44,13 @@ class MissingProgramError extends Error {
   }
 }
 
+/** Whether the agent's commands can, also through a link on its way. */
+export function canCommandsWriteTo(file: string): boolean {
+  return !isOutOfReach(file, writableNow());
+}
+
+const writableNow = () => idsOf(writable ?? [process.cwd(), "/tmp", tmpdir()]);
+
 type Env = Readonly<Record<string, string | undefined>>;
 
 /**
@@ -60,7 +67,7 @@ export function outsideProgram(
   [program = "", ...args]: readonly string[],
   env: Env,
 ): { argv: string[]; env: Record<string, string | undefined> } {
-  const places = idsOf(writable ?? [process.cwd(), "/tmp", tmpdir()]);
+  const places = writableNow();
   const folders = (env.PATH ?? "").split(path.delimiter);
   const safe = folders.filter(
     (folder) => path.isAbsolute(folder) && isOutOfReach(folder, places),
