@@ -1,9 +1,17 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   chmod,
   link,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -649,6 +657,37 @@ describe.skipIf(!isMac)("what a command left in git's folder", () => {
       expect(git(workspace, "log", "-1", "--format=%B")).toBe("2nd\nprepared");
     },
   );
+
+  test("a link where the push writes for its hook isn't followed", async () => {
+    const { workspace, outside, sandbox } = await makeRepo();
+    const file = await makeOutsider(outside);
+    await addHook(workspace, "pre-push", "cat > pushed");
+    const temporary = path.join(base, "t");
+    const now = new Date("2027-01-01T00:00:00Z");
+    setSystemTime(now);
+    try {
+      // The name it had until v0.9.3.
+      const name = `newcode-pre-push-${process.pid}-${now.getTime()}`;
+      await symlink(file, path.join(temporary, name));
+      const result = await gitPush(
+        workspace,
+        { remote: "origin", branch: "main" },
+        { sandbox },
+      );
+      expect(result.done).toBe(true);
+      expect(await readFile(file, "utf8")).toBe("the user's own\n");
+      expect(
+        await readFile(path.join(workspace, "pushed"), "utf8"),
+      ).toStartWith("refs/heads/main ");
+      await rm(path.join(temporary, name), { force: true });
+    } finally {
+      setSystemTime();
+    }
+    // Nothing is left of its own.
+    expect(
+      (await readdir(temporary)).filter((each) => each.includes("pre-push")),
+    ).toEqual([]);
+  });
 });
 
 test("git_status and git_diff leave the index alone, so they can run side by side", async () => {

@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { open, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -217,12 +217,11 @@ export async function gitPush(
   }
   const theirs =
     (await git.commitOf(`refs/remotes/${remote}/${branch}`)) ?? NO_COMMIT;
-  const stdin = path.join(
-    tmpdir(),
-    `newcode-pre-push-${process.pid}-${Date.now()}`,
-  );
-  await writeFile(stdin, `${ref} ${local} ${ref} ${theirs}\n`);
+  // Commands can write to the temporary folder, so in one that is new.
+  const folder = await mkdtemp(path.join(tmpdir(), "newcode-pre-push-"));
   try {
+    const stdin = path.join(folder, "stdin");
+    await writeFresh(stdin, `${ref} ${local} ${ref} ${theirs}\n`);
     const hook = await git.hook([
       `--to-stdin=${stdin}`,
       "pre-push",
@@ -234,7 +233,7 @@ export async function gitPush(
       return log.failed();
     }
   } finally {
-    await rm(stdin, { force: true });
+    await rm(folder, { recursive: true, force: true });
   }
   return log.add(await git.outside(push)) ? log.done() : log.failed();
 }
