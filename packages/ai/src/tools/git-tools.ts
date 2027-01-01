@@ -13,6 +13,7 @@ import type { Sandbox } from "../sandbox/sandbox";
 import { isSecretFile } from "../sandbox/secret-files";
 import { resolveWithinWorkspace } from "../workspace";
 import type { ToolOptions } from "./definition";
+import { writeFresh } from "./fresh-file";
 import {
   type GitCommitInput,
   type GitPushInput,
@@ -138,7 +139,10 @@ export async function gitCommit(
   }
   // Where git keeps the message too; the hooks may change it.
   const messageFile = path.join(gitDir, "COMMIT_EDITMSG");
-  await writeFile(messageFile, `${input.message}\n`);
+  const unsafe = await whyNotWritten(messageFile, `${input.message}\n`);
+  if (unsafe !== null) {
+    return log.failed(unsafe);
+  }
   const steps = [
     ["pre-commit"],
     ["prepare-commit-msg", "--", messageFile, "message"],
@@ -164,6 +168,11 @@ export async function gitCommit(
     return log.failed(
       "Nothing is staged, so there is nothing to commit. Name the files to commit, or set `all`.",
     );
+  }
+  // Git writes the message there again, and a hook could have left a link.
+  const stillUnsafe = await whyNotWritten(messageFile, message);
+  if (stillUnsafe !== null) {
+    return log.failed(stillUnsafe);
   }
   if (!log.add(await git.outside(["commit", "-m", message]))) {
     return log.failed();
@@ -228,6 +237,20 @@ export async function gitPush(
     await rm(stdin, { force: true });
   }
   return log.add(await git.outside(push)) ? log.done() : log.failed();
+}
+
+/** Writes the message for the hooks; why not to commit, if it can't. */
+async function whyNotWritten(
+  messageFile: string,
+  message: string,
+): Promise<string | null> {
+  try {
+    await writeFresh(messageFile, message);
+    return null;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return `Not committed: newcode can't make the file for the commit message, ${messageFile}, as a new one (${why}). Tell the user, who can look at what is there and remove it.`;
+  }
 }
 
 /** Why not to commit, when a file the sandbox hides is staged. */

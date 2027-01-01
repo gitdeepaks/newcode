@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   chmod,
+  link,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
   rm,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -522,6 +524,131 @@ describe.if(isMac)("in the sandbox (ADR-0017)", () => {
       }).exitCode,
     ).not.toBe(0);
   });
+});
+
+describe.skipIf(!isMac)("what a command left in git's folder", () => {
+  /** A file of the user's, which a commit must leave as it is. */
+  async function makeOutsider(outside: string) {
+    const file = path.join(outside, "settings");
+    await writeFile(file, "the user's own\n");
+    return file;
+  }
+
+  /** The repository itself, or a worktree of it, with git's folder for it. */
+  async function makeCheckout(kind: "main" | "worktree") {
+    const repo = await makeRepo();
+    if (kind === "main") {
+      const { workspace } = repo;
+      return { ...repo, gitDir: path.join(workspace, ".git") };
+    }
+    const workspace = path.join(path.dirname(repo.workspace), "linked");
+    git(repo.workspace, "worktree", "add", "-q", "-b", "side", workspace);
+    return {
+      ...repo,
+      main: repo.workspace,
+      workspace,
+      gitDir: git(workspace, "rev-parse", "--absolute-git-dir"),
+      sandbox: createSandbox({
+        workspace,
+        enabled: true,
+        cacheDir: path.join(path.dirname(repo.workspace), "cache"),
+        home,
+        tempDirs: [path.join(base, "t")],
+      }),
+    };
+  }
+
+  test.each([
+    ["a link", "main", symlink],
+    ["a hard link", "main", link],
+    ["a link", "worktree", symlink],
+    ["a hard link", "worktree", link],
+  ] as const)(
+    "%s as the message file, in the %s, isn't written through",
+    async (_, kind, make) => {
+      const { workspace, outside, sandbox, gitDir } = await makeCheckout(kind);
+      const file = await makeOutsider(outside);
+      const messageFile = path.join(gitDir, "COMMIT_EDITMSG");
+      await rm(messageFile, { force: true });
+      await make(file, messageFile);
+      await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+      const result = await gitCommit(
+        workspace,
+        { message: "second", all: true },
+        { sandbox },
+      );
+
+      expect(await readFile(file, "utf8")).toBe("the user's own\n");
+      expect(result.done).toBe(true);
+      expect(git(workspace, "log", "-1", "--format=%s")).toBe("second");
+    },
+  );
+
+  test("nor is a hard link that a hook makes of it", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    // In the project, where a hook can make one.
+    const file = path.join(workspace, "kept.txt");
+    await writeFile(file, "kept\n");
+    await addHook(workspace, "commit-msg", 'rm "$1"; ln kept.txt "$1"');
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+    await gitCommit(workspace, { message: "second", all: true }, { sandbox });
+
+    expect(await readFile(file, "utf8")).toBe("kept\n");
+    expect(
+      await readFile(path.join(workspace, ".git", "COMMIT_EDITMSG"), "utf8"),
+    ).toBe("kept\n");
+    await writeFile(file, "changed\n");
+    expect(
+      await readFile(path.join(workspace, ".git", "COMMIT_EDITMSG"), "utf8"),
+    ).toBe("kept\n");
+  });
+
+  test("a folder in its place stops the commit, and says why", async () => {
+    const { workspace, sandbox } = await makeRepo();
+    const messageFile = path.join(workspace, ".git", "COMMIT_EDITMSG");
+    await rm(messageFile, { force: true });
+    await mkdir(messageFile);
+    await writeFile(path.join(messageFile, "x"), "");
+    await writeFile(path.join(workspace, "a.ts"), "two\n");
+    const before = git(workspace, "rev-parse", "HEAD");
+
+    const result = await gitCommit(
+      workspace,
+      { message: "second", all: true },
+      { sandbox },
+    );
+
+    expect(result.done).toBe(false);
+    expect(result.output).toContain("COMMIT_EDITMSG");
+    expect(git(workspace, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  test.each(["main", "worktree"] as const)(
+    "both message hooks still change the message, in the %s",
+    async (kind) => {
+      const checkout = await makeCheckout(kind);
+      const { workspace, sandbox } = checkout;
+      const repo = "main" in checkout ? checkout.main : workspace;
+      await addHook(repo, "prepare-commit-msg", 'echo "prepared" >> "$1"');
+      await addHook(
+        repo,
+        "commit-msg",
+        'sed "s/second/2nd/" "$1" > "$1.new" && mv "$1.new" "$1"',
+      );
+      await writeFile(path.join(workspace, "a.ts"), "two\n");
+
+      const result = await gitCommit(
+        workspace,
+        { message: "second", all: true },
+        { sandbox },
+      );
+
+      expect(result.output).not.toContain("replaced");
+      expect(git(workspace, "log", "-1", "--format=%B")).toBe("2nd\nprepared");
+    },
+  );
 });
 
 test("git_status and git_diff leave the index alone, so they can run side by side", async () => {
