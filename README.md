@@ -44,7 +44,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 To install a specific release:
 
 ```bash
-curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.9.1/install.sh | NEWCODE_VERSION=v0.9.1 sh
+curl -fsSL https://github.com/gitdeepaks/newcode/releases/download/v0.9.2/install.sh | NEWCODE_VERSION=v0.9.2 sh
 ```
 
 ## Getting Started
@@ -56,7 +56,7 @@ cd my-project
 newcode
 ```
 
-1. Type `/login`. Your browser opens, and you sign in there.
+1. Type `/login`. Your browser opens, and you sign in there. Over SSH, open the address that `/login` shows in any browser, and paste the address that it ended on.
 2. Type `/usage` to see your credits. If you have none, `/upgrade` opens the checkout. See [Credits](#credits).
 
 ### A first example
@@ -84,6 +84,7 @@ newcode
 | --- | --- |
 | Tab | Choose who works with you: Build, Plan, then your own agents and the project's. |
 | Esc | Stop the reply, the running command or the checks. When nothing runs, close the `@` or `/` menu; without one, go back to the home screen. With text in the prompt, it stays where it is. |
+| Enter | Send the message. While a reply runs, it waits for the end of that reply. |
 | `@` | Mention a file, or a subagent of yours or the project's to have it started. |
 | Shift+Enter | Start a new line. |
 | Ctrl+O | Show long diffs in full. |
@@ -281,13 +282,15 @@ On macOS, the agent's commands and the Checks run in a sandbox that the system e
 
 To hold on to these files wherever a command moves them, newcode sets the sticky bit on them: a `T` in `ls -l`, which changes nothing else. `chmod -t .env` takes it off.
 
+newcode limits what commands can reach, but no limit is perfect: use it only in projects that you trust.
+
 When the sandbox stops something the task needs, the agent asks you to run that command outside it. The agent commits and pushes with tools of their own, `git_commit` and `git_push`, which run git outside the sandbox, so signed commits and SSH remotes work, and run the project's hooks inside it. They never amend or force, and a push is asked about as before. A fetch over SSH has to ask to leave.
 
 It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.config/newcode/config.json` turns it off. Without a sandbox (on Linux, or turned off), every session starts with a warning, and newcode asks before any command that isn't known to only read, and before git runs outside the project's root. With or without one, it asks once before git starts a program that the project's own git settings name, such as a filter of `git-crypt`, outside the sandbox. The design is in `docs/adr/0017-hold-commands-in-an-os-sandbox.md`.
 
 - `/permissions` shows what you allowed and takes it back.
 - `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, sending `.env` to the model or changing a command or agent file, and no command leaves the sandbox.
-- Commands see only common environment variables such as `PATH` and `HOME`, so your API keys stay out of reach. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
+- newcode passes on only common environment variables to commands, such as `PATH` and `HOME`. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins, except that for `read_file` a `deny` always does. `read_file` stands for every tool that shows a file's content, and searches leave out what it denies. newcode never reads permissions from a project's files.
 
@@ -438,7 +441,7 @@ Optional:
 | --- | --- |
 | `PORT` | Server port. Defaults to `3000`. |
 | `SERVER_URL` | CLI API base URL. Defaults to `http://localhost:3000`. |
-| `APP_URL` | Base URL used for Polar checkout success and cancel redirects. Defaults to `http://localhost:3000`. |
+| `APP_URL` | The server's public address, where the browser returns after a checkout. On Railway it defaults to the service's public domain, and with `bun run dev:server` to `http://localhost:3000`. Elsewhere it has to be set, or `/upgrade` fails. |
 | `XDG_CONFIG_HOME` | Where the CLI keeps its settings and sign-in, instead of `~/.config`. |
 | `XDG_DATA_HOME` | Where the CLI keeps the `/undo` snapshots, instead of `~/.local/share`. |
 
@@ -512,6 +515,8 @@ newcode-darwin-x64.tar.gz
 newcode-linux-x64.tar.gz
 ```
 
+Each archive has a `.sha256` file beside it. The installer compares the download with it, and installs nothing if they differ or if it is missing.
+
 If you want to build a single release tarball locally instead, run this from the repository root:
 
 ```bash
@@ -524,7 +529,7 @@ This writes a platform-specific artifact to `release/`, for example:
 release/newcode-darwin-arm64.tar.gz
 ```
 
-Upload that artifact and `scripts/install.sh` to a GitHub Release for this repository.
+Upload that artifact, its `.sha256` file and `scripts/install.sh` to a GitHub Release for this repository.
 
 The server's address is built into the CLI, from `SERVER_URL`.
 

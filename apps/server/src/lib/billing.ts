@@ -11,6 +11,8 @@ import {
   type CodingModelId,
   creditsForCall,
   creditsForUsage,
+  exactCredits,
+  exactCreditsForCall,
   MIN_CONTINUED_REPLY_TOKENS,
   MIN_REPLY_TOKENS,
   type ModelCost,
@@ -138,15 +140,16 @@ async function admitForCredits(
   call: PlannedCall,
 ): Promise<Admission> {
   const { spendableCredits } = await creditBalance(userId);
-  const requiredCredits = creditsForCall(call);
-  return spendableCredits >= requiredCredits
+  // Not rounded up: with what isn't charged yet, it may still fit into the
+  // last credit.
+  return spendableCredits >= exactCreditsForCall(call)
     ? { ok: true, spendableCredits, limitedBy: "balance" }
     : {
         ok: false,
         refusal: {
           kind: "insufficient_credits",
-          requiredCredits,
-          remainingCredits: spendableCredits,
+          requiredCredits: creditsForCall(call),
+          remainingCredits: Math.max(0, Math.floor(spendableCredits)),
           message: "Insufficient credits",
         },
       };
@@ -154,7 +157,7 @@ async function admitForCredits(
 
 /**
  * The user's balance at Polar, and what of it is left to spend: usage not
- * charged yet counts as spent.
+ * charged yet counts as spent. That can be a part of a credit.
  */
 export async function creditBalance(userId: string) {
   const [balance, pendingCredits] = await Promise.all([
@@ -530,7 +533,9 @@ async function unchargedCredits(userId: string): Promise<number> {
   return (
     sum(turns._sum.credits) -
     sum(turns._sum.chargedCredits) +
-    creditsForUsage(sideUsage)
+    // The next turn pays for it, and is rounded up as a whole. Rounded up here
+    // too, a title for a tenth of a credit would hold back a whole one.
+    exactCredits(sideUsage)
   );
 }
 

@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 import type { AuthVariables } from "../middleware/auth";
 import { createFakePolar } from "../testing/fake-polar";
+import { until } from "../testing/until";
 
 // The real routes and database queries; only the model provider, Polar and
 // sign-in are stood in for.
@@ -422,16 +423,21 @@ test("a child that answers before the parent's reply is stored is paid for too",
   const parentHeld = new Promise<void>((resolve) => {
     finishParent = resolve;
   });
+  let isParentAsked = false;
   replies = [
     async () => {
+      isParentAsked = true;
       await parentHeld;
       return says(10_000)();
     },
   ];
   const parent = chat("parent", [user("u1")], { runsSubagents: true });
-  while ((await prisma.message.count({ where: { id: "u1" } })) === 0) {
+  // Until its own queries are over: the in-memory database mixes up the
+  // answers to parallel ones.
+  while (!isParentAsked) {
     await Bun.sleep(5);
   }
+  expect(await prisma.message.count({ where: { id: "u1" } })).toBe(1);
   const child = await startChild();
   replies = [says(50_000)];
   await done(chat(child, [user("c1")]));
@@ -518,12 +524,11 @@ test("children of a stopped turn are charged with the user's next turn", async (
   await res.body?.getReader().read();
   await Bun.sleep(50);
   abort.abort();
-  await Bun.sleep(200);
+  const calls = () => prisma.usageRecord.count({ where: { sessionId: child } });
+  await until(async () => (await calls()) === 2);
 
+  expect(await calls()).toBe(2);
   expect(polar.events).toEqual([]);
-  expect(await prisma.usageRecord.count({ where: { sessionId: child } })).toBe(
-    2,
-  );
 
   replies = [says(0)];
   await done(chat("parent", [user("u1"), user("u2")]));

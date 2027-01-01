@@ -68,7 +68,7 @@ Decided 2026-12-16.
 - **Other ignored files that `bash` changes or deletes**, such as `node_modules` and build output. Undo can't name these, because nothing recorded them.
 - **Files over 50 MB**, and a repository the agent added or removed inside the Workspace. Undo names them.
 - **Empty folders**, and a change of permissions alone. Git records neither.
-- **A file the user saves while a tool is running** counts as the agent's. Its content is still in the snapshot taken before the undo.
+- **A file the user saves while a command is running** counts as the agent's, as nothing tells who wrote it. The same goes for what another newcode writes in the folder meanwhile. Its content is still in the snapshot taken before the undo. A file tool's record holds only the files it names (since 2026-12-31).
 
 ## Consequences
 

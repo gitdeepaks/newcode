@@ -1,15 +1,17 @@
 import type { TurnSummary } from "newcode-ai/client";
 import type { CodingAgentUIMessage } from "newcode-ai/server";
-import { useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { SelectedAgent } from "../../hooks/use-agents";
 import { messageLabels } from "../../lib/message-labels";
 import { useTheme } from "../../lib/theme";
 import { ChatMessage } from "./chat-message";
 
-/** The conversation, kept scrolled to its end as it grows. */
+/**
+ * The conversation, kept scrolled to its end as it grows. It fills what the
+ * rest of the screen leaves.
+ */
 export function ChatTranscript({
   width,
-  height,
   contentWidth,
   messages,
   agent,
@@ -21,7 +23,6 @@ export function ChatTranscript({
   onSelectMessage,
 }: {
   width: number;
-  height: number;
   contentWidth: number;
   messages: readonly CodingAgentUIMessage[];
   /** What a message not labelled yet is labelled with. */
@@ -56,13 +57,28 @@ export function ChatTranscript({
     [theme],
   );
   const last = messages.at(-1);
+  // The same function all the time, or every message is drawn again.
+  const selectRef = useRef(onSelectMessage);
+  useLayoutEffect(() => {
+    selectRef.current = onSelectMessage;
+  }, [onSelectMessage]);
+  const select = useCallback(
+    (messageId: string) => selectRef.current?.(messageId),
+    [],
+  );
 
   return (
-    <box width={width} height={height} overflow="hidden" flexShrink={0}>
+    <box
+      width={width}
+      flexGrow={1}
+      flexShrink={1}
+      flexBasis={0}
+      minHeight={1}
+      overflow="hidden"
+    >
       <scrollbox
         width={width}
-        height={height}
-        flexDirection="column"
+        height="100%"
         stickyScroll
         stickyStart="bottom"
         style={scrollboxStyle}
@@ -94,7 +110,7 @@ export function ChatTranscript({
                 )}
                 onSelect={
                   message.role === "user" && onSelectMessage !== null
-                    ? () => onSelectMessage(message.id)
+                    ? select
                     : undefined
                 }
                 diffsExpanded={diffsExpanded}

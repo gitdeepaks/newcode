@@ -50,3 +50,11 @@ test("--version and -v print the version and exit; from source it says so", asyn
   expect(help.output).toStartWith("newcode development build\n");
   expect(help.output).toContain("--version");
 });
+
+test("without a terminal it says so and ends, as in a pipe or a script", async () => {
+  const { output, errors, exitCode } = await runCli();
+
+  expect(exitCode).toBe(1);
+  expect(errors).toContain("newcode needs a terminal");
+  expect(output).toBe("");
+}, 10_000);

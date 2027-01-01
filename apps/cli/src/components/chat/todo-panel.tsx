@@ -35,7 +35,7 @@ export function todosToShow(
 }
 
 /** Rows the panel takes: a gap above it, a heading and its steps. */
-export function todoPanelHeight(todos: readonly TodoItem[] | null): number {
+function todoPanelHeight(todos: readonly TodoItem[] | null): number {
   return todos === null ? 0 : visibleTodos(todos).shown.length + 2;
 }
 

@@ -25,7 +25,7 @@ export async function createCreditCheckout(
     products: [config.productId],
     externalCustomerId: parsed.externalCustomerId,
     successUrl: parsed.successUrl,
-    ...(parsed.cancelUrl ? { cancelUrl: parsed.cancelUrl } : {}),
+    ...(parsed.cancelUrl ? { returnUrl: parsed.cancelUrl } : {}),
   });
 
   return {

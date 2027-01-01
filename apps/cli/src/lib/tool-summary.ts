@@ -25,6 +25,7 @@ import {
   listDirectoryInput,
   listDirectoryOutput,
   multiEditInput,
+  parseChatError,
   parsePatch,
   pathsOfPatch,
   questionInput,
@@ -39,6 +40,7 @@ import {
   writeFileInput,
   writeFileOutput,
 } from "newcode-ai";
+import { plainLine } from "newcode-ai/client";
 import { isKnownAgent } from "./known-agents";
 import { oneLine } from "./one-line";
 
@@ -72,10 +74,15 @@ export function formatToolSummary({
     if (errorText?.startsWith("Not run.")) {
       return `[tool: ${name}] ${action}: ${errorText.split("\n")[0]}`;
     }
-    return `[tool: ${name}] ${action} failed: ${withoutShownFiles(errorText ?? "") || "Unknown error"}`;
+    return `[tool: ${name}] ${action} failed: ${withoutShownFiles(inWords(errorText ?? "")) || "Unknown error"}`;
   }
 
   return `[tool: ${name}] ${formatToolResult(name, input, output)}`;
+}
+
+/** In messages stored by an older server, the error is JSON. */
+function inWords(errorText: string): string {
+  return parseChatError(errorText)?.message ?? errorText;
 }
 
 function formatToolAction(name: string, input: unknown) {
@@ -275,8 +282,11 @@ function formatToolResult(name: string, input: unknown, output: unknown) {
     case "git_push": {
       const parsedOutput = gitRunOutput.safeParse(output);
       if (!parsedOutput.success) return `${formatToolAction(name, input)} done`;
-      const { done, commit } = parsedOutput.data;
-      if (!done) return `${formatToolAction(name, input)}: failed`;
+      const { done, commit, output: text } = parsedOutput.data;
+      if (!done) {
+        const reason = gitFailure(text);
+        return `${formatToolAction(name, input)}: failed${reason === null ? "" : `: ${reason}`}`;
+      }
       return commit === null ? "pushed" : `committed ${commit.slice(0, 7)}`;
     }
     case "bash": {
@@ -387,6 +397,28 @@ function lineCounts({
 function truncateCommand(command: string) {
   if (command.length <= maxCommandLength) return command;
   return `${command.slice(0, maxCommandLength - 3)}...`;
+}
+
+const MAX_REASON_LENGTH = 200;
+
+/**
+ * The line that says why a commit or push failed: the branch that was
+ * rejected, or what git calls fatal, which advice can follow. Or else what
+ * came last, which is where a hook and newcode itself give the reason.
+ */
+function gitFailure(output: string): string | null {
+  const lines = output
+    .split("\n")
+    .map((line) => plainLine(line))
+    .filter((line) => line !== "" && !line.startsWith("hint:"));
+  const reason =
+    lines.find((line) => line.startsWith("! [")) ??
+    lines.findLast((line) => line.startsWith("fatal: ")) ??
+    lines.at(-1) ??
+    null;
+  return reason === null || reason.length <= MAX_REASON_LENGTH
+    ? reason
+    : `${reason.slice(0, MAX_REASON_LENGTH - 1)}…`;
 }
 
 /** Files that may hold secrets, or that the user's rules keep back. */

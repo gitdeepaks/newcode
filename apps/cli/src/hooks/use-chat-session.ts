@@ -4,13 +4,7 @@ import {
   DefaultChatTransport,
   isToolUIPart,
 } from "ai";
-import {
-  type ChatError,
-  type CodingModelId,
-  describeChatError,
-  type Mode,
-  parseChatError,
-} from "newcode-ai";
+import { BEHIND_HEADER, type CodingModelId, type Mode } from "newcode-ai";
 import {
   createCallSchedule,
   createGuardedRunTool,
@@ -28,10 +22,16 @@ import { fetchAsAgent } from "../lib/agent-reply";
 import { client, getAuthHeaders } from "../lib/client";
 import type { CommandRun, NotSent } from "../lib/command-files";
 import { configService } from "../lib/config";
+import {
+  type ChatFailure,
+  describeChatFailure,
+  toChatFailure,
+} from "../lib/failure";
 import { keepAwake } from "../lib/keep-awake";
 import { shouldContinueTurn } from "../lib/reply-cut-off";
 import { runningTools } from "../lib/running-tools";
 import { sandbox } from "../lib/sandbox";
+import { sessionFolders } from "../lib/session-folders";
 import { loadHistory, type SubagentOf } from "../lib/session-history";
 import { nameSession } from "../lib/sessions";
 import { subagentRuns } from "../lib/subagent-runs";
@@ -96,10 +96,13 @@ export function useChatSession({
   const [subagent, setSubagent] = useState<SubagentOf | null>(null);
   /** From the user's message until the checks after the last reply are done. */
   const [turnOpen, setTurnOpen] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
   const modelIdRef = useRef(modelId);
   modelIdRef.current = modelId;
   /** Why the last request failed. */
-  const failureRef = useRef<ChatError | null>(null);
+  const failureRef = useRef<ChatFailure | null>(null);
+  /** Whether the user knows that messages of another window are missing. */
+  const toldBehindRef = useRef(false);
   const announcedCompactionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<CodingAgentUIMessage[]>([]);
   const namedRef = useRef(false);
@@ -150,8 +153,19 @@ export function useChatSession({
       headers: getAuthHeaders,
       fetch: Object.assign(
         (...request: Parameters<typeof fetch>) =>
-          fetchAsAgent(definitionOf(turnRef.current.agent)?.name ?? null, () =>
-            fetch(...request),
+          fetchAsAgent(
+            definitionOf(turnRef.current.agent)?.name ?? null,
+            async () => {
+              const response = await fetch(...request);
+              if (
+                response.headers.get(BEHIND_HEADER) !== null &&
+                !toldBehindRef.current
+              ) {
+                toldBehindRef.current = true;
+                toastBehind();
+              }
+              return response;
+            },
           ),
         { preconnect: fetch.preconnect },
       ),
@@ -250,10 +264,7 @@ export function useChatSession({
         !turnRef.current.isClosed && shouldContinueTurn({ messages }),
       onToolCall,
       onError: (error) => {
-        failureRef.current = parseChatError(error.message) ?? {
-          kind: "unknown",
-          message: error.message,
-        };
+        failureRef.current = toChatFailure(error);
       },
       onFinish: ({ message, messages, finishReason, isAbort, isError }) => {
         const unsent = isError ? messages.at(-1) : undefined;
@@ -262,6 +273,7 @@ export function useChatSession({
           return;
         }
         if (isError) {
+          setHasFailed(true);
           handleFailedRequest();
         }
         const end = turnEnd({ message, isAbort, isError, finishReason });
@@ -327,7 +339,7 @@ export function useChatSession({
     const failure = failureRef.current;
     if (failure?.kind !== "budget_exceeded") {
       giveBack();
-      showFailure();
+      showFailure({ isReply: false });
       return;
     }
     // Its Turn stays open until the user has answered.
@@ -351,7 +363,7 @@ export function useChatSession({
   function handleFailedRequest() {
     const failure = failureRef.current;
     if (failure?.kind !== "budget_exceeded") {
-      showFailure();
+      showFailure({ isReply: true });
       return;
     }
     // Only a fix round is sent without a new message from the user.
@@ -369,9 +381,12 @@ export function useChatSession({
     );
   }
 
-  function showFailure() {
+  function showFailure(options: { isReply: boolean }) {
     if (failureRef.current !== null) {
-      const { title, description } = describeChatError(failureRef.current);
+      const { title, description } = describeChatFailure(
+        failureRef.current,
+        options,
+      );
       toast.error(title, { description, duration: 9000 });
     }
   }
@@ -489,10 +504,12 @@ export function useChatSession({
   /** `name` is what `/undo` calls it. */
   function openTurn(name: string, agent: TurnAgent, typed = name) {
     setTurnOpen(true);
+    setHasFailed(false);
     // Named here, so its Turn can be found by it for "revert to here".
     const turn = { id: crypto.randomUUID(), isClosed: false, agent, typed };
     turnRef.current = turn;
     checkpoints.beginTurn(name, turn.id);
+    void sessionFolders.remember(sessionId, workspaceRoot);
     return turn;
   }
 
@@ -616,6 +633,8 @@ export function useChatSession({
     /** Who works on the open Turn: its file can have changed meanwhile. */
     turnAgent: turnOpen ? describeTurnAgent(turnRef.current.agent) : null,
     isBusy,
+    /** The last Turn ended in an error. */
+    hasFailed,
     submit,
     runCommand,
     runningCommand,
@@ -628,4 +647,12 @@ export function useChatSession({
     runBudgetCommand,
     undo,
   };
+}
+
+function toastBehind() {
+  toast.warning("Part of this session is missing here", {
+    description:
+      "It has a message that isn't shown, perhaps from another window, and the model doesn't see it either. To go on with all of it, leave with Esc and open the session again with /sessions.",
+    duration: 15_000,
+  });
 }

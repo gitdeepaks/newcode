@@ -48,6 +48,8 @@ export const readFileOutput = z.object({
   startLine: z.number().int().min(1).optional(),
   /** `content` is only the start of one line. */
   lineCut: z.boolean().optional(),
+  /** Some characters are lost in `content`, so no tool changes the file. */
+  notUtf8: z.boolean().optional(),
 });
 
 export type ReadFileInput = z.infer<typeof readFileInput>;
@@ -231,6 +233,14 @@ export type PatchedFile = z.infer<typeof patchedFile>;
 
 // list_directory -------------------------------------------------------------
 
+/** Files that a search left out. */
+const skippedFiles = z.object({
+  /** The first of them. */
+  files: z.array(z.string()),
+  fileCount: z.number().int(),
+});
+export type SkippedFiles = z.infer<typeof skippedFiles>;
+
 export const listDirectoryInput = z.object({
   path: z
     .string()
@@ -255,6 +265,8 @@ export const directoryEntry = z.object({
 export const listDirectoryOutput = z.object({
   entries: z.array(directoryEntry),
   truncated: z.boolean(),
+  /** Folders whose content the system refuses to show. */
+  unreadable: skippedFiles.optional(),
 });
 
 export type ListDirectoryInput = z.infer<typeof listDirectoryInput>;
@@ -280,6 +292,8 @@ export const globInput = z.object({
 export const globOutput = z.object({
   paths: z.array(z.string()),
   truncated: z.boolean(),
+  /** Folders that the system refuses to show. */
+  unreadable: skippedFiles.optional(),
 });
 
 export type GlobInput = z.infer<typeof globInput>;
@@ -314,14 +328,6 @@ export const grepMatch = z.object({
   text: z.string(),
 });
 
-/** Files left out because they may hold secrets, or by the user's rules. */
-const skippedFiles = z.object({
-  /** The first of them. */
-  files: z.array(z.string()),
-  fileCount: z.number().int(),
-});
-export type SkippedFiles = z.infer<typeof skippedFiles>;
-
 export const grepOutput = z.object({
   matches: z.array(grepMatch),
   truncated: z.boolean(),
@@ -334,8 +340,13 @@ export const grepOutput = z.object({
       files: z.array(z.object({ path: z.string(), matches: z.number().int() })),
     })
     .optional(),
-  /** Files not searched. Says nothing about whether they match. */
+  /**
+   * Files not searched, because they may hold secrets or by the user's
+   * rules. Says nothing about whether they match.
+   */
   skipped: skippedFiles.optional(),
+  /** Files and folders that the system refuses to show. */
+  unreadable: skippedFiles.optional(),
 });
 
 export type GrepInput = z.infer<typeof grepInput>;

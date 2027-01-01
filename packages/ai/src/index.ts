@@ -25,7 +25,12 @@ export {
 export { type ChecksRule, checksRuleSchema } from "./checks/rule";
 export { contextTokenBudget, shouldCompact } from "./context/budget";
 export { withCallsAnswered } from "./context/unanswered-calls";
-export { creditsForUsage, formatCredits, type ModelCost } from "./credits";
+export {
+  creditsForUsage,
+  exactCredits,
+  formatCredits,
+  type ModelCost,
+} from "./credits";
 export {
   AGENT_HEADER,
   type AgentDefinition,
@@ -54,7 +59,9 @@ export {
   messageMetadataSchema,
 } from "./message-metadata";
 export {
+  BEHIND_HEADER,
   isEmptyMessage,
+  MAX_TITLE_CHARS,
   toStoredReply,
   withoutEmptyMessages,
 } from "./messages";
@@ -75,6 +82,7 @@ export {
   getCodingModel,
   type OpenAIReasoningEffort,
   openaiReasoningEffortSchema,
+  PROVIDER_LABELS,
   savedCodingModelIdSchema,
 } from "./models";
 export * from "./modes";
@@ -97,6 +105,7 @@ export {
 export {
   affordableReplyTokens,
   creditsForCall,
+  exactCreditsForCall,
   FRESH_CONTEXT_TOKENS,
   MIN_CONTINUED_REPLY_TOKENS,
   MIN_REPLY_TOKENS,

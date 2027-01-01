@@ -7,9 +7,11 @@ import { Hono } from "hono";
 import {
   AGENT_HEADER,
   type AgentDefinition,
+  BEHIND_HEADER,
   type Checks,
   type CodingModelId,
   type Mode,
+  parseChatError,
 } from "newcode-ai";
 import {
   createFileReads,
@@ -25,6 +27,7 @@ import {
 import { z } from "zod";
 import type { AuthVariables } from "../middleware/auth";
 import { createFakePolar } from "../testing/fake-polar";
+import { until } from "../testing/until";
 
 // The real routes and database queries; only the model provider, Polar and
 // sign-in are stood in for.
@@ -57,7 +60,7 @@ const providerRequestSchema = z.object({
     .transform((tools) => tools.map(({ name }) => name)),
 });
 
-type Reply = (init: RequestInit | undefined) => Response;
+type Reply = (init: RequestInit | undefined) => Response | Promise<Response>;
 let replies: Reply[] = [];
 let modelCalls = 0;
 /** What the last call to the provider sent. */
@@ -131,6 +134,11 @@ function replyWithToolResults(id: string, count: number) {
       },
     ]).flat(),
   };
+}
+
+/** An answer that is already in the session. */
+function answered(id: string) {
+  return { id, role: "assistant", parts: [{ type: "text", text: "Done" }] };
 }
 
 function post(
@@ -303,6 +311,91 @@ test("the model reads the CLI's warning about a repeated call, after the result"
   expect(lastRequest.messages).toContain("x\\n\\nThird time.");
 });
 
+test("a call of a tool that isn't there fails with the reason, not with JSON", async () => {
+  replies = [
+    () =>
+      streamedReply(
+        { tool: "sudo", toolCallId: "call_1", input: {} },
+        { input: 100, output: 10 },
+      ),
+    says(100, 10),
+  ];
+  const res = await chat([user("m1")]);
+  const chunks = (await res.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => JSON.parse(line.slice("data: ".length)));
+  const failed = chunks.find(({ type }) => type === "tool-input-error");
+  expect(failed.errorText).toStartWith(
+    "Model tried to call unavailable tool 'sudo'.",
+  );
+});
+
+test("a window that misses what another one sent is told so", async () => {
+  replies = [says(100, 10), says(100, 10), says(100, 10), says(100, 10)];
+  const first = await chat([user("m1")]);
+  expect(first.headers.get(BEHIND_HEADER)).toBeNull();
+  const reply = {
+    id: await readReply(first),
+    role: "assistant",
+    parts: [{ type: "text", text: "Done" }],
+  };
+
+  // The other window goes on, and this one doesn't know.
+  const other = await chat([user("m1"), reply, user("m2")]);
+  expect(other.headers.get(BEHIND_HEADER)).toBeNull();
+  await readReply(other);
+  const behind = await chat([user("m1"), reply, user("m3")]);
+  expect(behind.headers.get(BEHIND_HEADER)).toBe("1");
+  await readReply(behind);
+});
+
+test("a window that misses only a reply is told so too", async () => {
+  replies = [says(100, 10), says(100, 10)];
+  // Opened while the reply ran, or its connection broke off before it came.
+  await readReply(await chat([user("m1")]));
+
+  const behind = await chat([user("m1"), user("m2")]);
+  expect(behind.headers.get(BEHIND_HEADER)).toBe("1");
+  await readReply(behind);
+});
+
+test("a window that stopped a reply before its first word misses nothing", async () => {
+  replies = [says(100, 10), says(100, 10)];
+  const id = await readReply(await chat([user("m1")]));
+
+  // It knows of the reply, and has nothing of it.
+  const next = await chat([
+    user("m1"),
+    { id, role: "assistant", parts: [] },
+    user("m2"),
+  ]);
+  expect(next.headers.get(BEHIND_HEADER)).toBeNull();
+  await readReply(next);
+});
+
+test("the start of a reply that was stopped before it reached the window is nothing missed", async () => {
+  const abort = new AbortController();
+  replies = [
+    (init) => unfinishedReply("Some words", init?.signal),
+    says(100, 10),
+  ];
+  const stopped = await chat([user("m1")], { signal: abort.signal });
+  await stopped.body?.getReader().read();
+  await Bun.sleep(50);
+  abort.abort();
+  const isStored = async () =>
+    (await prisma.message.count({ where: { sessionId } })) === 2;
+  while (!(await isStored())) {
+    await Bun.sleep(10);
+  }
+
+  const next = await chat([user("m1"), user("m2")]);
+
+  expect(next.headers.get(BEHIND_HEADER)).toBeNull();
+  await readReply(next);
+});
+
 test("a turn that fails before the model answers costs nothing", async () => {
   replies = [refusedRequest];
 
@@ -369,7 +462,7 @@ test("stopping a turn charges its finished calls and the one cut off", async () 
   await reader?.read();
   await Bun.sleep(50);
   abort.abort();
-  await Bun.sleep(200);
+  await until(() => polar.events.length > 0);
 
   const records = await prisma.usageRecord.findMany({
     orderBy: { createdAt: "asc" },
@@ -438,6 +531,71 @@ test("a suggestion is paid for by the next turn, in the same charge", async () =
   await readReply(await chat([user("u2")]));
 
   expect(polar.events.map(({ credits }) => credits)).toEqual([3]);
+});
+
+test("a summary that can't be read is paid for by the next turn", async () => {
+  // 80,000 × $0.1/M + 4,000 × $0.5/M = $0.01.
+  replies = [
+    () =>
+      Response.json({
+        id: "msg_summary",
+        type: "message",
+        role: "assistant",
+        model: "claude-haiku-5-5",
+        content: [{ type: "text", text: "Sorry, I can't do that." }],
+        stop_reason: "end_turn",
+        stop_sequence: null,
+        usage: { input_tokens: 80_000, output_tokens: 4_000 },
+      }),
+    // 6,000 × $2/M = $0.012.
+    says(6_000, 0),
+  ];
+  const history = [user("u1", "x".repeat(200_000)), answered("r1"), user("u2")];
+
+  const res = await post(`/chat/${sessionId}/compact`, {
+    messages: history,
+    mode: "build",
+    modelId: "claude-sonnet-5-5",
+  });
+  expect(res.ok).toBe(false);
+  expect(
+    await prisma.usageRecord.findMany({
+      where: { sessionId },
+      select: { kind: true, inputTokens: true, turnId: true },
+    }),
+  ).toEqual([{ kind: "compaction", inputTokens: 80_000, turnId: null }]);
+
+  await readReply(await chat([user("u3")]));
+  // $0.022, sold for 2.2 credits.
+  expect(polar.events.map(({ credits }) => credits)).toEqual([3]);
+});
+
+test("the last credit can be spent, though a title isn't paid for yet", async () => {
+  const { recordSideUsage } = await import("../lib/billing");
+  await prisma.$transaction((db) =>
+    recordSideUsage(db, sessionId, "title", {
+      modelId: "gpt-6-luna",
+      usage: {
+        inputTokens: 1_000,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+        // A tenth of a credit.
+        costUsd: 0.001,
+      },
+    }),
+  );
+  polar.setGranted(1);
+  expect(await (await app.request("/payments/balance")).json()).toMatchObject({
+    spendableCredits: 0.9,
+  });
+
+  replies = [says(1_000, 10)];
+  await readReply(await chat([user("u1")], { modelId: "claude-haiku-5-5" }));
+
+  // Together no more than there is.
+  expect(polar.events.map(({ credits }) => credits)).toEqual([1]);
 });
 
 test("starting a turn takes credits for a short reply, and says so", async () => {
@@ -1096,8 +1254,8 @@ test("a conversation with a subagent the server doesn't know goes on", async () 
 
 /** `reply`, its body held back until `gate` opens. */
 function heldBack(reply: Reply, gate: Promise<void>): Reply {
-  return (init) => {
-    const res = reply(init);
+  return async (init) => {
+    const res = await reply(init);
     const body = res.body;
     if (body === null) {
       return res;
@@ -1334,4 +1492,86 @@ test("a session closed during a tool call opens again, and goes on", async () =>
     }),
   );
   expect(lastRequest.messages).toContain("No result was recorded.");
+});
+
+/**
+ * A provider whose connection drops in the middle of a reply, over a real
+ * socket: what `fetch` throws then is nothing a made-up stream shows.
+ */
+async function breakingProvider(text: string) {
+  const whole = await streamedReply({ text }, { input: 10, output: 1 }).text();
+  const [begun = ""] = whole.split("event: content_block_stop");
+  const server = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      async data(socket) {
+        socket.write(
+          `HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n${Buffer.byteLength(begun).toString(16)}\r\n${begun}\r\n`,
+        );
+        await Bun.sleep(50);
+        socket.terminate();
+      },
+    },
+  });
+  return {
+    reply: () => realFetch(`http://127.0.0.1:${server.port}`),
+    [Symbol.dispose]: () => server.stop(true),
+  };
+}
+
+const errorChunkSchema = z.object({
+  type: z.literal("error"),
+  errorText: z.string(),
+});
+
+test("a provider that breaks off is told as that, not as a broken server", async () => {
+  using provider = await breakingProvider("A part of the answer");
+  replies = [provider.reply];
+
+  const res = await chat([user("u1")]);
+  expect(res.status).toBe(200);
+  // It ends as every reply does: only a broken server breaks off itself.
+  const lines = (await res.text()).split("\n");
+
+  const errors = lines
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => errorChunkSchema.safeParse(JSON.parse(line.slice(6))).data)
+    .filter((chunk) => chunk !== undefined);
+  expect(errors.map((chunk) => parseChatError(chunk.errorText)?.kind)).toEqual([
+    "overloaded",
+  ]);
+  expect(lines.join("")).toContain("A part of the answer");
+});
+
+test("a NUL and half an emoji in a tool's result: the turn is saved and goes on", async () => {
+  const half = "😀".slice(0, 1);
+  const step = {
+    type: "tool-bash",
+    toolCallId: "call_1",
+    state: "output-available",
+    input: { command: "find . -print0" },
+    output: {
+      stdout: `./a.ts\0./b.ts\0${half}`,
+      stderr: "",
+      exitCode: 0,
+      truncated: false,
+      timedOut: false,
+    },
+  };
+  replies = [says(1_000, 10)];
+
+  const res = await chat([
+    user("u1", `Look: ${half}`),
+    { id: "a1", role: "assistant", parts: [{ type: "step-start" }, step] },
+  ]);
+  expect(await res.text()).not.toContain('"type":"error"');
+
+  expect(JSON.stringify(await storedReply("a1"))).toContain(
+    "./a.ts\uFFFD./b.ts\uFFFD\uFFFD",
+  );
+  expect(await prisma.usageRecord.count()).toBe(1);
+  // Providers refuse a request with half a character in it.
+  expect(lastRequest.messages).not.toMatch(/\\u0000|\\ud[89a-f]/i);
+  expect(lastRequest.messages).toContain("./a.ts\uFFFD./b.ts");
 });

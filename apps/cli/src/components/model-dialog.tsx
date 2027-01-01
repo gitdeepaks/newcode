@@ -1,7 +1,7 @@
 import {
   availableCodingModels,
   type CodingModelId,
-  type CodingModelProvider,
+  PROVIDER_LABELS,
 } from "newcode-ai";
 import {
   SearchListDialog,
@@ -18,8 +18,8 @@ const modelOptions = availableCodingModels.map((model) => ({
   id: model.id,
   label: model.label,
   description: model.description,
-  metadata: formatProvider(model.provider),
-  group: formatProvider(model.provider),
+  metadata: PROVIDER_LABELS[model.provider],
+  group: PROVIDER_LABELS[model.provider],
 })) satisfies SearchListDialogOption<CodingModelId>[];
 
 export function ModelDialog({
@@ -57,8 +57,4 @@ export function ModelDialog({
       }}
     />
   );
-}
-
-function formatProvider(provider: CodingModelProvider) {
-  return provider.charAt(0).toUpperCase() + provider.slice(1);
 }

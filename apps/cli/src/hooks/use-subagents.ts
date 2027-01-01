@@ -13,6 +13,7 @@ import {
   type RunTask,
 } from "newcode-ai/client";
 import { useMemo, useRef } from "react";
+import { fetchReply } from "../lib/agent-reply";
 import { client, getAuthHeaders } from "../lib/client";
 import { configService } from "../lib/config";
 import { sandbox } from "../lib/sandbox";
@@ -80,6 +81,11 @@ export function useSubagents({
             return { mode, modelId, projectContext: await projectContext };
           },
           headers: getAuthHeaders,
+          fetch: Object.assign(
+            (...request: Parameters<typeof fetch>) =>
+              fetchReply(() => fetch(...request)),
+            { preconnect: fetch.preconnect },
+          ),
         }),
       onProgress: (toolCallId, progress) => {
         if (toolCallId !== undefined) {

@@ -17,7 +17,7 @@ import {
   type Mode,
   undoNoteSchema,
 } from "newcode-ai";
-import { useSyncExternalStore } from "react";
+import { memo, useMemo, useSyncExternalStore } from "react";
 import {
   type ChecksLine,
   describeChecks,
@@ -48,8 +48,8 @@ type ChatMessageProps = {
   turnOpen?: boolean;
   /** A user's message whose Turn's file changes are undone. */
   undone?: boolean;
-  /** A click on a user's message, for "revert to here". */
-  onSelect?: (() => void) | undefined;
+  /** A click on a user's message, for "revert to here". Always the same. */
+  onSelect?: ((messageId: string) => void) | undefined;
   /** Whether file diffs show in full, rather than their first lines. */
   diffsExpanded?: boolean;
 };
@@ -87,7 +87,14 @@ export function ChatErrorMessage({
   );
 }
 
-export function ChatMessage({
+/**
+ * Drawn again only when something about it changed: a chat of 200 turns got a
+ * whole new drawing for every word of a reply, and the memory for that wasn't
+ * given back in time.
+ */
+export const ChatMessage = memo(DrawnMessage);
+
+function DrawnMessage({
   message,
   width,
   mode,
@@ -157,7 +164,9 @@ export function ChatMessage({
         paddingX={2}
         paddingY={1}
         flexDirection="column"
-        {...(onSelect === undefined ? {} : { onMouseUp: () => onSelect() })}
+        {...(onSelect === undefined
+          ? {}
+          : { onMouseUp: () => onSelect(message.id) })}
       >
         {parts}
       </box>
@@ -349,6 +358,16 @@ function TextPart({ part, role, streaming }: TextPartProps) {
   const theme = useTheme();
   const content = part.text || " ";
   const isStreaming = streaming && part.state === "streaming";
+  // OpenTUI lays out all of the text again for a new object.
+  const tableOptions = useMemo(
+    () =>
+      ({
+        borderStyle: "rounded",
+        borderColor: theme.border,
+        wrapMode: "word",
+      }) as const,
+    [theme],
+  );
 
   if (role === "user") {
     return (
@@ -364,11 +383,7 @@ function TextPart({ part, role, streaming }: TextPartProps) {
       syntaxStyle={getMarkdownSyntaxStyle(theme)}
       fg={theme.text}
       streaming={isStreaming}
-      tableOptions={{
-        borderStyle: "rounded",
-        borderColor: theme.border,
-        wrapMode: "word",
-      }}
+      tableOptions={tableOptions}
     />
   );
 }

@@ -40,6 +40,18 @@ export const authMiddleware = createMiddleware<AuthVariables>(
       acceptsToken: ["session_token", "oauth_token"],
     });
     if (!requestState.isAuthenticated) {
+      // Clerk said neither yes nor no. A 401 would tell people with a good
+      // login to sign in again, which can't work either while Clerk is down.
+      if (requestState.reason === "unexpected-error") {
+        return c.json(
+          {
+            error: "Sign-in unavailable",
+            message:
+              "The sign-in service doesn't answer right now. Try again in a moment.",
+          },
+          503,
+        );
+      }
       return c.json({ error: "Unauthorized" }, 401);
     }
 

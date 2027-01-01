@@ -4,11 +4,13 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
 import { type Theme, useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
+import { toast } from "./toast";
 
 type DialogOptions = {
   title: string;
@@ -91,12 +93,9 @@ export function useDialog() {
 export function DialogOverlay({ children }: DialogOverlayProps) {
   const theme = useTheme();
   const { closeDialog } = useDialog();
-  const overlayBackground = RGBA.fromValues(
-    theme.overlay.r,
-    theme.overlay.g,
-    theme.overlay.b,
-    theme.overlay.a,
-  );
+  const { r, g, b, a } = theme.overlay;
+  // `fromValues` takes 0 to 1 for each, so 0 to 255 there would be white.
+  const overlayBackground = RGBA.fromInts(r, g, b, Math.round(a * 255));
 
   useTuiLayer({
     onKey: useCallback(
@@ -136,6 +135,8 @@ export function Dialog({ title, maxWidth = 96, children }: DialogProps) {
   const context = useContext(DialogContext);
   const dialogTitle = title ?? context?.title ?? "";
   const dialogBody = children ?? context?.body ?? <text>TODO</text>;
+  // In a small window a message from before would cover it.
+  useEffect(() => toast.dismiss(), []);
 
   return (
     <box

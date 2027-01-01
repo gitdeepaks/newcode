@@ -7,16 +7,22 @@ import { useDialog } from "../components/dialog";
 import { ModelDialog } from "../components/model-dialog";
 import { PermissionsDialog } from "../components/permissions-dialog";
 import { SessionDialog } from "../components/session-dialog";
+import { SignInDialog } from "../components/sign-in-dialog";
 import { ThemeListDialog } from "../components/theme-list-dialog";
 import { toast } from "../components/toast";
 import { UsageDialog } from "../components/usage-dialog";
-import { authConfigService } from "../lib/auth/auth-config";
-import { loginWithBrowser, logoutAuthSession } from "../lib/auth/oauth";
+import { logoutAuthSession, startSignIn } from "../lib/auth/oauth";
+import { auth } from "../lib/auth/user-auth";
 import { client } from "../lib/client";
+import { asSentence } from "../lib/failure";
+import { load } from "../lib/load";
 import { useModelSelection } from "../lib/model-selection";
 import type { PromptCommandInvocation } from "../lib/prompt-commands";
 import type { ChatLocationState } from "../routes/state";
 import { useStartSession } from "./use-start-session";
+
+/** Only the newest one about signing in is shown. */
+const SIGN_IN_TOAST = "sign-in";
 
 export function usePromptCommand(sessionId: string | null = null) {
   const navigate = useNavigate();
@@ -27,110 +33,114 @@ export function usePromptCommand(sessionId: string | null = null) {
 
   async function login() {
     try {
-      toast.info("Browser sign-in started", {
-        description:
-          "Complete the Clerk sign-in page in your browser to connect this CLI.",
-        duration: 6000,
+      const attempt = await startSignIn();
+      let isClosed = false;
+      // It would lie over the address.
+      toast.dismiss(SIGN_IN_TOAST);
+      openDialog({
+        title: "Sign in",
+        content: createElement(SignInDialog, {
+          address: attempt.address,
+          onAddress: attempt.finishWith,
+          onClose: () => {
+            isClosed = true;
+            attempt.cancel();
+          },
+        }),
       });
-      const result = await loginWithBrowser();
+      const result = await attempt.result;
+      if (!isClosed) {
+        closeDialog();
+      }
+      if (result.status === "cancelled") {
+        toast.info("Sign-in was cancelled", {
+          id: SIGN_IN_TOAST,
+          description: "No account was connected. Run /login to try again.",
+          duration: 6000,
+        });
+        return;
+      }
 
       switch (result.status) {
         case "success":
-          authConfigService.setSession(result.session);
+          auth.set(result.session);
           toast.success("You are signed in", {
+            id: SIGN_IN_TOAST,
             description: getSignedInDescription(
               result.session.user?.email ?? result.session.user?.name,
             ),
             duration: 6000,
           });
           return;
-        case "cancelled":
-          toast.info("Sign-in was cancelled", {
-            description:
-              "No account was connected because the browser flow was cancelled.",
-            duration: 6000,
-          });
-          return;
         case "timeout":
           toast.warning("Sign-in timed out", {
+            id: SIGN_IN_TOAST,
             description:
-              "The browser did not finish the Clerk callback in time. Run /login to try again.",
+              "The browser did not finish in time. Run /login to try again.",
             duration: 7000,
           });
           return;
         case "error":
           toast.error("Could not complete sign-in", {
-            description: result.authorizeUrl
-              ? `Clerk returned: ${result.error.message}. If the browser did not open, visit: ${result.authorizeUrl}`
-              : `Clerk returned: ${result.error.message}`,
+            id: SIGN_IN_TOAST,
+            description: `The sign-in server says: ${result.error.message}. Run /login to try again.`,
             duration: 9000,
           });
           return;
       }
     } catch (error) {
       toast.error("Could not start sign-in", {
-        description: `The local OAuth setup failed before the browser flow started: ${getErrorMessage(error)}`,
+        id: SIGN_IN_TOAST,
+        description: `${getErrorMessage(error)} Is another newcode signing in?`,
         duration: 9000,
       });
     }
   }
 
   async function logout() {
-    const session = authConfigService.getSession();
+    const session = auth.stored();
+    // First here: the sign-in server can take its time, or not answer.
+    auth.clear();
     const result = await logoutAuthSession(session);
-    authConfigService.clearSession();
 
     if (result.status === "local-only") {
-      toast.warning("Signed out on this device", {
-        description: `Local credentials were removed, but Clerk token revocation failed: ${result.error.message}`,
+      toast.warning("Signed out on this computer", {
+        description:
+          "The login is removed here. The sign-in server didn't confirm that it ended it too, so there it may stay valid for a while.",
         duration: 8000,
       });
       return;
     }
 
     toast.success("Signed out", {
-      description:
-        "Local credentials were removed and the Clerk refresh token was revoked.",
+      description: "Your login was removed from this computer.",
       duration: 6000,
     });
   }
 
   async function upgrade() {
-    let checkoutUrl: string | undefined;
-
+    const checkout = await load(
+      (options) => client.payments.checkout.$post({ json: {} }, options),
+      async (res) => (res.status === 200 ? (await res.json()).url : null),
+      { 500: "the server can't take payments right now. You paid nothing." },
+    );
+    if (!checkout.ok) {
+      toast.error("Could not start checkout", {
+        description: asSentence(checkout.reason),
+        duration: 9000,
+      });
+      return;
+    }
     try {
-      const res = await client.payments.checkout.$post({ json: {} });
-
-      if (res.status === 401) {
-        toast.warning("Sign in required", {
-          description: "Run /login before starting checkout.",
-          duration: 7000,
-        });
-        return;
-      }
-
-      if (!res.ok) {
-        toast.error("Could not start checkout", {
-          description: getPaymentRequestFailureDescription(res.status),
-          duration: 9000,
-        });
-        return;
-      }
-
-      const checkout = await res.json();
-      checkoutUrl = checkout.url;
-      await open(checkout.url);
-
+      await open(checkout.value);
       toast.success("Checkout opened", {
         description:
           "Complete the Polar checkout in your browser, then run /usage to refresh your balance.",
         duration: 8000,
       });
-    } catch (error) {
-      toast.error("Could not open checkout", {
-        description: checkoutUrl
-          ? `Open this URL manually: ${checkoutUrl}`
-          : `Checkout failed before a URL was created: ${getErrorMessage(error)}`,
+    } catch {
+      toast.error("Could not open your browser", {
+        description: `Open this address yourself: ${checkout.value}`,
         duration: 10_000,
       });
     }
@@ -234,16 +244,4 @@ function getSignedInDescription(identity: string | undefined) {
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
-}
-
-function getPaymentRequestFailureDescription(status: number) {
-  if (status === 402) {
-    return "Run /upgrade to buy credits or /usage to view your balance.";
-  }
-
-  if (status >= 500) {
-    return "Payment service unavailable. Check the server logs and payment environment variables.";
-  }
-
-  return `The server returned HTTP ${status}. Try again or check the server logs.`;
 }

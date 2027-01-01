@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   NO_HOOKS,
   NO_MONITOR,
+  PLAIN_NAMES,
   withoutHooksInSettings,
 } from "../git/read-only-git";
 import { shellEnv } from "../permissions/shell-env";
@@ -91,9 +92,20 @@ export async function gitCommit(
   if (staged !== null) {
     return log.failed(staged);
   }
+  // As they are named: `[id].tsx` is a file, not a pattern.
+  const pathspecs = files.map((file) => `:(literal)${file}`);
+  for (const [n, file] of (input.files ?? []).entries()) {
+    const why = await git.whyNotStaged(files[n] ?? file, file);
+    if (why !== null) {
+      return log.failed(`${why} Nothing was committed.`);
+    }
+  }
   const toStage = [
     ...(files.length > 0
-      ? await git.files(["--modified", "--others", "--exclude-standard"], files)
+      ? await git.files(
+          ["--modified", "--others", "--exclude-standard"],
+          pathspecs,
+        )
       : []),
     ...(input.all ? await git.files(["--modified"], [":/"]) : []),
   ];
@@ -266,7 +278,11 @@ function startGit(
     const noHooks = sandbox?.isOn
       ? [...NO_HOOKS, ...(await withoutHooksInSettings(workspaceRoot))]
       : [];
-    return run(["git", ...NO_MONITOR, ...noHooks, ...args], env, workspaceRoot);
+    return run(
+      ["git", ...NO_MONITOR, ...PLAIN_NAMES, ...noHooks, ...args],
+      env,
+      workspaceRoot,
+    );
   }
 
   return {
@@ -301,6 +317,28 @@ function startGit(
         ...pathspecs,
       ]);
       return ran.ok ? names(ran.stdout) : [];
+    },
+    /** Why git can't commit a file or folder at all, or null. */
+    async whyNotStaged(file: string, shown: string): Promise<string | null> {
+      const literal = `:(literal)${file}`;
+      const [known, deleted] = await Promise.all([
+        outside([
+          ...["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+          ...["--", literal],
+        ]),
+        outside(["diff", "--cached", "--name-only", "-z", "--", literal]),
+      ]);
+      if (!known.ok || known.stdout !== "" || deleted.stdout !== "") {
+        // Not a repository: the next step says so.
+        return null;
+      }
+      const isIgnored = await outside(["check-ignore", "--quiet", "--", file]);
+      if (isIgnored.ok) {
+        return `${shown} is ignored by the project's .gitignore.`;
+      }
+      return existsSync(file)
+        ? `${shown} is an empty folder, which git can't commit.`
+        : `${shown} doesn't exist, and git doesn't know it.`;
     },
     /** Stages files named from the repository's root, as they are. */
     async stage(files: string[]): Promise<Ran> {

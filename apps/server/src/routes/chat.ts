@@ -5,11 +5,14 @@ import {
   prisma,
   SessionEventKind,
   toJsonPayload,
+  withStorableText,
 } from "@newcode/db";
 import {
   consumeStream,
   createUIMessageStreamResponse,
   generateId,
+  InvalidToolInputError,
+  NoSuchToolError,
   safeValidateUIMessages,
 } from "ai";
 import { Hono } from "hono";
@@ -19,10 +22,11 @@ import {
   agentModel,
   agentSchema,
   availableCodingModelIdSchema,
+  BEHIND_HEADER,
   baseModeOf,
   contextTokenBudget,
   creditsForCall,
-  creditsForUsage,
+  exactCredits,
   getCodingModel,
   isEmptyMessage,
   listedSubagentsSchema,
@@ -81,6 +85,7 @@ import {
 } from "../lib/compaction";
 import {
   forgetRefusedMessage,
+  hasOtherMessages,
   liveSession,
   ownSession,
   writeIfLive,
@@ -124,7 +129,7 @@ export const chatRoutes = new Hono<AuthVariables>()
     async (c) => {
       const { sessionId } = c.req.valid("param");
       const { messages, projectContext, runsChecks, runsSubagents, ...asked } =
-        c.req.valid("json");
+        withStorableText(c.req.valid("json"));
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
@@ -306,6 +311,11 @@ export const chatRoutes = new Hono<AuthVariables>()
         );
       }
 
+      const isBehind =
+        child === null &&
+        validation.data.at(-1)?.id === turnId &&
+        (await hasOtherMessages(session.id, messages));
+
       await prisma.sessionEvent.create({
         data: {
           sessionId: session.id,
@@ -330,7 +340,11 @@ export const chatRoutes = new Hono<AuthVariables>()
         // If it failed, carry on: buildModelContext prunes what doesn't fit.
         if (compacted.ok) {
           ({ compaction } = compacted);
-          spendableCredits -= creditsForUsage([compacted.cost]);
+        }
+        if (compacted.ok || compacted.reason === "failed") {
+          spendableCredits -= exactCredits(
+            compacted.cost === null ? [] : [compacted.cost],
+          );
         }
       }
 
@@ -403,6 +417,29 @@ export const chatRoutes = new Hono<AuthVariables>()
         }),
         abortSignal,
       });
+
+      // The error text is a ChatError as JSON, which the CLI parses.
+      const toErrorText = (error: unknown): string => {
+        // A mistake in a tool call: the model reads it, and goes on.
+        if (
+          NoSuchToolError.isInstance(error) ||
+          InvalidToolInputError.isInstance(error)
+        ) {
+          return error.message;
+        }
+        const chatError = toChatError(error);
+        // onError must return a string synchronously; fire-and-forget the log.
+        prisma.sessionEvent
+          .create({
+            data: {
+              sessionId: session.id,
+              kind: SessionEventKind.stream_error,
+              payload: { message: chatError.message, kind: chatError.kind },
+            },
+          })
+          .catch(() => {});
+        return JSON.stringify(chatError);
+      };
 
       const stream = result.toUIMessageStream<CodingAgentUIMessage>({
         originalMessages: validation.data,
@@ -497,26 +534,12 @@ export const chatRoutes = new Hono<AuthVariables>()
             await chargeTurn(turnId);
           }
         },
-        // The error text is a ChatError as JSON, which the CLI parses.
-        onError: (error) => {
-          const chatError = toChatError(error);
-          // onError must return a string synchronously; fire-and-forget the log.
-          prisma.sessionEvent
-            .create({
-              data: {
-                sessionId: session.id,
-                kind: SessionEventKind.stream_error,
-                payload: { message: chatError.message, kind: chatError.kind },
-              },
-            })
-            .catch(() => {});
-          return JSON.stringify(chatError);
-        },
+        onError: toErrorText,
       });
 
       // A failure before the first content chunk gets a typed JSON reply
       // with a real status; later failures stay in the stream.
-      const opened = await openChatStream(stream);
+      const opened = await openChatStream(stream, toErrorText);
       if (!opened.ok) {
         // The CLI takes the message out of its chat and gives the text back.
         // Kept here, it would be in the next request once the session is
@@ -536,6 +559,7 @@ export const chatRoutes = new Hono<AuthVariables>()
         headers: {
           "Cache-Control": "no-cache",
           ...(agentName === null ? {} : { [AGENT_HEADER]: agentName }),
+          ...(isBehind ? { [BEHIND_HEADER]: "1" } : {}),
         },
         consumeSseStream: consumeStream,
       });
@@ -547,7 +571,7 @@ export const chatRoutes = new Hono<AuthVariables>()
     zValidator("json", placeholderRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages } = c.req.valid("json");
+      const { messages } = withStorableText(c.req.valid("json"));
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({
@@ -618,7 +642,7 @@ export const chatRoutes = new Hono<AuthVariables>()
     zValidator("json", compactRequestSchema),
     async (c) => {
       const { sessionId } = c.req.valid("param");
-      const { messages, mode, modelId } = c.req.valid("json");
+      const { messages, mode, modelId } = withStorableText(c.req.valid("json"));
       const userId = c.get("userId");
 
       const session = await prisma.session.findFirst({

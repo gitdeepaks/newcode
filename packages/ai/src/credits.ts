@@ -23,6 +23,11 @@ export type ModelCost = {
  * charge a ten-call turn up to ten times too much.
  */
 export function creditsForUsage(usage: readonly ModelCost[]): number {
+  return Math.ceil(exactCredits(usage));
+}
+
+/** The same before rounding up, for what isn't charged by itself. */
+export function exactCredits(usage: readonly ModelCost[]): number {
   const priceUsd = usage.reduce(
     (sum, { modelId, costUsd }) => sum + costUsd / (1 - grossMargin(modelId)),
     0,
@@ -30,8 +35,9 @@ export function creditsForUsage(usage: readonly ModelCost[]): number {
   if (priceUsd <= 0) {
     return 0;
   }
-  // $0.14 / $0.02 is 7.000000000000001 in floating point, not 8 credits.
-  return Math.max(1, Math.ceil(Number((priceUsd / USD_PER_CREDIT).toFixed(6))));
+  // $0.14 / $0.02 is 7.000000000000001 in floating point, not 8 credits. And
+  // the least use is still some.
+  return Math.max(1e-6, Number((priceUsd / USD_PER_CREDIT).toFixed(6)));
 }
 
 /** An amount of credits in words, e.g. `1 credit` or `50 credits`. */

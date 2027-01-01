@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -15,7 +16,7 @@ import {
   createUIMessageStreamResponse,
   type UIMessageChunk,
 } from "ai";
-import { AGENT_HEADER, NO_USAGE } from "newcode-ai";
+import { AGENT_HEADER, BEHIND_HEADER, NO_USAGE } from "newcode-ai";
 import { z } from "zod";
 
 let sandbox: string;
@@ -87,6 +88,13 @@ function says(text: string, messageId = "reply"): UIMessageChunk[] {
     { type: "finish-step" },
     { type: "finish" },
   ];
+}
+
+/** For a reply that has to wait until the test's last step has come to it. */
+async function untilThere(path: string) {
+  while (!(await Bun.file(path).exists())) {
+    await Bun.sleep(20);
+  }
 }
 
 function calls(...toolCalls: UIMessageChunk[]): UIMessageChunk[] {
@@ -1350,6 +1358,23 @@ test("--yolo doesn't ask, and still refuses the worst", async () => {
   expect(toolResults(chatRequests)[1]).toContain("newcode refused");
 }, 30_000);
 
+test("a config that isn't JSON is told, and stays as it is", async () => {
+  const broken = '{ "modelId": "claude-haiku-5-5", "passEnv": ["A"';
+  await Bun.write(configFile(), broken);
+  const { exitCode } = await runSession({
+    prompt: null,
+    replies: [],
+    steps: [
+      { until: "isn't valid JSON", input: "/theme" },
+      { until: "Search themes", keys: ["down", "enter"] },
+      { until: "Press Enter to open chat", waitMs: 300, quit: true },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  expect(await Bun.file(configFile()).text()).toBe(broken);
+}, 30_000);
+
 test("rules with a mistake make it ask about everything, and aren't lost", async () => {
   const broken = JSON.stringify({
     permissions: [{ effect: "forbid", tool: "bash", match: "docker *" }],
@@ -1548,6 +1573,28 @@ test.each([
 );
 
 describe("keys that arrive in one write", () => {
+  test("a paste keeps its lines and tabs, and nothing that a terminal would obey", async () => {
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("Read it")],
+      steps: [
+        {
+          until: "Send a message",
+          gone: "opening…",
+          write:
+            "\x1b[200~one\x07 two\x08\r\n\tthree\u009b1m\rनमस्ते\x7f\x1b[31m end\x1b[201~",
+        },
+        { until: "end", write: "\r" },
+        { until: "Read it" },
+      ],
+    });
+
+    expect(userTexts(chatRequests.at(-1))).toEqual([
+      "one two\n\tthree\nनमस्ते end",
+    ]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
   test("the last ones and Enter: the message is sent whole", async () => {
     const { exitCode, chatRequests } = await runSession({
       prompt: "",
@@ -1613,6 +1660,168 @@ describe("keys that arrive in one write", () => {
     expect(chatRequests).toHaveLength(2);
     expect(userTexts(chatRequests[0])).toEqual(["first one"]);
     expect(userTexts(chatRequests.at(-1))).toEqual(["first one", "second one"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("what is typed during a reply is kept, and Enter sends it after the reply", async () => {
+    const order: string[] = [];
+    const go = join(sandbox, "go");
+    const { output, exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          order.push("first answered");
+          return says("One done");
+        },
+        async () => {
+          order.push("second sent");
+          return says("Two done", "second reply");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", touch: go },
+        { until: "Two done" },
+      ],
+    });
+
+    expect(output).toContain("And the second");
+    expect(order).toEqual(["first answered", "second sent"]);
+    expect(userTexts(chatRequests.at(-1))).toEqual(["First", "And the second"]);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("without Enter, what is typed during a reply stays in the prompt", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests, sessionRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return says("One done");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "half a thou" },
+        { until: "half a thou", touch: go },
+        { until: "One done", gone: "Thinking", waitMs: 500 },
+        { until: "half a thou" },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(sessionRequests.join()).not.toContain("half a thou");
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("Esc stops the reply, and what waited for it stays in the prompt", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return says("One done");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", keys: ["escape"] },
+        { until: "And the second", gone: "Thinking", waitMs: 500 },
+        { until: "And the second", gone: "sends after", touch: go },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a changed text no longer waits: the user is still at it", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return says("One done");
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", typeAhead: ", but" },
+        { until: "And the second, but", gone: "sends after", touch: go },
+        { until: "One done", gone: "Thinking", waitMs: 500 },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("after a reply that failed, nothing is sent by itself", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return [
+            { type: "start", messageId: "reply" },
+            { type: "text-start", id: "t" },
+            { type: "text-delta", id: "t", delta: "One ha" },
+            {
+              type: "error",
+              errorText: JSON.stringify({ kind: "timeout", message: "gone" }),
+            },
+          ];
+        },
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "And the second", keys: ["enter"] },
+        { until: "sends after the reply", touch: go },
+        {
+          until: "The model provider stopped",
+          gone: "sends after",
+          waitMs: 500,
+        },
+        { until: "And the second" },
+      ],
+    });
+
+    expect(chatRequests).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a question that comes while the user types takes none of the keys", async () => {
+    const go = join(sandbox, "go");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "First",
+      replies: [
+        async () => {
+          await untilThere(go);
+          return calls(
+            toolCall("t1", "question", {
+              question: "Which one?",
+              options: [{ label: "Alpha" }, { label: "Beta" }],
+            }),
+          );
+        },
+        says("One done"),
+      ],
+      steps: [
+        { until: "Thinking", typeAhead: "x", touch: go },
+        // Digits answer the question, once the user has paused.
+        { until: "Which one?", typeAhead: "222" },
+        { until: "Which one?", waitMs: 900, typeAhead: "1" },
+        { until: "One done" },
+      ],
+    });
+
+    expect(toolOutputsById(chatRequests).t1).toEqual({
+      answer: "Alpha",
+      custom: false,
+    });
     expect(exitCode).toBe(0);
   }, 30_000);
 
@@ -1773,6 +1982,13 @@ describe("a message that can't be sent", () => {
         ),
     ],
     ["500", () => new Response("Broken", { status: 500 })],
+    [
+      "a network's own sign-in page",
+      () =>
+        new Response("<html><title>Hotel</title></html>", {
+          headers: { "content-type": "text/html" },
+        }),
+    ],
   ])(
     "goes back to the prompt, and not with the next one: %s",
     async (_, refuse) => {
@@ -1810,6 +2026,8 @@ describe("a message that can't be sent", () => {
 
     expect(chatRequests).toHaveLength(2);
     expect(output).toContain("Message was not sent");
+    expect(output).toContain("The server can't be reached.");
+    expect(output).not.toContain("verbose");
     // Only in the prompt, not in the chat above it.
     expect(output.slice(output.lastIndexOf("First question"))).toMatch(
       /^((?!Second question)[\s\S])*Second question again((?!Second question)[\s\S])*$/,
@@ -2271,6 +2489,23 @@ test.each([
   30_000,
 );
 
+test("the user hears that another window went on with the session", async () => {
+  const behind = (text: string, id: string) =>
+    streamChunks(says(text, id), { [BEHIND_HEADER]: "1" });
+  const { output, exitCode, chatRequests } = await runSession({
+    prompt: "First",
+    replies: [behind("One done", "r1"), behind("Two done", "r2")],
+    steps: [
+      { until: "Part of this session is missing here" },
+      { until: "One done", gone: "Thinking", input: "Second" },
+      { until: "Two done" },
+    ],
+  });
+
+  expect(chatRequests).toHaveLength(2);
+  expect(exitCode).toBe(0);
+}, 30_000);
+
 test("after enter twice and a failed start, the message can be sent again", async () => {
   const { exitCode, startedSessions } = await runSession({
     prompt: null,
@@ -2398,13 +2633,18 @@ test("a running command shows its last lines, and Esc stops it but keeps its out
   expect(await Bun.file(join(workspace, "late")).exists()).toBe(false);
 }, 30_000);
 
-/** The processes that keep the Mac awake for the app under test. */
+/**
+ * The processes that keep the Mac awake for the app that this test started,
+ * and not for another run of the tests.
+ */
 async function awakeProcesses(): Promise<string[]> {
   const ps = Bun.spawn(["ps", "-axo", "pid=,ppid=,command="]);
   const rows = (await new Response(ps.stdout).text()).split("\n");
   const apps = rows
     .filter((row) => row.includes("render-session.tsx"))
-    .map((row) => row.trim().split(/\s+/)[0]);
+    .map((row) => row.trim().split(/\s+/))
+    .filter(([, parent]) => parent === String(process.pid))
+    .map(([pid]) => pid);
   return rows.flatMap((row) => {
     const [pid, parent, command] = row.trim().split(/\s+/);
     return pid !== undefined &&
@@ -2789,6 +3029,48 @@ test("in /sessions, holding ctrl+d deletes nothing", async () => {
   });
 
   expect(sessionRequests).toEqual([]);
+}, 30_000);
+
+test("/sessions names the folder that a session was used in here", async () => {
+  const { output, exitCode } = await runSession({
+    prompt: "Fix the login redirect",
+    replies: [says("Fixed it")],
+    sessions: [
+      { id: "other", title: "From another computer" },
+      { id: "test-session", title: "Login loop" },
+    ],
+    steps: [
+      { until: "Fixed it", input: "/sessions" },
+      { until: "Login loop", waitMs: 200 },
+      { until: "Login loop" },
+    ],
+  });
+
+  const rows = output.slice(output.lastIndexOf("Search")).split("\n");
+  expect(rows.find((row) => row.includes("Login loop"))).toContain("repo · ");
+  expect(rows.find((row) => row.includes("From another"))).not.toContain("·");
+  expect(exitCode).toBe(0);
+}, 30_000);
+
+test("/sessions shows a prompt of many lines as one, for a session without a name", async () => {
+  const { output } = await runSession({
+    prompt: null,
+    replies: [],
+    sessions: [
+      { id: "a", title: "Fix this:\n\n\u001b[31mError\u001b[0m in\n\tmain.ts" },
+      { id: "b", title: "Next one" },
+    ],
+    steps: [
+      { until: "Press Enter to open chat", input: "/sessions" },
+      { until: "Next one", waitMs: 200 },
+      { until: "Next one" },
+    ],
+  });
+
+  const rows = output.slice(output.lastIndexOf("Search")).split("\n");
+  const first = rows.findIndex((row) => row.includes("Fix this:"));
+  expect(rows[first]).toContain("Fix this: Error in main.ts");
+  expect(rows[first + 1]).toContain("Next one");
 }, 30_000);
 
 test("/export heads the Markdown with the session's title", async () => {
@@ -4856,5 +5138,138 @@ describe("subagents from files (ADR-0020)", () => {
     expect(exitCode).toBe(0);
     expect(chatRequests).toHaveLength(1);
     expect(chatRequests[0]).toContain("Read @okapi.ts");
+  }, 30_000);
+});
+
+test("the prompt grows with a long text, and the end of the chat stays above it", async () => {
+  const rows = Array.from({ length: 8 }, (_, row) => `row ${row + 1}.`);
+  const { output, exitCode } = await runSession({
+    prompt: "Go",
+    replies: [says("That is the answer.")],
+    steps: [
+      {
+        until: "That is the answer.",
+        write: `\x1b[200~${rows.join("\r")}\x1b[201~`,
+      },
+      { until: "row 1.", waitMs: 200, quit: true },
+    ],
+  });
+
+  expect(exitCode).toBe(0);
+  const screen = output.slice(output.lastIndexOf("That is the answer."));
+  for (const row of rows) {
+    expect(screen).toContain(row);
+  }
+}, 30_000);
+
+describe("the files that @ finds", () => {
+  test("the last one of 3,000 too", async () => {
+    await mkdir(join(workspace, "a"));
+    await mkdir(join(workspace, "z"));
+    await Promise.all(
+      Array.from({ length: 3_000 }, (_, file) =>
+        Bun.write(join(workspace, "a", `${file}.ts`), ""),
+      ),
+    );
+    await Bun.write(join(workspace, "z", "zebra.ts"), "");
+    const { exitCode, chatRequests } = await runSession({
+      prompt: "",
+      replies: [says("Saw it")],
+      steps: [
+        { until: "Send a message", gone: "opening…", typeAhead: "Look @zeb" },
+        { until: "z/zebra.ts", keys: ["enter"] },
+        { until: "Look @z/zebra.ts", gone: "@zeb", keys: ["enter"] },
+        { until: "Saw it" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+    expect(userTexts(chatRequests[0])).toEqual(["Look @z/zebra.ts "]);
+  }, 30_000);
+
+  test("one that the agent has just made", async () => {
+    const { exitCode } = await runSession({
+      prompt: "Go",
+      replies: [
+        calls(
+          toolCall("call_1", "write_file", { path: "okapi.ts", content: "" }),
+        ),
+        says("Made it"),
+      ],
+      steps: [
+        { until: "Made it", typeAhead: "Look @oka" },
+        { until: "Look @oka", keys: ["enter"] },
+        { until: "Look @okapi.ts" },
+      ],
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("a folder that can't be read is left out, and newcode opens", async () => {
+    const locked = join(workspace, "locked");
+    await mkdir(locked);
+    await Bun.write(join(workspace, "okapi.ts"), "");
+    await chmod(locked, 0);
+    try {
+      const { exitCode } = await runSession({
+        prompt: null,
+        replies: [],
+        steps: [
+          { until: "Press Enter to open chat", typeAhead: "Look @oka" },
+          { until: "okapi.ts", quit: true },
+        ],
+      });
+      expect(exitCode).toBe(0);
+    } finally {
+      await chmod(locked, 0o755);
+    }
+  }, 30_000);
+});
+
+describe("the first minutes with newcode", () => {
+  test("signed out, the home screen says how to sign in", async () => {
+    const { exitCode } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [{ until: "Signed out · /login signs you in", quit: true }],
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("/usage says whose credits they are, as one person can have two accounts", async () => {
+    await Bun.write(
+      join(sandbox, "home", "newcode", "auth.json"),
+      JSON.stringify({
+        accessToken: "token",
+        user: { sub: "user_second", email: "asha@example.invalid" },
+      }),
+    );
+    const { exitCode } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [
+        {
+          until: "Signed in as asha@example.invalid",
+          waitMs: 300,
+          input: "/usage",
+        },
+        { until: "Account:", waitMs: 300 },
+        { until: "user_second", quit: true },
+      ],
+    });
+    expect(exitCode).toBe(0);
+  }, 30_000);
+
+  test("/ and Enter doesn't quit", async () => {
+    const { exitCode } = await runSession({
+      prompt: null,
+      replies: [],
+      steps: [
+        { until: "Press Enter to open chat", typeAhead: "/" },
+        { until: "New session", keys: ["enter"] },
+        { until: "Press Enter to open chat", waitMs: 300, input: "/usage" },
+        { until: "Could not load credits usage", quit: true },
+      ],
+    });
+    expect(exitCode).toBe(0);
   }, 30_000);
 });

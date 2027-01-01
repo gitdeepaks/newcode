@@ -1,5 +1,6 @@
 import type { TextareaRenderable } from "@opentui/core";
-import { getCodingModel, getModeConfig } from "newcode-ai";
+import { useTerminalDimensions } from "@opentui/react";
+import { getCodingModel, getModeConfig, PROVIDER_LABELS } from "newcode-ai";
 import {
   type ReactNode,
   useCallback,
@@ -28,10 +29,14 @@ import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
 import { type TuiLayerKeyHandler, useTuiLayer } from "../lib/tui-layer-manager";
 import { hasBash, type TurnAgent } from "../lib/turn-agent";
+import { typing } from "../lib/typing";
 import { describeProblem } from "../lib/watched-files";
 import { FileMentionPopover } from "./file-mention-popover";
 import { PromptCommandPopover } from "./prompt-command-popover";
 import { toast } from "./toast";
+
+/** So that a test can tell whether Enter would send now. */
+export const BUSY_PROMPT_ID = "busy-prompt";
 
 const promptSchema = z.string().refine((prompt) => prompt.trim().length > 0);
 
@@ -58,6 +63,8 @@ type PromptTextAreaProps = {
   takeUnsent?: () => string | null;
   /** Enter with nothing typed. Does nothing unless this is given. */
   onSubmitEmpty?: () => void;
+  /** Esc: stops what is under way. False if nothing was. */
+  onStop?: () => boolean;
   /**
    * Esc with nothing typed. Text would be lost, so with some it isn't called,
    * and the user is told how to leave.
@@ -67,7 +74,13 @@ type PromptTextAreaProps = {
   onAcceptPlaceholder?: ((prompt: string) => void) | undefined;
   onCommand?: ((command: PromptCommandInvocation) => void) | undefined;
   clearOnSubmit?: boolean;
-  disabled?: boolean;
+  /**
+   * Something is under way, such as a reply. The prompt takes text, and what
+   * Enter sends waits until it is over.
+   */
+  busy?: boolean;
+  /** What was under way failed, so nothing goes on from it by itself. */
+  hasFailed?: boolean;
   /** Takes text, but Enter does nothing yet: the chat isn't there. Says this. */
   opening?: string | null;
   /** What was typed before this prompt was there. Asked for once. */
@@ -86,12 +99,14 @@ export function PromptTextArea({
   takeCommand,
   takeUnsent,
   onSubmitEmpty,
+  onStop,
   onLeave,
   onPromptChange,
   onAcceptPlaceholder,
   onCommand,
   clearOnSubmit = false,
-  disabled = false,
+  busy = false,
+  hasFailed = false,
   opening = null,
   takeTypedAhead,
   width = 82,
@@ -100,6 +115,7 @@ export function PromptTextArea({
   status,
 }: PromptTextAreaProps) {
   const theme = useTheme();
+  const { height: terminalHeight } = useTerminalDimensions();
   const textareaRef = useRef<TextareaRenderable>(null);
   const commandMenu = usePromptCommandMenu();
   const fileMentionMenu = useFileMentionMenu();
@@ -118,13 +134,14 @@ export function PromptTextArea({
   // rebuilt every render too; memoising it would buy nothing.
   const handleKey: TuiLayerKeyHandler = (key) => {
     const text = readPrompt();
-    // Also while it is disabled, such as during an `/undo`.
     if (key.name === "escape") {
-      return handleMenuKey(key) || leaveOrSayHow();
+      return handleMenuKey(key) || stop() || leaveOrSayHow();
     }
 
-    if (disabled) {
-      return false;
+    // A key for a dialog's own text field comes by here too. An Enter that
+    // sends the text ends this.
+    if (isFocused) {
+      typing.note();
     }
 
     if (
@@ -178,6 +195,15 @@ export function PromptTextArea({
     return fileMentionMenu.handleKey(key) || commandMenu.handleKey(key);
   }
 
+  /** What waits to be sent stays: whoever stops the reply has a new idea. */
+  function stop(): boolean {
+    const didStop = onStop?.() ?? false;
+    if (didStop) {
+      setIsWaiting(false);
+    }
+    return didStop;
+  }
+
   function leaveOrSayHow(): boolean {
     if (onLeave === undefined) {
       return false;
@@ -185,8 +211,7 @@ export function PromptTextArea({
     const text = textareaRef.current?.plainText;
     if (text === undefined || text.trim() === "") {
       onLeave();
-    } else if (!disabled) {
-      // While it is disabled, Ctrl+C quits newcode, and Enter does nothing.
+    } else {
       toast.info("Your text is still in the prompt", {
         id: "text-kept",
         description: "To leave, clear it with Ctrl+C and press Esc again.",
@@ -198,11 +223,17 @@ export function PromptTextArea({
   const { isFocused } = useTuiLayer({ onKey: handleKey, takesFocus: true });
 
   function handleSubmit() {
-    if (disabled || opening !== null || hasSentRef.current) {
+    if (opening !== null) {
       return;
     }
 
     const parsedPrompt = promptSchema.safeParse(readPrompt());
+    // A message sent a moment ago makes it busy with the next render.
+    if (busy || hasSentRef.current) {
+      setIsWaiting(parsedPrompt.success && onStop !== undefined);
+      return;
+    }
+    typing.end();
 
     if (!parsedPrompt.success) {
       if (onSubmitEmpty !== undefined) {
@@ -224,8 +255,11 @@ export function PromptTextArea({
     submitText(parsedPrompt.data);
   }
 
-  // A second message can come before the render that turns this off. It stays
-  // in the prompt, instead of going out beside the first.
+  // Whether the user pressed Enter for a text that can't be sent yet.
+  const [isWaiting, setIsWaiting, isWaitingRef] = useLatestState(false);
+
+  // A second message can come before the render that makes it busy. It waits,
+  // instead of going out beside the first.
   const [hasSent, setHasSent, hasSentRef] = useLatestState(false);
   useLayoutEffect(() => {
     if (hasSent) {
@@ -286,7 +320,7 @@ export function PromptTextArea({
   }
 
   function handleCommandSelect(index: number) {
-    if (disabled || opening !== null) {
+    if (busy || opening !== null) {
       return;
     }
 
@@ -393,7 +427,7 @@ export function PromptTextArea({
   }
 
   useEffect(() => {
-    if (opening !== null || disabled) {
+    if (opening !== null || busy) {
       return;
     }
     const unsent = takeUnsent?.() ?? null;
@@ -404,12 +438,17 @@ export function PromptTextArea({
     if (run !== null) {
       void runCommandFile(run);
     }
+    // After a text that came back, which it would go out with.
+    if (isWaitingRef.current && !hasSentRef.current) {
+      setIsWaiting(false);
+      if (!hasFailed) {
+        handleSubmit();
+      }
+    }
   });
 
   function handleFileMentionSelect(index: number) {
-    if (!disabled) {
-      insertMention(fileMentionMenu.insertOptionAtIndex(index));
-    }
+    insertMention(fileMentionMenu.insertOptionAtIndex(index));
   }
 
   /** Whether there was one to insert. */
@@ -432,9 +471,7 @@ export function PromptTextArea({
   ) {
     textareaRef.current?.replaceText(prompt);
     textareaRef.current?.setCursor(cursorPosition.row, cursorPosition.col);
-    commandMenu.updatePrompt(prompt);
-    fileMentionMenu.updatePrompt(prompt);
-    onPromptChange?.(prompt);
+    handlePromptChange(prompt);
   }
 
   // Only once, for a new prompt, and before the next key: later text is the
@@ -452,6 +489,8 @@ export function PromptTextArea({
   });
 
   function handlePromptChange(prompt: string) {
+    // The user is still at it.
+    setIsWaiting(false);
     commandMenu.updatePrompt(prompt);
     fileMentionMenu.updatePrompt(prompt);
     onPromptChange?.(prompt);
@@ -459,9 +498,8 @@ export function PromptTextArea({
 
   const promptBackground = theme.elevatedSurface;
   const modeColor = getModeColor(theme, agent.mode);
-  const borderColor = disabled ? theme.borderSubtle : modeColor;
+  const borderColor = busy ? theme.borderSubtle : modeColor;
   const modelConfig = getCodingModel(agent.modelId);
-  const promptHeight = 6;
   return (
     <box width={width} position="relative" flexShrink={0} overflow="visible">
       {commandMenu.isOpen ? (
@@ -471,7 +509,6 @@ export function PromptTextArea({
           onActiveIndexChange={commandMenu.setActiveIndex}
           onCommandSelect={handleCommandSelect}
           width={width}
-          bottom={promptHeight}
         />
       ) : null}
 
@@ -482,7 +519,6 @@ export function PromptTextArea({
           onActiveIndexChange={fileMentionMenu.setActiveIndex}
           onOptionSelect={handleFileMentionSelect}
           width={width}
-          bottom={promptHeight}
         />
       ) : null}
 
@@ -497,6 +533,7 @@ export function PromptTextArea({
       >
         <textarea
           ref={textareaRef}
+          id={busy ? BUSY_PROMPT_ID : "prompt"}
           onContentChange={() => {
             const prompt = textareaRef.current?.plainText;
 
@@ -508,8 +545,10 @@ export function PromptTextArea({
           }}
           onSubmit={handleSubmit}
           placeholder={placeholder}
-          height={2}
-          focused={isFocused && !disabled}
+          // It grows with the text, and then scrolls. The chat stays in view.
+          minHeight={2}
+          maxHeight={Math.max(2, Math.floor(terminalHeight / 3))}
+          focused={isFocused}
           keyBindings={[
             { name: "return", action: "submit" },
             { name: "return", shift: true, action: "newline" },
@@ -541,7 +580,7 @@ export function PromptTextArea({
             <span fg={theme.text}>{modelConfig.label}</span>
             <span fg={theme.textMuted}>
               {" "}
-              {formatProvider(modelConfig.provider)}
+              {PROVIDER_LABELS[modelConfig.provider]}
             </span>
             {agent.modelNote === null ? null : (
               <span fg={theme.textMuted}> · {agent.modelNote}</span>
@@ -551,19 +590,17 @@ export function PromptTextArea({
             ) : null}
             {sandbox.isOn ? null : <span fg={theme.warn}> · no sandbox</span>}
           </text>
-          {opening === null ? (
+          {opening === null && !isWaiting ? (
             status
           ) : (
-            <text fg={theme.textMuted}>{opening}</text>
+            <text fg={theme.textMuted}>
+              {opening ?? "sends after the reply"}
+            </text>
           )}
         </box>
       </box>
     </box>
   );
-}
-
-function formatProvider(provider: string) {
-  return provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
 function getCursorPosition(prompt: string, offset: number) {

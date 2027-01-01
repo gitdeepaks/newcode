@@ -138,7 +138,7 @@ The newcode column was checked against the code on **2026-12-30** (`84a1097`, af
 | Command palette, leader key, keybinds | `ctrl+p`, `ctrl+x` leader, about 250 configurable binds                                                 | **No.** Fixed keys, and a list of slash commands | Backlog                                |
 | Plugins / hooks                       | Full plugin API (transform plus runtime hooks), npm/git install                                         | **No** | Backlog                                |
 | Desktop / web / mobile pairing        | Yes                                                                                                     | **No** | Backlog (not a priority)               |
-| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,722 tests in 109 files, in CI on every PR | D1 onward                              |
+| Tests                                 | About 1,400 test files, oxlint, ast-grep rules                                                          | **Yes.** 2,938 tests in 130 files, in CI on every PR, and 154 scenarios in a real terminal (`bun run lab`) | D1 onward                              |
 
 ### 2.2 opencode's weak spots (from source and the issue tracker)
 
@@ -319,7 +319,7 @@ Each one encodes this repo's conventions, so the agent can't drift from them.
 
 Reordered around what users feel. Where this list and the calendar differ, this list wins; §6 still holds each day's details. Days not named here follow it, in their old order.
 
-**Status on 2026-12-31 (`v0.9.0`; `v0.9.1` is prepared, not published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. A full test before `v0.9.1` found 14 bugs (`docs/testing/full-test-2026-12-31.md`); 1 to 5 are fixed, and 6 to 14 are items 25 to 33 of the backlog. **Next: publish `v0.9.1`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
+**Status on 2026-12-31 (`v0.9.2` is published):** items 1 to 5 and 7 are done, and item 6 is done for macOS. Days 8 to 12 are done too. All 14 bugs of the full test (`docs/testing/full-test-2026-12-31.md`) are fixed, and those that six more rounds of tests found (`docs/testing/`), except items 35 to 39 of the backlog. **Next: `v0.9.3`, then Day 13** (workflow agents, MCP and web). Days 14 to 16 follow. Still open besides: the Linux sandbox (item 6), and item 8, which has to be done before launch.
 
 1. ✅ **Code safety.** Built 2026-12-13 and merged in PR #28 (`2a0e9e3`). The four decisions in `docs/handoffs/day-04.md`:
    - file tools can't tear a file or lose an update;
@@ -338,8 +338,10 @@ Reordered around what users feel. Where this list and the calendar differ, this 
    5. ✅ Smaller prompts, typing while a chat opens, and refused edits that show the file (`day-11.md`, open items 10 and 11). Merged in PRs #74 (`7a9c8b7`), #75 (`c09f6c5`) and #76 (`84557a8`), released in `v0.7.2`.
    6. ✅ Typed text that `v0.7.2` still lost, two chats after a double Enter, and odd suggested prompts (`day-11.md`, open items 11 and 12). Merged in PRs #79 (`e44487c`) and #81 (`bb0f366`), released in `v0.7.3`.
    7. ✅ Day 12: PRs 1 to 5 of `docs/day-12-design.md`. PR 1 is released in `v0.7.4`, PRs 2 to 4 in `v0.8.0` and PR 5 in `v0.9.0` (`docs/handoffs/day-12.md`). The workflow agents, PRs 6 to 8, are in Day 13.
-   8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and prepared for `v0.9.1` (`docs/handoffs/day-12.5.md`).
-   9. ✅ Bugs 1 to 5 of the full test: the prompt (#102, `bc891e6`), the installer (#103, `a49a622`) and opening a session (#104, `c017220`). Prepared for `v0.9.1` (`docs/handoffs/fixes-v0.9.1.md`).
+   8. ✅ Items 17 and 24 of the backlog: a warning for repeated tool calls, and Esc that keeps typed text. Merged in PRs #99 (`84a1097`) and #98 (`ec82d38`), and released in `v0.9.1` (`docs/handoffs/day-12.5.md`).
+   9. ✅ Bugs 1 to 5 of the full test: the prompt (#102, `bc891e6`), the installer (#103, `a49a622`) and opening a session (#104, `c017220`). Released in `v0.9.1`, with #105 (`docs/handoffs/fixes-v0.9.1.md`).
+   10. ✅ A dependable `v0.9.2`, before Day 13: bugs 6 to 14 and items 22, 23 and 34 of the backlog, a lab that runs the packaged CLI in a real terminal (`lab/README.md`), and six rounds of tests, the last two without a high or medium bug. PRs #108 to #155, released in `v0.9.2` (`docs/handoffs/fixes-v0.9.2.md`).
+   11. `v0.9.3`, before Day 13: `/help`, hints on screen that do nothing, and better suggestions (items 36, 40 and 41 of the backlog).
 8. **Before launch, and internal items.** Checked 2026-12-25: production still uses Polar's test mode, and none of the internal items is built. Railway's PR previews are off since 2026-12-29, until they have their own database and keys (issue #86). A Windows test: not confirmed.
    - first, separate credentials and a database for Railway's PR previews, with production's secrets sealed, and only after that its pre-deploy command `bun run db:deploy` (`day-05.md`, backlog 1), so a merge can't go live without its migration;
    - the production environment: live Polar, its own database, Clerk production keys (`day-05.md`, launch blocker 3), before real users pay;
@@ -997,22 +999,35 @@ It comes after the launch on purpose: it describes the system that shipped, not 
 19. **Done 2026-12-19 in PR #57 (`fb928ae`), released in `v0.5.0`; launch-lite can start**: `"readClaudeMd": true` in the user's `config.json`, off by default. **Make reading `~/.claude/CLAUDE.md` opt-in. Do this before Day 7's launch-lite, which is deferred until it lands.** In hosted mode D3's project context sends the user's personal Claude Code file to our server and the model provider, which a user installing newcode may not expect. Add a setting, off by default, in newcode's own config (it fits with D6's config files). The user's own config must hold it, because a repo's `newcode.json` is untrusted (D6) and must not be able to turn it on. `~/.config/newcode/AGENTS.md`, which is newcode's own file, stays on by default. Update `discoverProjectContext` (the `~/.claude/CLAUDE.md` fallback) and its test, and say in the README which files are sent.
 20. **A flaky permissions test on macOS.** `bypasses.test.ts`, "rm is found wherever bash would run it", case `echo 'rm y' | source -- /dev/stdin`, fails at times and stops a commit in the pre-commit hook (seen once, 2026-12-19). macOS's bash 3.2 reads nothing from `source /dev/stdin` while the pipe is still empty: 0 of 30 runs worked when it was written late, 30 of 30 when it was filled first. The permission check itself is right. Make the case wait until the pipe is filled, and keep the check on the command as it is.
 21. **Tell users when a newer version exists, and flag security releases** (added 2026-12-19). Nothing in the CLI does, so a fix reaches only those who read the release notes: `v0.2.0` to `v0.4.0` send files that a repository links to, and their users aren't told that `v0.5.0` fixes it. At the start, without delaying it, look up the latest release; if it is newer, say so with the install command, and say it more strongly if a release since the user's own fixed a security problem. The CLI knows its own version since `feat/cli-version-and-awake`: the release build embeds the tag. Decide how a release is marked as a security fix, and how to turn the lookup off. Versions already out can't be reached this way. `newcode upgrade` (Day 15, item 2) then does the upgrade; `/upgrade` is taken by the credit checkout.
-22. **Take text in the prompt while a reply is running** (added 2026-12-25). Today the prompt is off until the reply ends, and keys typed then are lost. It should take text all the time, and Enter should wait until the reply ends. Smaller than item 7, which also sends the message during the turn or queues it.
-23. **Empty lines under the last reply** (seen 2026-12-22, and again 2026-12-30 with a subagent's card in the session, in `v0.8.0` and `v0.9.0`). A reopened session is scrolled too far, with up to half a screen of blank rows and a scrollbar, while its start is cut off.
+22. **Done 2026-12-31**: Enter waits for the end of the reply, and the line under the prompt says so. A change to the text, Esc or a reply that failed ends the waiting, and the text stays. **Take text in the prompt while a reply is running** (added 2026-12-25). Today the prompt is off until the reply ends, and keys typed then are lost. It should take text all the time, and Enter should wait until the reply ends. Smaller than item 7, which also sends the message during the turn or queues it.
+23. **Fixed 2026-12-31**: the scrollbar was laid out below the chat, not beside it, and took up to half of its rows. The same was wrong in `/diff`. **Empty lines under the last reply** (seen 2026-12-22, and again 2026-12-30 with a subagent's card in the session, in `v0.8.0` and `v0.9.0`). A reopened session is scrolled too far, with up to half a screen of blank rows and a scrollbar, while its start is cut off.
 24. **Done 2026-12-30 in PR #98 (`ec82d38`)**: with text in the prompt, Esc stays in the session and says how to leave, and the first Esc closes an open `@` or `/` menu. **Esc loses typed text** (added 2026-12-30). With nothing running, Esc goes back to the home screen, and what was typed in the prompt is gone. It is easy to press after an `@`. Keep the text, or let the first Esc only clear or close what is open.
 
 Items 25 to 33 are bugs 6 to 14 of `docs/testing/full-test-2026-12-31.md`, which has the steps and causes (added 2026-12-31). Its order for the PRs: sign-in (25, 26, 29), file tools (27, 28, 31), memory (30), texts and billing (32, 33).
 
-25. **Medium: sign in without a browser** (bug 6). Over SSH, `/login` shows no address, and a second try says that port 8976 is in use. Keep the address on screen, and let a second `/login` start over.
-26. **Medium: an expired login right after the start** (bug 7). A message sent at once is refused, and the same refresh token is used twice. One renewal that all wait for, and another text when the sign-in server can't be reached.
-27. **Medium: one unreadable file makes every `grep` fail** (bug 8). Give the hits, and say what was skipped.
-28. **Medium: editing a file that isn't UTF-8 destroys its other characters** (bug 9). Refuse, and say why.
-29. **Medium: a login that can't be saved** (bug 10) shows a debug console every 5 seconds. Write `auth.json` only when it changed, and say once that it can't be saved.
-30. **Medium: memory grows by about 2.5 MB a turn** (bug 11). The cause isn't known: take a heap snapshot first.
-31. **Low: `read_file` on a named pipe hangs**, and Esc doesn't stop it (bug 12). Refuse what isn't a regular file.
-32. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
-33. **Low: smaller things** (bug 14): raw JSON and advice for programmers in error texts, names in Hindi from the git tools, `git_commit` with a missing file, the last credit, two windows in one session, and others.
-34. **Low: `NEWCODE_INSTALL_DIR` that names a folder of something else** (seen 2026-12-31). The installer replaces that folder, as it always did. Refuse unless it is empty or newcode's own.
+25. **Fixed 2026-12-31**: `/login` keeps its address on screen, copies it with ctrl+y, and takes the address that a browser on another computer ended on. **Medium: sign in without a browser** (bug 6). Over SSH, `/login` shows no address, and a second try says that port 8976 is in use. Keep the address on screen, and let a second `/login` start over.
+26. **Fixed 2026-12-31**, also between two windows (`apps/cli/src/lib/auth/auth.ts`). **Medium: an expired login right after the start** (bug 7). A message sent at once is refused, and the same refresh token is used twice. One renewal that all wait for, and another text when the sign-in server can't be reached.
+27. **Fixed 2026-12-31**, also for `glob` and a recursive `list_directory`. **Medium: one unreadable file makes every `grep` fail** (bug 8). Give the hits, and say what was skipped.
+28. **Fixed 2026-12-31** (`packages/ai/src/tools/text-files.ts`). **Medium: editing a file that isn't UTF-8 destroys its other characters** (bug 9). Refuse, and say why.
+29. **Fixed 2026-12-31**. **Medium: a login that can't be saved** (bug 10) shows a debug console every 5 seconds. Write `auth.json` only when it changed, and say once that it can't be saved.
+30. **Fixed 2026-12-31**: every message of the chat was drawn again for every piece of a reply. Now 100 turns take 109 MB instead of 165 (macOS's footprint; `ps` also counts what was given back, and says 253 instead of 397). About 0.3 MB a turn stays, most of it for the messages on screen. **Medium: memory grows by about 2.5 MB a turn** (bug 11).
+31. **Fixed 2026-12-31**, also for the edit tools and an `AGENTS.md`. **Low: `read_file` on a named pipe hangs**, and Esc doesn't stop it (bug 12). Refuse what isn't a regular file.
+32. **Fixed 2026-12-31**. **Low: a compaction whose summary can't be read** leaves no `UsageRecord` (bug 13), against ADR-0005.
+33. **Fixed 2026-12-31**, all of it: tool errors as raw JSON, advice for programmers in network errors, "Openai", a long `/rename`, two lines of a long prompt, names in Hindi from the git tools, `git_commit` with a missing file, the last credit, "Signed out" after a sign-in. Two windows in one session: the user is told that this one misses messages, and nothing is refused. `/sessions` names the folder of a session, from a record on this computer: the server knows no folders, and would need a migration. **Low: smaller things** (bug 14).
+34. **Fixed 2026-12-31**. **Low: `NEWCODE_INSTALL_DIR` that names a folder of something else** (seen 2026-12-31). The installer replaces that folder, as it always did. Refuse unless it is empty or newcode's own.
+
+Items 35 to 39 were seen in the six rounds of tests for `v0.9.2` and left as they are (added 2026-12-31).
+
+35. **Who pays for a reply that the provider breaks off.** **Decided 2026-12-31**: it stays free for the user, though the provider may bill it.
+36. **For `v0.9.3`: `/help`** isn't a command, so it goes to the model as a message and costs credits. Add it.
+37. **What others save while a command runs** counts as the agent's, and `/undo` puts it back too (ADR-0014). A command's change of a file's rights, other than whether it can be executed, isn't undone.
+38. **No release for Linux on ARM.** The installer says so.
+39. **Small windows** still give rows to space that the chat could use.
+
+Items 40 and 41 were seen by the owner in `v0.9.2` (added 2026-12-31).
+
+40. **For `v0.9.3`: hints on screen that do nothing.** `/model` shows "Connect provider ctrl+a" and "Favorite ctrl+f" (`apps/cli/src/components/model-dialog.tsx`), and neither key does anything. Remove both until they exist, and look for others.
+41. **For `v0.9.3`: suggestions that have nothing to do with the work.** After "Say hello in one line", the suggested next prompt was "Please explain the distinction between your public replies and private reasoning." A suggestion should be about the user's project or task, or not be shown.
 
 ---
 

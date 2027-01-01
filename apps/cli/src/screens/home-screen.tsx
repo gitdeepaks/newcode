@@ -8,9 +8,10 @@ import { useBalanceNotice } from "../hooks/use-balance-notice";
 import { usePromptCommand } from "../hooks/use-prompt-command";
 import { useStartSession } from "../hooks/use-start-session";
 import { toRoute } from "../lib/agent-choice";
-import { type AuthSession, authConfigService } from "../lib/auth/auth-config";
-import { getValidAuthSession } from "../lib/auth/oauth";
+import type { AuthResult } from "../lib/auth/auth";
+import { auth } from "../lib/auth/user-auth";
 import type { CommandRun } from "../lib/command-files";
+import { configPath, configService } from "../lib/config";
 import { useModelSelection } from "../lib/model-selection";
 import { useTheme } from "../lib/theme";
 import { pendingAgent, pendingCommand } from "../lib/tickets";
@@ -23,10 +24,7 @@ const MAX_CONTENT_WIDTH = 94;
 const HORIZONTAL_PADDING = 4;
 const AUTH_STATUS_POLL_MS = 5_000;
 
-type AuthStatus =
-  | { status: "checking" }
-  | { status: "signed-out" }
-  | { status: "signed-in"; session: AuthSession };
+type AuthStatus = { status: "checking" } | AuthResult;
 
 export function HomeScreen() {
   const theme = useTheme();
@@ -46,32 +44,28 @@ export function HomeScreen() {
     status: "checking",
   });
 
+  const [isConfigReadable] = useState(() => configService.isReadable());
+
   useEffect(() => {
     let active = true;
 
     async function syncAuthStatus() {
-      const result = await getValidAuthSession(authConfigService.getSession());
-
-      if (!active) {
-        return;
+      const result = await auth.current();
+      if (active) {
+        setAuthStatus(result);
       }
-
-      if (result.status === "authenticated") {
-        authConfigService.setSession(result.session);
-        setAuthStatus({ status: "signed-in", session: result.session });
-        return;
-      }
-
-      setAuthStatus({ status: "signed-out" });
     }
 
     void syncAuthStatus();
+    // At once for a change here; another window can sign in or out too.
+    const unsubscribe = auth.subscribe(() => void syncAuthStatus());
     const interval = setInterval(() => {
       void syncAuthStatus();
     }, AUTH_STATUS_POLL_MS);
 
     return () => {
       active = false;
+      unsubscribe();
       clearInterval(interval);
     };
   }, []);
@@ -79,7 +73,7 @@ export function HomeScreen() {
   const lowBalance = useBalanceNotice({
     modelId: agents.selected.modelId,
     contextTokens: FRESH_CONTEXT_TOKENS,
-    ready: authStatus.status === "signed-in" && !opening,
+    ready: authStatus.status === "authenticated" && !opening,
   });
 
   useTuiLayer({
@@ -173,7 +167,7 @@ export function HomeScreen() {
           <text>
             <span
               fg={
-                authStatus.status === "signed-in"
+                authStatus.status === "authenticated"
                   ? theme.success
                   : theme.textMuted
               }
@@ -215,6 +209,11 @@ export function HomeScreen() {
             }
           />
 
+          {isConfigReadable ? null : (
+            <text fg={theme.warn} wrapMode="word">
+              {`${configPath} isn't valid JSON, so none of your settings count. Correct it and start newcode again.`}
+            </text>
+          )}
           {lowBalance === null ? null : (
             <text fg={theme.warn}>{lowBalance}</text>
           )}
@@ -229,8 +228,10 @@ function getAuthStatusLabel(authStatus: AuthStatus) {
     case "checking":
       return "Checking auth...";
     case "signed-out":
-      return "Signed out";
-    case "signed-in":
+      return "Signed out · /login signs you in";
+    case "unreachable":
+      return "Can't reach the sign-in server…";
+    case "authenticated":
       return `Signed in as ${authStatus.session.user?.email ?? authStatus.session.user?.name ?? "user"}`;
   }
 }

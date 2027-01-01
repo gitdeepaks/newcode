@@ -17,5 +17,14 @@ if (cliOptions.version) {
   process.exit(0);
 }
 
+// In a pipe or a script it would draw its screen into that, and wait for keys
+// that never come.
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  console.error(
+    "newcode needs a terminal. It can't read from a pipe or write to a file.",
+  );
+  process.exit(1);
+}
+
 const renderer = await createCliRenderer({ exitOnCtrlC: false });
 createRoot(renderer).render(<App />);

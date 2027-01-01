@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./app": "./src/app.ts"
+    "./app": "./src/app.ts",
+    "./lib/payments": "./src/lib/payments.ts",
+    "./testing/fake-polar": "./src/testing/fake-polar.ts"
   },
   "scripts": {
-    "dev": "bun --env-file=../../.env --watch run src/index.ts",
+    "dev": "NODE_ENV=development bun --env-file=../../.env --watch run src/index.ts",
     "start": "bun --env-file=../../.env run src/index.ts",
     "build": "bun build src/index.ts --outdir dist --target bun",
     "check": "bun check --no-script"

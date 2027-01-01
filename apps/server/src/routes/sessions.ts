@@ -5,6 +5,7 @@ import {
   availableCodingModelIdSchema,
   checksSchema,
   isEmptyMessage,
+  MAX_TITLE_CHARS,
   modeSchema,
   startableSubagentSchema,
   withCallsAnswered,
@@ -13,7 +14,7 @@ import { z } from "zod";
 import { sessionSpentCredits } from "../lib/billing";
 import { chatErrorStatus } from "../lib/chat-stream";
 import { createChildSession } from "../lib/child-session";
-import { forkSession, MAX_TITLE_CHARS } from "../lib/fork-session";
+import { forkSession } from "../lib/fork-session";
 import {
   deleteSession,
   liveSession,

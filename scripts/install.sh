@@ -66,6 +66,16 @@ else
 fi
 
 INSTALL_DIR="${INSTALL_DIR%/}"
+
+# It is replaced as a whole, so it must be newcode's own, or empty.
+if [ -e "$INSTALL_DIR" ] && [ ! -e "$INSTALL_DIR/bin/newcode" ]; then
+  if [ ! -d "$INSTALL_DIR" ] || [ -n "$(ls -A "$INSTALL_DIR")" ]; then
+    echo "newcode install error: $INSTALL_DIR is not a newcode folder, and not empty." >&2
+    echo "Nothing was changed. Set NEWCODE_INSTALL_DIR to a folder of its own." >&2
+    exit 1
+  fi
+fi
+
 parent="$(dirname "$INSTALL_DIR")"
 mkdir -p "$parent" "$BIN_DIR"
 
@@ -101,7 +111,40 @@ fail() {
 }
 
 echo "Downloading $artifact from $REPO..."
-curl -fL "$url" -o "$tmp/$artifact" || fail "$artifact could not be downloaded."
+not_downloaded() {
+  # 22: the server answered, but has no such file.
+  if [ "$1" = 22 ] && [ "$platform-$cpu" = linux-arm64 ]; then
+    fail "There is no newcode for Linux on ARM yet. It runs on Macs, and on Linux with an x64 CPU."
+  fi
+  fail "$artifact could not be downloaded."
+}
+curl -fL "$url" -o "$tmp/$artifact" || not_downloaded "$?"
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1"
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1"
+  else
+    openssl dgst -sha256 -r "$1"
+  fi | cut -c1-64
+}
+
+if curl -fsSL "$url.sha256" -o "$tmp/sha256"; then
+  published="$(cut -c1-64 "$tmp/sha256" | head -n 1)"
+  # An empty one would match a program that is missing.
+  if [ "${#published}" != 64 ] ||
+    [ "$(sha256 "$tmp/$artifact")" != "$published" ]; then
+    fail "the download isn't the file that was published. Try again."
+  fi
+else
+  case "$VERSION" in
+    v0.[0-8].* | v0.9.0 | v0.9.1)
+      echo "$VERSION has no checksum, so the download wasn't compared with one." >&2
+      ;;
+    *) fail "its checksum could not be downloaded. Try again." ;;
+  esac
+fi
 
 # -o: as root too, the files belong to whoever installs them.
 tar -xzof "$tmp/$artifact" -C "$tmp" ||

@@ -10,6 +10,20 @@ const change = {
 };
 
 describe("formatToolSummary", () => {
+  test("an error that an older server stored as JSON is told in its words", () => {
+    expect(
+      formatToolSummary({
+        name: "sudo",
+        state: "output-error",
+        input: {},
+        errorText: JSON.stringify({
+          kind: "unknown",
+          message: "Model tried to call unavailable tool 'sudo'.",
+        }),
+      }),
+    ).toEndWith("failed: Model tried to call unavailable tool 'sudo'.");
+  });
+
   test("an edit says how many lines it added and removed", () => {
     expect(
       formatToolSummary({
@@ -269,4 +283,59 @@ test("a subagent that newcode doesn't know is named as one, in safe text", () =>
   expect(nasty).not.toContain("\u001b");
   expect(nasty).not.toContain("\n");
   expect(summary("explore")).not.toContain("unknown");
+});
+
+describe("a commit or push that failed says why", () => {
+  function failed(name: string, input: unknown, output: string): string {
+    return formatToolSummary({
+      name,
+      state: "output-available",
+      input,
+      output: { done: false, commit: null, output, truncated: false },
+    });
+  }
+
+  test("newcode's own reason", () => {
+    expect(
+      failed("git_commit", { message: "Add it" }, "Nothing is staged."),
+    ).toBe("[tool: git_commit] committing Add it: failed: Nothing is staged.");
+  });
+
+  test("the last line of a hook, without its colours", () => {
+    expect(
+      failed(
+        "git_commit",
+        { message: "Add it" },
+        "checking…\n\u001b[31mthe hook says no\u001b[0m\n\n",
+      ),
+    ).toEndWith(": failed: the hook says no");
+  });
+
+  test("what git says of a branch it rejected, not its hints", () => {
+    expect(
+      failed(
+        "git_push",
+        { remote: "origin", branch: "main" },
+        "To github.com:a/b.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:a/b.git'\nhint: Updates were rejected\n",
+      ),
+    ).toEndWith(": failed: ! [rejected] main -> main (fetch first)");
+  });
+
+  test("what stopped git, not the advice after it", () => {
+    expect(
+      failed(
+        "git_commit",
+        { message: "Add it" },
+        "fatal: Unable to create '/repo/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository, e.g.\nan editor opened by 'git commit'. If it still fails, a git process\nmay have crashed in this repository earlier:\nremove the file manually to continue.\n",
+      ),
+    ).toEndWith(
+      ": failed: fatal: Unable to create '/repo/.git/index.lock': File exists.",
+    );
+  });
+
+  test("nothing more, if there is no output", () => {
+    expect(failed("git_commit", { message: "Add it" }, "\n")).toEndWith(
+      "committing Add it: failed",
+    );
+  });
 });

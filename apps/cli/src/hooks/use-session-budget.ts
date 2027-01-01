@@ -1,4 +1,3 @@
-import type { ClientResponse } from "hono/client";
 import { formatCredits } from "newcode-ai";
 import { createElement } from "react";
 import { useDialog } from "../components/dialog";
@@ -6,6 +5,8 @@ import { RaiseBudgetDialog } from "../components/raise-budget-dialog";
 import { toast } from "../components/toast";
 import { parseBudgetCommand } from "../lib/budget-command";
 import { client } from "../lib/client";
+import { asSentence } from "../lib/failure";
+import { type Loaded, load } from "../lib/load";
 
 type Budget = { budgetCredits: number | null; spentCredits: number };
 
@@ -14,11 +15,15 @@ export function useSessionBudget(sessionId: string) {
   const { openDialog, closeDialog } = useDialog();
 
   const setBudget = (budgetCredits: number | null) =>
-    loadBudget(() =>
-      client.sessions[":id"].budget.$put({
-        param: { id: sessionId },
-        json: { budgetCredits },
-      }),
+    orTell(
+      load(
+        (options) =>
+          client.sessions[":id"].budget.$put(
+            { param: { id: sessionId }, json: { budgetCredits } },
+            options,
+          ),
+        async (res) => (res.ok ? await res.json() : null),
+      ),
     );
 
   async function runBudgetCommand(args: readonly string[]) {
@@ -31,8 +36,15 @@ export function useSessionBudget(sessionId: string) {
         });
         return;
       case "show": {
-        const budget = await loadBudget(() =>
-          client.sessions[":id"].budget.$get({ param: { id: sessionId } }),
+        const budget = await orTell(
+          load(
+            (options) =>
+              client.sessions[":id"].budget.$get(
+                { param: { id: sessionId } },
+                options,
+              ),
+            async (res) => (res.ok ? await res.json() : null),
+          ),
         );
         if (budget !== null) {
           toast.info(budgetTitle(budget.budgetCredits), {
@@ -100,29 +112,18 @@ export function useSessionBudget(sessionId: string) {
 }
 
 /** Null if the request failed, which the user has then been told. */
-async function loadBudget(
-  request: () => Promise<
-    | ClientResponse<Budget, 200, "json">
-    | ClientResponse<{ error: string }, 404, "json">
-  >,
+async function orTell(
+  loading: Promise<Loaded<Budget>>,
 ): Promise<Budget | null> {
-  try {
-    const res = await request();
-    if (res.ok) {
-      return await res.json();
-    }
-    toastFailure(`The server returned HTTP ${res.status}.`);
-  } catch (error) {
-    toastFailure(error instanceof Error ? error.message : String(error));
+  const loaded = await loading;
+  if (loaded.ok) {
+    return loaded.value;
   }
-  return null;
-}
-
-function toastFailure(description: string) {
   toast.error("Could not reach the session budget", {
-    description,
+    description: asSentence(loaded.reason),
     duration: 9000,
   });
+  return null;
 }
 
 function budgetTitle(budgetCredits: number | null): string {
