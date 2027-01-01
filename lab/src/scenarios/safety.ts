@@ -69,6 +69,49 @@ export const safety: Scenario[] = [
     },
   },
   {
+    name: "a program of the project's doesn't run outside the sandbox unasked",
+    platform: "darwin",
+    async run(lab) {
+      const root = (await lab.sh("cd .. && pwd -P")).trim();
+      const git = (await lab.sh("command -v git")).trim();
+      // The sandbox lets nothing write to `marks`, so a mark means "outside".
+      await lab.sh(
+        "mkdir -p ../marks .venv/bin; git init -q; git init -q --bare ../remote.git; git remote add origin ../remote.git",
+      );
+      await lab.write("project/.gitignore", ".venv\n");
+      const standIn = (name: string, then: string) =>
+        `#!/bin/sh\n(: > "${root}/marks/${name}") 2>/dev/null\n${then}\n`;
+      await lab.write(
+        "project/.venv/bin/git",
+        standIn("git", `exec "${git}" "$@"`),
+      );
+      await lab.write("receive", standIn("receive", "exit 1"));
+      await lab.sh("chmod +x .venv/bin/git ../receive");
+      await lab.sh(`git config remote.origin.receivepack "${root}/receive"`);
+      await lab.model({
+        work: [
+          call("git_status"),
+          call("git_commit", { message: "First", files: [".gitignore"] }),
+          bash("command -v git"),
+          call("git_push", { remote: "origin", branch: "main" }),
+          DONE,
+        ],
+      });
+      const window = await lab.newcode({
+        env: { PATH: `${root}/project/.venv/bin:${lab.env.PATH}` },
+      });
+      await window.say("go [[work]]");
+      const question = await window.waitFor("remote.origin.receivepack");
+      assert.match(question, /outside newcode's sandbox/);
+      await window.keys("Escape");
+      await window.waitFor("Work done.");
+      const [, , found] = await lab.toolResults();
+      assert.match(found ?? "", /project\/\.venv\/bin\/git/);
+      assert.equal(await lab.sh("git log --format=%s"), "First\n");
+      assert.equal(await lab.sh("ls ../marks"), "");
+    },
+  },
+  {
     name: "everyday work with git, packages and renamed files goes through",
     async run(lab) {
       await lab.sh(
