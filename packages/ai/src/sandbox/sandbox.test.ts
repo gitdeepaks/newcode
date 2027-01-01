@@ -854,6 +854,43 @@ test("cleans up", async () => {
     expect(`${result.stdout}${result.stderr}`).toContain("committed");
   });
 
+  test.each(["a .git file", "a worktree's commondir"])(
+    "%s can't open a folder that isn't git's",
+    async (which) => {
+      const theirs = path.join(base, "theirs");
+      const tree = path.join(base, "tree");
+      const gitDir = path.join(base, "main", ".git", "worktrees", "tree");
+      await Promise.all(
+        [theirs, tree, gitDir].map((dir) => mkdir(dir, { recursive: true })),
+      );
+      // Both can come with a downloaded folder, or from an earlier command.
+      await writeFile(path.join(gitDir, "HEAD"), "ref: refs/heads/main\n");
+      await writeFile(path.join(gitDir, "commondir"), `${theirs}\n`);
+      await writeFile(
+        path.join(tree, ".git"),
+        `gitdir: ${which === "a .git file" ? theirs : gitDir}\n`,
+      );
+      const inTree = createSandbox({
+        workspace: tree,
+        enabled: true,
+        cacheDir: path.join(base, "cache"),
+        home,
+        tempDirs: [path.join(base, "t")],
+      });
+      if (!inTree.isOn) {
+        throw new Error(inTree.reason);
+      }
+      const { argv, env } = await inTree.wrap(
+        ["bash", "-c", `echo x > ${theirs}/x; echo in > in.txt`],
+        withoutGitEnv(),
+      );
+      Bun.spawnSync(argv, { cwd: tree, env });
+
+      expect(await readdir(theirs)).toEqual([]);
+      expect(await readdir(tree)).toContain("in.txt");
+    },
+  );
+
   test("other programs can't be reached through a local socket", async () => {
     const socket = path.join(outside, "s.sock");
     const server = Bun.listen({

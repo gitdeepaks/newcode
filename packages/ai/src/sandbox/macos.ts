@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DefinitionPlace } from "../definitions/definition-places";
 import {
@@ -19,7 +19,11 @@ export type GitFolders = {
   dirs: string[];
 };
 
-/** Read from the files, so that git's variables can't point elsewhere. */
+/**
+ * Read from the files, so that git's variables can't point elsewhere. Commands
+ * may write to these, and the files can come with a download or from an
+ * earlier command: a folder that isn't one of git's is left out.
+ */
 export function gitFolders(root: string): GitFolders {
   const dotGit = path.join(root, ".git");
   try {
@@ -31,19 +35,29 @@ export function gitFolders(root: string): GitFolders {
       return { dotGit, dirs: [] };
     }
     const gitDir = realpathSync(path.resolve(root, named[1]));
-    let common = gitDir;
-    try {
-      const line = readFileSync(path.join(gitDir, "commondir"), "utf8").trim();
-      common = realpathSync(path.resolve(gitDir, line));
-    } catch {
+    const commonFile = path.join(gitDir, "commondir");
+    if (!existsSync(commonFile)) {
       // Not a worktree: everything is in one folder.
+      return { dotGit, dirs: isGitFolder(gitDir) ? [gitDir] : [] };
     }
-    return { dotGit, dirs: [...new Set([gitDir, common])] };
+    const line = readFileSync(commonFile, "utf8").trim();
+    const common = realpathSync(path.resolve(gitDir, line));
+    // Git always makes a worktree's folder in `worktrees` of the other.
+    const isWorktree =
+      path.dirname(gitDir) === path.join(common, "worktrees") &&
+      isGitFolder(common);
+    return { dotGit, dirs: isWorktree ? [gitDir, common] : [] };
   } catch {
     // No repository yet: `git init` would make one here.
     return { dotGit, dirs: [dotGit] };
   }
 }
+
+/** As git itself tells one from another folder. */
+const isGitFolder = (folder: string) =>
+  ["HEAD", "objects", "refs"].every((name) =>
+    existsSync(path.join(folder, name)),
+  );
 
 /** A string in the profile's language. */
 const quote = (text: string) =>

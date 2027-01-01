@@ -70,6 +70,8 @@ Closing everything else would break toolchains in ways that are hard to explain.
 
 **In `.git`, the hooks, `config`, `commondir` and the folder's own name are closed.** Hooks and `config` can make git run something later, outside the sandbox. `commondir` names another folder for git to read both in; git only makes one for a worktree. Without the name, a command renames `.git`, makes a new one and puts a hook in it. On Linux `.git` becomes a mount point of its own, which can't be renamed; on macOS the profile forbids it. The price: `git remote add` fails, and a new branch isn't linked to its remote.
 
+**A `.git` file opens only a folder that is git's** (added 2027-01-01). In a worktree or submodule, git's folder is outside the project, and commands may write there. The file that names it can come with a download, and `commondir` in it from an earlier command. So newcode opens it only if it has what a git folder has, and for a worktree, only if it lies in `worktrees` of the other. Otherwise git in the sandbox can't write to it. Not covered: a file that names another real repository, whose branches and files in `.git` commands could then change, but not its hooks and settings.
+
 **What newcode writes outside the sandbox never goes through a link** (added 2027-01-01). A command can put a link where newcode, or git that it runs outside, writes next.
 
 - newcode removes what is there and makes a new file, or stops (`tools/fresh-file.ts`): the commit message, which hooks may still change, the input of a pre-push hook, and `/export`.
