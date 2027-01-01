@@ -1,6 +1,5 @@
 import { useRenderer } from "@opentui/react";
 import { DEFAULT_MODE, INIT_MODE, INIT_PROMPT } from "newcode-ai";
-import open from "open";
 import { createElement } from "react";
 import { useNavigate } from "react-router";
 import { useDialog } from "../components/dialog";
@@ -18,6 +17,7 @@ import { client } from "../lib/client";
 import { asSentence } from "../lib/failure";
 import { load } from "../lib/load";
 import { useModelSelection } from "../lib/model-selection";
+import { openInBrowser } from "../lib/open-in-browser";
 import {
   isSessionCommand,
   type PromptCommandInvocation,
@@ -136,7 +136,7 @@ export function usePromptCommand(sessionId: string | null = null) {
       return;
     }
     try {
-      await open(checkout.value);
+      await openInBrowser(checkout.value);
       toast.success("Checkout opened", {
         description:
           "Complete the Polar checkout in your browser, then run /usage to refresh your balance.",

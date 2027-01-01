@@ -116,7 +116,8 @@ export function describeNotice(notice: CheckpointNotice): {
     case "no-git":
       return {
         title: "/undo is off",
-        description: "It needs git, which isn't installed.",
+        description:
+          "It needs git, and newcode found none that it can start. One in the project or in a temporary folder doesn't count.",
       };
     case "named-files-only":
       return {

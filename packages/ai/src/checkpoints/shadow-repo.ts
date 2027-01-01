@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { withoutGitEnv } from "@newcode/shared";
 import { QUIET_GIT } from "../git/read-only-git";
+import { outsideProgram } from "../processes/outside-program";
 import { hasSecretMark } from "../sandbox/secret-files";
 import { PERMISSIONS } from "../sandbox/secret-marks";
 import { isBehindLink } from "./disk-files";
@@ -634,18 +635,19 @@ function isHidden(hidden: ReadonlySet<string>, file: string): boolean {
   return false;
 }
 
-/** Whether git can be run at all. */
+/** Whether there is a git that newcode can start. */
 export function hasGit(): boolean {
-  const git = Bun.which("git");
-  if (git === null) {
+  try {
+    const [git] = outsideProgram(["git"], process.env).argv;
+    if (process.platform !== "darwin" || git !== "/usr/bin/git") {
+      return true;
+    }
+    // macOS ships a stand-in that opens an installer when it is run.
+    const { argv, env } = outsideProgram(["xcode-select", "-p"], process.env);
+    return Bun.spawnSync(argv, { env }).exitCode === 0;
+  } catch {
     return false;
   }
-  // macOS ships a stand-in that opens an installer when it is run.
-  return (
-    process.platform !== "darwin" ||
-    git !== "/usr/bin/git" ||
-    Bun.spawnSync(["xcode-select", "-p"]).exitCode === 0
-  );
 }
 
 type UserRepo = {
@@ -813,10 +815,16 @@ async function runGit(
   args: readonly string[],
   { input = "", env = {}, accepts = [], maxFields }: GitOptions = {},
 ): Promise<{ stdout: string; bytes: Buffer; exitCode: number }> {
-  const proc = Bun.spawn(["git", ...QUIET_GIT.args, ...args], {
-    cwd,
+  const git = outsideProgram(["git", ...QUIET_GIT.args, ...args], {
     // The caller's GIT_DIR and the like are for the user's repository.
-    env: { ...withoutGitEnv(), ...QUIET_GIT.env, ...env, LC_ALL: "C" },
+    ...withoutGitEnv(),
+    ...QUIET_GIT.env,
+    ...env,
+    LC_ALL: "C",
+  });
+  const proc = Bun.spawn(git.argv, {
+    cwd,
+    env: git.env,
     stdin: new Blob([input]),
     stdout: "pipe",
     stderr: "pipe",

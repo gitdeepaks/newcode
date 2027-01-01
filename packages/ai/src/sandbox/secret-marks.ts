@@ -11,6 +11,7 @@ import {
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { QUIET_GIT } from "../git/read-only-git";
+import { outsideProgram } from "../processes/outside-program";
 import { isHiddenFile, isTemplate } from "./hidden-files";
 
 /**
@@ -293,7 +294,7 @@ async function committedFiles(
     return new Map();
   }
   try {
-    const proc = Bun.spawn(
+    const { argv, env } = outsideProgram(
       [
         "git",
         ...QUIET_GIT.args,
@@ -304,13 +305,14 @@ async function committedFiles(
         "--",
         ...inside,
       ],
-      {
-        cwd: workspace,
-        env: { ...process.env, ...QUIET_GIT.env },
-        stdout: "pipe",
-        stderr: "ignore",
-      },
+      { ...process.env, ...QUIET_GIT.env },
     );
+    const proc = Bun.spawn(argv, {
+      cwd: workspace,
+      env,
+      stdout: "pipe",
+      stderr: "ignore",
+    });
     const listed = await new Response(proc.stdout).text();
     return (await proc.exited) === 0
       ? new Map(entriesOfIndex(listed, workspace))

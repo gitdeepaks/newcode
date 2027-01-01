@@ -151,7 +151,11 @@ export function createGuardedRunTool({
   const inside = createRunTool(options);
   const outside = createRunTool({
     ...options,
-    sandbox: { isOn: false, reason: "the user let this command out" },
+    sandbox: {
+      isOn: false,
+      reason: "the user let this command out",
+      ...(options.sandbox?.isOn === true ? { isLetOut: true } : {}),
+    },
   });
   const { tools } = options;
   const allowedTools: readonly string[] = getModeConfig(

@@ -70,6 +70,7 @@ export {
 } from "./permissions/permissions";
 export { withheldNames } from "./permissions/shell-env";
 export { recordProcesses, stopLeftovers } from "./processes/leftovers";
+export { outsideProgram } from "./processes/outside-program";
 export {
   type DiscoverProjectContextOptions,
   discoverProjectContext,

@@ -10,6 +10,7 @@ import {
 } from "../git/read-only-git";
 import { redirectedFile } from "../git/redirected-files";
 import { shellEnv } from "../permissions/shell-env";
+import { outsideProgram } from "../processes/outside-program";
 import type { Sandbox } from "../sandbox/sandbox";
 import { isSecretFile } from "../sandbox/secret-files";
 import { resolveWithinWorkspace } from "../workspace";
@@ -312,17 +313,29 @@ function startGit(
   // Git never waits for a password nobody can type.
   const env = { ...shellEnv(passEnv), GIT_TERMINAL_PROMPT: "0" };
 
+  /**
+   * Git's own start, by its full path. Without a sandbox it runs the hooks
+   * itself, and those need the PATH as it is, with the project's `.venv/bin`.
+   */
+  function startOf(argv: string[]): ReturnType<typeof outsideProgram> {
+    const started = outsideProgram(argv, env);
+    return sandbox?.isOn ? started : { argv: started.argv, env };
+  }
+
   // With a sandbox, hooks run inside it, through `hook`: other git commands
   // than `commit` and `push` have hooks too.
   async function outside(args: string[]): Promise<Ran> {
     const noHooks = sandbox?.isOn
       ? [...NO_HOOKS, ...(await withoutHooksInSettings(workspaceRoot))]
       : [];
-    return run(
-      ["git", ...NO_MONITOR, ...PLAIN_NAMES, ...noHooks, ...args],
-      env,
-      workspaceRoot,
-    );
+    const git = startOf([
+      "git",
+      ...NO_MONITOR,
+      ...PLAIN_NAMES,
+      ...noHooks,
+      ...args,
+    ]);
+    return run(git.argv, git.env, workspaceRoot);
   }
 
   async function topLevel(): Promise<string | null> {
@@ -343,7 +356,7 @@ function startGit(
       const argv = ["git", "hook", "run", "--ignore-missing", ...args];
       const wrapped = sandbox?.isOn
         ? await sandbox.wrap(argv, env)
-        : { argv, env };
+        : startOf(argv);
       return run(wrapped.argv, wrapped.env, workspaceRoot);
     },
     async gitDir(): Promise<string | null> {

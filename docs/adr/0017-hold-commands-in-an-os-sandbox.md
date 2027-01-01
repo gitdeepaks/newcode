@@ -118,6 +118,18 @@ When `git commit` or `git push` fails in `bash` in the sandbox, the model is tol
 
 **A program that the project's own git settings name needs a yes** (`packages/ai/src/git/repository-programs.ts`): before `git_commit` starts it outside the sandbox, and before `git status` and other git commands that read do where there is no sandbox. In the sandbox those aren't asked about, as the program stays in it. The question shows the program and the setting. As with a project's files (ADR-0020), a yes for the project is kept in the user's config, by a hash of exactly that setting, or of a hook's content; another value is asked about again, and nothing in the Workspace can answer. The user's own global settings, such as signing and Git LFS, are never asked about, and neither is a setting that says the same as the user's own, or Husky's hooks, which run in the sandbox. So do hooks in the settings (`hook.*.command`, since git 2.54): git outside it runs with each of them off. With `--yolo` such a commit is refused, since nothing leaves the sandbox then. A yes is for the setting: a script in the project that it names can still change.
 
+### Programs that newcode starts outside the sandbox
+
+Added 2027-01-01. With an active `.venv`, or `node_modules/.bin` on the PATH, the first folder that is searched for `git` is one that commands in the sandbox can write to. So newcode never leaves it to the system to find a program that it starts outside (`outsideProgram` in `packages/ai/src/processes/outside-program.ts`).
+
+- **It starts the full path of the first one that commands can't have put there.** Left out are the project, the temporary folders and newcode's cache, also where a link leads there or only passes through, and folders on the PATH without a full path. Folders are compared by what they are on the disk, as one can be spelled in many ways. `createSandbox` says where commands can write, so there is one list.
+- **Git gets a PATH without those folders,** as it starts `ssh`, `gpg` and credential helpers by their names.
+- **When no other one is left, newcode says so and starts none.** `/undo` is off then, and git's history can't be searched for secrets, so commands that print from it are asked about.
+- **In the sandbox nothing changes:** commands, Checks and the project's hooks get the PATH as the user has it.
+- **A command that the user lets out of the sandbox gets the PATH without those folders too:** the user said yes to `git`, not to what a command may have put in its place. A program of the project's has to be named by its path there, such as `.venv/bin/python`.
+- **Without a sandbox,** newcode's own programs are found the same way, but git's hooks run in git itself, and commands run as they are, so those two keep the PATH.
+- Not covered: a link that the user made themselves, in a folder that is safe, to a program in the project (`bun link`): newcode won't start it, but git could, if it has the name of one that git looks for.
+
 ### Linux
 
 Linux stays experimental, and without a sandbox, until `git commit` and `git rebase` are shown to work inside bubblewrap; the trial didn't get that far. When it ships:

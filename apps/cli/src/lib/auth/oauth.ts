@@ -1,5 +1,5 @@
 import * as oauth from "oauth4webapi";
-import openInBrowser from "open";
+import { openInBrowser } from "../open-in-browser";
 import { type AuthSession, LoginEndedError } from "./auth";
 import { type OAuthCallbackData, startCallbackServer } from "./callback-server";
 import { getAuthEnv } from "./env";

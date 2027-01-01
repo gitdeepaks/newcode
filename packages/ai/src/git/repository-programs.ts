@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { access, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { outsideProgram } from "../processes/outside-program";
 import { readOnlyGit, readSettings, type Setting } from "./read-only-git";
 
 /** A setting of a repository's own that names a program for git to start. */
@@ -248,7 +249,13 @@ async function run(
   cwd: string,
   env: NodeJS.ProcessEnv,
 ): Promise<Buffer | null> {
-  const proc = Bun.spawn(argv, { cwd, env, stdout: "pipe", stderr: "ignore" });
+  const git = outsideProgram(argv, env);
+  const proc = Bun.spawn(git.argv, {
+    cwd,
+    env: git.env,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
   const [stdout, exitCode] = await Promise.all([
     new Response(proc.stdout).arrayBuffer(),
     proc.exited,

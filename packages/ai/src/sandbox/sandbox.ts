@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { definitionPlaces } from "../definitions/definition-places";
+import { commandsCanWriteTo } from "../processes/outside-program";
 import { gitFolders, macosProfile } from "./macos";
 import { createSecretMarks } from "./secret-marks";
 
@@ -31,6 +32,8 @@ export type Sandbox =
       isOn: false;
       /** Why not, for the user. */
       reason: string;
+      /** There is one, and the user let this command out of it. */
+      isLetOut?: true;
     };
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -59,6 +62,8 @@ export function createSandbox({
   tempDirs?: readonly string[];
   platform?: NodeJS.Platform;
 }): Sandbox {
+  // Without a sandbox too: what lies there is still the project's.
+  commandsCanWriteTo([workspace, ...tempDirs, cacheDir]);
   if (!enabled) {
     return { isOn: false, reason: '"sandbox" is false in your config.json' };
   }
@@ -84,9 +89,11 @@ export function createSandbox({
   const cache = realpathSync(cacheDir);
   const temps = realPaths(tempDirs);
   const homes = [home, ...realPaths([home])];
+  const git = gitFolders(root);
+  commandsCanWriteTo(git.dirs);
   const places = {
     workspace: root,
-    git: gitFolders(root),
+    git,
     writable: [root, ...temps, cache],
     cache,
     // A setting newcode can't read must not be readable through a link.
