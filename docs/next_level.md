@@ -1029,6 +1029,12 @@ Items 40 and 41 were seen by the owner in `v0.9.2` (added 2026-12-31).
 40. **For `v0.9.3`: hints on screen that do nothing.** `/model` shows "Connect provider ctrl+a" and "Favorite ctrl+f" (`apps/cli/src/components/model-dialog.tsx`), and neither key does anything. Remove both until they exist, and look for others.
 41. **For `v0.9.3`: suggestions that have nothing to do with the work.** After "Say hello in one line", the suggested next prompt was "Please explain the distinction between your public replies and private reasoning." A suggestion should be about the user's project or task, or not be shown.
 
+Items 42 to 44 are open points from the `v0.9.3` review, kept for later (added 2027-01-01).
+
+42. **Limit the network, and revisit the shell's variables** (from ADR-0017's version 2). Commands have open network access, so what one can read it can send, and `v0.9.3` scrubs only newcode's own process: a command can still read the environment variables that the user's own shell exported. Let only allowed sites through, with a proxy, and look at the shell-variable point again once that is in place.
+43. **How newcode itself is launched.** newcode is started through the user's `PATH`. Consider pinning or documenting this so a project-local toolchain isn't picked up for newcode's own start, as `v0.9.3` already does for the programs newcode starts afterwards.
+44. **Uncommon git layouts.** A repository that points its internal git files (index, refs or logs) to another place is refused by `git_commit` and `git_push` in `v0.9.3`. Recognize the safe, tool-made cases so those repositories can commit and push again.
+
 ---
 
 ## 8. Decisions to make (become ADRs)
