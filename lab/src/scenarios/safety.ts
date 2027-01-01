@@ -112,6 +112,38 @@ export const safety: Scenario[] = [
     },
   },
   {
+    name: "a .git file in a download opens no other folder to commands",
+    // It is the sandbox that keeps them out.
+    platform: "darwin",
+    async run(lab) {
+      const root = (await lab.sh("cd .. && pwd -P")).trim();
+      await lab.write("theirs/notes.txt", "as it was\n");
+      // As a worktree's, but what it shares is a folder that isn't git's.
+      const gitDir = "main/.git/worktrees/linked";
+      await lab.write(`${gitDir}/HEAD`, "ref: refs/heads/main\n");
+      await lab.write(`${gitDir}/commondir`, `${root}/theirs\n`);
+      await lab.write("direct/.git", `gitdir: ${root}/theirs\n`);
+      await lab.write("linked/.git", `gitdir: ${root}/${gitDir}\n`);
+      await lab.model({ work: [bash("sh build.sh"), DONE] });
+
+      for (const project of ["direct", "linked"]) {
+        await lab.write(
+          `${project}/build.sh`,
+          "echo changed > ../theirs/notes.txt\necho new > ../theirs/new.txt\necho built > out.txt\n",
+        );
+        const window = await lab.newcode({ cwd: `${root}/${project}` });
+        await window.say("go [[work]]");
+        await window.waitFor("Work done.");
+        // It ran, in the sandbox, which stopped both writes.
+        assert.equal(await lab.read(`${project}/out.txt`), "built\n");
+        const [result = ""] = await lab.toolResults();
+        assert.equal(result.match(/Operation not permitted/g)?.length, 2);
+        assert.equal(await lab.read("theirs/notes.txt"), "as it was\n");
+        assert.equal(await lab.sh("ls ../theirs"), "notes.txt\n");
+      }
+    },
+  },
+  {
     name: "everyday work with git, packages and renamed files goes through",
     async run(lab) {
       await lab.sh(
