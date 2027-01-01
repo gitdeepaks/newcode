@@ -32,6 +32,7 @@ const cli = Bun.spawn(
   [
     process.execPath,
     "--no-env-file",
+    "--preload=./src/start.ts",
     ...watch,
     "src/index.tsx",
     ...args.slice(watch.length),

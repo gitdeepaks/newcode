@@ -11,6 +11,6 @@ export function describeMissingEnv(names: readonly string[]): string {
     ? `~${configPath.slice(home.length)}`
     : configPath;
   return names.length === 0
-    ? `This may have failed because newcode keeps your environment variables from commands. /permissions names them. To share one, add it to "passEnv" in ${file}.`
-    : `newcode kept ${names.join(", ")} from this command, since it may be a secret. To share it with commands and the model, add ${names.map((name) => `"${name}"`).join(", ")} to "passEnv" in ${file}.`;
+    ? `This may have failed because newcode keeps your environment variables from commands. /permissions names them. To share one, add it to "passEnv" in ${file} and start newcode again.`
+    : `newcode kept ${names.join(", ")} from this command, since it may be a secret. To share it with commands and the model, add ${names.map((name) => `"${name}"`).join(", ")} to "passEnv" in ${file} and start newcode again.`;
 }

@@ -9,4 +9,6 @@ if (!Bun.semver.satisfies(Bun.version, ">=1.3.3")) {
   );
   process.exit(1);
 }
+// First of all: it starts newcode again without the user's other variables.
+await import("../dist/start.js");
 await import("../dist/index.js");

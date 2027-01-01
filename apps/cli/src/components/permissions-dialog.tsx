@@ -7,6 +7,7 @@ import { cliOptions } from "../lib/cli-options";
 import { configPath, configService } from "../lib/config";
 import { forgetProgram, programsFor } from "../lib/git-programs";
 import { oneLine } from "../lib/one-line";
+import { keepsSecrets } from "../lib/own-env";
 import { areRulesReadable, removeRule, rulesFor } from "../lib/permissions";
 import { sandbox } from "../lib/sandbox";
 import { useTheme } from "../lib/theme";
@@ -141,9 +142,14 @@ export function PermissionsDialog({ sessionId }: { sessionId: string | null }) {
         )}
         {kept.length === 0 ? null : (
           <text fg={theme.textSecondary} wrapMode="word">
-            {`Variables kept from commands: ${kept.slice(0, MAX_NAMES).join(", ")}${kept.length > MAX_NAMES ? ` and ${kept.length - MAX_NAMES} more` : ""}. Add a name to "passEnv" to let commands see it.`}
+            {`Variables kept from commands: ${kept.slice(0, MAX_NAMES).join(", ")}${kept.length > MAX_NAMES ? ` and ${kept.length - MAX_NAMES} more` : ""}. To let commands see one, add its name to "passEnv" and start newcode again.`}
           </text>
         )}
+        {keepsSecrets() ? (
+          <text fg={theme.warn} wrapMode="word">
+            {`A program that a command starts can still read them from newcode itself: Bun ${Bun.version} can't start it without them. "bun upgrade" helps.`}
+          </text>
+        ) : null}
         <text fg={theme.textMuted} wrapMode="word">
           {`${rows.length === 0 ? "" : "↑↓ choose · x take back · "}esc close. Settings: ${configPath}`}
         </text>

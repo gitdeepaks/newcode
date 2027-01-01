@@ -21,7 +21,7 @@ newcode is young. Read [Limits](#limits) before you rely on it.
 
 ## Install
 
-You need macOS (Apple silicon or Intel) or Linux (x64), git for `/undo`, and [Bun](https://bun.sh) 1.3.3 or newer. Bun 1.5 or newer is recommended: type errors after edits need it.
+You need macOS (Apple silicon or Intel) or Linux (x64), git for `/undo`, and [Bun](https://bun.sh) 1.3.3 or newer. Bun 1.5 or newer is recommended: type errors after edits need it, and before 1.3.14 newcode can't start without your other environment variables.
 
 ```bash
 curl -fsSL https://bun.sh/install | bash
@@ -290,7 +290,7 @@ It is on by default, and `--yolo` keeps it. Only `"sandbox": false` in `~/.confi
 
 - `/permissions` shows what you allowed and takes it back.
 - `newcode --yolo` never asks. A few things are refused even then, such as `sudo`, deleting your home folder, sending `.env` to the model or changing a command or agent file, and no command leaves the sandbox.
-- newcode passes on only common environment variables to commands, such as `PATH` and `HOME`. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. That works at once, without a restart.
+- newcode passes on only common environment variables to commands, such as `PATH` and `HOME`. When a command seems to fail for lack of one, newcode says which and how to share it: add its name to `passEnv` in `~/.config/newcode/config.json`. Then start newcode again: it starts without your other variables, since any program of yours can read what another was started with.
 
 Your own rules go in `~/.config/newcode/config.json`. The last rule that matches wins, except that for `read_file` a `deny` always does. `read_file` stands for every tool that shows a file's content, and searches leave out what it denies. newcode never reads permissions from a project's files.
 
